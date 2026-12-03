@@ -1,6 +1,6 @@
 """No ROS dependency: explicit path/goal/epoch freshness and segment safety."""
 import unittest
-from drone_sorting.control.depth_follower import DepthPathFollower
+from drone_sorting.control.depth_follower import DepthPathFollower, PathApproval
 
 
 class DepthFollowerTests(unittest.TestCase):
@@ -17,6 +17,13 @@ class DepthFollowerTests(unittest.TestCase):
     def decide(self, command=None, observed=None, goal=None, seq=5, now=10.1, step=.1):
         return self.follower.next_step(command or self.start, observed or self.start,
                                        goal or self.goal, seq, now, step)
+
+    def test_movement_keeps_its_approval_when_follower_receives_new_status(self):
+        decision = self.decide()
+        self.follower.status['stamp'] = 11
+        self.follower.status['observation_stamp'] = 11
+        self.follower.status['reset_sequence'] = 6
+        self.assertEqual(decision.approval, PathApproval(10, 10, 5))
 
     def test_follows_certified_segments_not_corner_cutting(self):
         x=self.decide()

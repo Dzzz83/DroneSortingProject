@@ -1,7 +1,8 @@
 """Fail-closed, ordered short-segment protocol for the opt-in navigation demonstration.
 
 The motion controller is the sole publisher. All coordinates use ROS warehouse axes.
-Expiry is calculated from the already validated planner and observation deadlines.
+Travel expiry uses validated planner/observation deadlines; precise positioning
+uses the mission request deadline. Both retain the same Unity segment protocol.
 """
 import json
 import math
@@ -53,23 +54,37 @@ class ApprovedTrajectoryStream:
         try:
             plan_stamp = float(status["stamp"])
             observation_stamp = float(status["observation_stamp"])
-            numbers = (*start, *end, speed, now, plan_stamp, observation_stamp, minimum_ttl)
-            if (len(start) != 3 or len(end) != 3 or
-                    not all(math.isfinite(float(v)) for v in numbers) or
-                    speed <= 0 or speed > 10 or minimum_ttl < 0 or
-                    math.dist(start, end) > .250001 or
-                    math.dist(start, end) <= 1e-9):
-                raise ValueError("invalid motion segment")
+            if (not math.isfinite(plan_stamp) or not math.isfinite(observation_stamp)
+                    or now < plan_stamp or now < observation_stamp):
+                raise ValueError("invalid approval timestamps")
         except (KeyError, TypeError, OverflowError) as error:
             raise ValueError("invalid motion approval") from error
-        ttl = min(self.MAX_TTL, self.PLAN_AGE - (now - plan_stamp),
-                  self.OBSERVATION_AGE - (now - observation_stamp))
-        if now < plan_stamp or now < observation_stamp:
-            raise ValueError("approval is from the future")
+        deadline = min(plan_stamp + self.PLAN_AGE, observation_stamp + self.OBSERVATION_AGE)
+        return self._encode_movement(start, end, reset_sequence, speed, now, deadline, minimum_ttl)
+
+    def position(self, start, end, reset_sequence, speed, now, request_issued_time, minimum_ttl=0.0):
+        """Precise positioning authorized by a fresh mission request, not a depth path."""
+        if not math.isfinite(request_issued_time) or now < request_issued_time:
+            raise ValueError("invalid positioning request time")
+        return self._encode_movement(
+            start, end, reset_sequence, speed, now, request_issued_time + 0.5, minimum_ttl)
+
+    def _encode_movement(self, start, end, reset_sequence, speed, now, deadline, minimum_ttl):
+        self._check_epoch(reset_sequence)
+        try:
+            numbers = (*start, *end, speed, now, deadline, minimum_ttl)
+            if (len(start) != 3 or len(end) != 3
+                    or not all(math.isfinite(float(value)) for value in numbers)
+                    or not 0 < speed <= 10 or minimum_ttl < 0
+                    or not 1e-9 < math.dist(start, end) <= .250001):
+                raise ValueError("invalid motion segment")
+        except (TypeError, OverflowError) as error:
+            raise ValueError("invalid motion segment") from error
+        ttl = min(self.MAX_TTL, deadline - now)
         if ttl < .001:
-            raise ValueError("approval already expired")
+            raise ValueError("movement authorization already expired")
         if ttl < minimum_ttl:
-            raise InsufficientTrajectoryTime("approval cannot cover transport and queued execution")
+            raise InsufficientTrajectoryTime("authorization cannot cover transport and queued execution")
         issued_ms = math.floor(self.clock() * 1000)
         expiry_ms = issued_ms + int(ttl * 1000)
         self.sequence += 1

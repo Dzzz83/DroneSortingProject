@@ -63,7 +63,7 @@ class LauncherTests(unittest.TestCase):
             (scene.parent / 'TwoWarehouseDelivery.unity').touch()
             configuration = project / 'ROS1/package/config'
             configuration.mkdir(parents=True)
-            for profile in ('demo.yaml', 'course.yaml'):
+            for profile in ('demo.yaml', 'course.yaml', 'course_delivery.yaml'):
                 (configuration / profile).write_text('{}\n')
             if with_cache:
                 for name in ('ArtifactDB', 'SourceAssetDB', 'ScriptAssemblies/Assembly-CSharp.dll'):
@@ -89,18 +89,26 @@ class LauncherTests(unittest.TestCase):
                                        DETECTOR_WEIGHTS=weights.name)
             self.assertEqual(result.returncode, 73, result.stderr)
 
+    def test_course_delivery_option_reaches_startup_admission(self):
+        with tempfile.NamedTemporaryFile() as weights:
+            result = self.run_launcher(arguments=('--course-delivery',), stop_at_restart=True,
+                                       DETECTOR_WEIGHTS=weights.name)
+            self.assertEqual(result.returncode, 73, result.stderr)
+
     def test_profiles_pair_scene_and_ros_configuration(self):
         with tempfile.TemporaryDirectory() as temporary:
-            for profile, scene, config in (('warehouse', 'MainWarehouse', 'demo.yaml'),
-                                           ('course', 'TwoWarehouseDelivery', 'course.yaml')):
+            for profile, scene, config, launch in (
+                    ('warehouse', 'MainWarehouse', 'demo.yaml', 'demo.launch'),
+                    ('course', 'TwoWarehouseDelivery', 'course.yaml', 'demo.launch'),
+                    ('course-delivery', 'TwoWarehouseDelivery', 'course_delivery.yaml', 'course_delivery.launch')):
                 result = subprocess.run(
-                    ['bash', '-c', 'source "$1"; configure_demo_profile; printf "%s\\n" "$DEMO_SCENE" "$DEMO_CONFIG"',
+                    ['bash', '-c', 'source "$1"; configure_demo_profile; printf "%s\\n" "$DEMO_SCENE" "$DEMO_CONFIG" "$DEMO_LAUNCH"',
                      'bash', str(ROOT / 'ROS1/scripts/internal/config.sh')],
                     env=dict(os.environ, PROJECT_ROOT=temporary, DEMO_PROFILE=profile),
                     capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.splitlines(),
-                                 [scene, temporary + '/ROS1/package/config/' + config])
+                                 [scene, temporary + '/ROS1/package/config/' + config, launch])
 
 
     def test_missing_unity_has_actionable_error(self):
@@ -312,11 +320,12 @@ time.sleep(30)
 
     @unittest.skipUnless(Path('/opt/ros/noetic/setup.bash').exists(), 'Requires ROS Noetic')
     def test_finished_monitor_preserves_ros_until_supervisor_is_stopped(self):
-        for status in (0, 1):
-            with self.subTest(monitor_exit_status=status):
-                self.check_finished_monitor(status)
+        for launch in ('demo.launch', 'course_delivery.launch'):
+            for status in (0, 1):
+                with self.subTest(launch=launch, monitor_exit_status=status):
+                    self.check_finished_monitor(status, launch)
 
-    def check_finished_monitor(self, monitor_status):
+    def check_finished_monitor(self, monitor_status, launch):
         # Replace external ROS commands, but exercise the actual supervisor's
         # failure handling and signal cleanup without taking over real ports.
         with tempfile.TemporaryDirectory() as temporary:
@@ -327,13 +336,17 @@ time.sleep(30)
             devel.mkdir(parents=True)
             (devel / 'setup.bash').write_text(f'export PATH="{commands}:$PATH"\n')
             scripts = {
-                'rosnode': '#!/bin/bash\nprintf "%s\\n" /unity_endpoint /package_perception /camera_pickup /motion_controller\n',
+                'rosnode': '''#!/bin/bash
+if [[ "$1" == ping ]]; then printf '%s\\n' "$4" >> "$SUPERVISOR_TEST_ROOT/pinged-nodes"; fi
+printf '%s\\n' /unity_endpoint /package_perception /camera_pickup /motion_controller /depth_mapping
+''',
                 'python3': '#!/bin/bash\nif [[ "$1" == - ]]; then cat >/dev/null; exit 0; fi\nexit "$MONITOR_EXIT_STATUS"\n',
                 'roslaunch': '''#!/usr/bin/python3
 import os, signal, sys, time
 from pathlib import Path
 root = Path(os.environ['SUPERVISOR_TEST_ROOT'])
 (root / 'launch.pid').write_text(str(os.getpid()))
+(root / 'launch-arguments').write_text('\\n'.join(sys.argv[1:]))
 signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
 try:
     while True:
@@ -347,8 +360,11 @@ finally:
                 executable.write_text(content)
                 executable.chmod(0o755)
             with (root / 'supervisor.log').open('w') as output:
-                process = subprocess.Popen(['bash', str(ROOT / 'ROS1/scripts/internal/start_ros.sh'),
-                                            str(ROOT), str(root / 'workspace'), str(root)],
+                arguments = ['bash', str(ROOT / 'ROS1/scripts/internal/start_ros.sh'),
+                             str(ROOT), str(root / 'workspace'), str(root)]
+                if launch == 'course_delivery.launch':
+                    arguments.extend([str(ROOT / 'ROS1/package/config/course_delivery.yaml'), launch])
+                process = subprocess.Popen(arguments,
                                            env=dict(os.environ, SUPERVISOR_TEST_ROOT=str(root),
                                                     MONITOR_EXIT_STATUS=str(monitor_status)),
                                            stdout=output, stderr=subprocess.STDOUT)
@@ -367,3 +383,6 @@ finally:
                     process.wait(timeout=10)
                 self.assertTrue((root / 'launch-stopped').exists())
                 self.assertFalse((root / 'ros-supervisor.pid').exists())
+                self.assertIn(launch, (root / 'launch-arguments').read_text().splitlines())
+                pinged = (root / 'pinged-nodes').read_text().splitlines()
+                self.assertEqual('/depth_mapping' in pinged, launch == 'course_delivery.launch')

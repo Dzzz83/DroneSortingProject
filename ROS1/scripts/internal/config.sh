@@ -10,10 +10,16 @@ ROS_CONTAINER="${ROS_CONTAINER:-ros-noetic}"
 ROS_RUNNER=(bash)
 
 configure_demo_profile() {
+    DEMO_LAUNCH=demo.launch
     case "${DEMO_PROFILE:-warehouse}" in
         warehouse) DEMO_SCENE=MainWarehouse; DEMO_CONFIG="$PROJECT_ROOT/ROS1/package/config/demo.yaml" ;;
         course) DEMO_SCENE=TwoWarehouseDelivery; DEMO_CONFIG="$PROJECT_ROOT/ROS1/package/config/course.yaml" ;;
-        *) fail 'DEMO_PROFILE must be warehouse or course.' ;;
+        course-delivery)
+            DEMO_SCENE=TwoWarehouseDelivery
+            DEMO_CONFIG="$PROJECT_ROOT/ROS1/package/config/course_delivery.yaml"
+            DEMO_LAUNCH=course_delivery.launch
+            ;;
+        *) fail 'DEMO_PROFILE must be warehouse, course, or course-delivery.' ;;
     esac
 }
 

@@ -14,44 +14,44 @@ class NavigationGuidanceTests(unittest.TestCase):
         self.guidance.receive_position(position, now)
 
     def test_no_target_until_feedback_is_fresh_and_startup_reset_is_finished(self):
-        self.assertEqual(self.guidance.tick(10)[0], None)
+        self.assertEqual(self.guidance.update(10)[0], None)
         self.feedback(10)
-        target, status = self.guidance.tick(10, waiting_for_reset=True)
+        target, status = self.guidance.update(10, waiting_for_reset=True)
         self.assertIsNone(target)
         self.assertEqual(status['reason'], 'waiting_for_course_reset')
         self.assertIsNone(self.guidance.started_time)
-        self.assertEqual(self.guidance.tick(10)[0], (1, 0, 3))
-        self.assertEqual(self.guidance.tick(10.5)[0], (1, 0, 3))
-        self.assertIsNone(self.guidance.tick(10.51)[0])
-        self.assertIsNone(self.guidance.tick(9)[0])
+        self.assertEqual(self.guidance.update(10)[0], (1, 0, 3))
+        self.assertEqual(self.guidance.update(10.5)[0], (1, 0, 3))
+        self.assertIsNone(self.guidance.update(10.51)[0])
+        self.assertIsNone(self.guidance.update(9)[0])
 
     def test_arrival_requires_continuous_fresh_feedback_inside_tolerance(self):
         self.feedback(10, (1, 0, 3))
-        self.assertEqual(self.guidance.tick(10)[1]['state'], 'NAVIGATING')
-        self.guidance.tick(10.6)  # Missing feedback interrupts arrival.
+        self.assertEqual(self.guidance.update(10)[1]['state'], 'NAVIGATING')
+        self.guidance.update(10.6)  # Missing feedback interrupts arrival.
         self.feedback(11, (1, 0, 3))
-        self.assertEqual(self.guidance.tick(11)[1]['state'], 'NAVIGATING')
+        self.assertEqual(self.guidance.update(11)[1]['state'], 'NAVIGATING')
         self.feedback(11.5)  # Leaving tolerance also interrupts arrival.
-        self.guidance.tick(11.5)
+        self.guidance.update(11.5)
         self.feedback(12, (1, 0, 3))
-        self.guidance.tick(12)
+        self.guidance.update(12)
         self.feedback(13, (1, 0, 3))
-        target, status = self.guidance.tick(13)
+        target, status = self.guidance.update(13)
         self.assertIsNone(target)
         self.assertEqual(status['state'], 'ARRIVED')
-        self.assertIsNone(self.guidance.tick(14)[0])
+        self.assertIsNone(self.guidance.update(14)[0])
 
     def test_collision_latches_until_course_reset_and_new_position(self):
         self.feedback(10, has_collision=True)
-        target, status = self.guidance.tick(10)
+        target, status = self.guidance.update(10)
         self.assertIsNone(target)
         self.assertEqual(status['reason'], 'contact_detected')
         self.feedback(11)
-        self.assertEqual(self.guidance.tick(11)[1]['state'], 'FAILED')
+        self.assertEqual(self.guidance.update(11)[1]['state'], 'FAILED')
         self.guidance.receive_course(2, False, 12)
-        self.assertIsNone(self.guidance.tick(12)[0])
+        self.assertIsNone(self.guidance.update(12)[0])
         self.guidance.receive_position((0, 0, 3), 12)
-        self.assertEqual(self.guidance.tick(12)[0], (1, 0, 3))
+        self.assertEqual(self.guidance.update(12)[0], (1, 0, 3))
 
     def test_lost_feedback_and_travel_limits_stop_targets(self):
         for timeout, stall_timeout, now, reason in (
@@ -61,16 +61,16 @@ class NavigationGuidanceTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.guidance = NavigationGuidance((1, 0, 3), timeout, stall_timeout)
                 self.feedback(10)
-                self.guidance.tick(10)
+                self.guidance.update(10)
                 self.feedback(now)
-                target, status = self.guidance.tick(now)
+                target, status = self.guidance.update(now)
                 self.assertIsNone(target)
                 self.assertEqual(status['reason'], reason)
         self.guidance = NavigationGuidance((1, 0, 3))
         self.feedback(10)
-        self.guidance.tick(10)
-        self.assertEqual(self.guidance.tick(20)[1]['state'], 'NAVIGATING')
-        target, status = self.guidance.tick(20.01)
+        self.guidance.update(10)
+        self.assertEqual(self.guidance.update(20)[1]['state'], 'NAVIGATING')
+        target, status = self.guidance.update(20.01)
         self.assertIsNone(target)
         self.assertEqual(status['reason'], 'unity_feedback_lost')
 

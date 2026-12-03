@@ -107,7 +107,7 @@ class PickupGuidance:
     def transition(self, phase, now, reason=None):
         self.phase, self.phase_started, self.reason = phase, now, reason
 
-    def tick(self, position, now):
+    def update_command(self, position, now):
         if self.phase_started is None:
             self.phase_started = now
         settings = self.settings

@@ -328,6 +328,7 @@ public static class TwoWarehouseCourseVerification
         Require(command.enabled && bridge.enabled && drone.transform.position==GameObject.Find("DroneStart").transform.position,
             "Without ROS commands the drone waits at its start with both handlers enabled.");
         Require(!course.CollisionObserved,"Initial drone and package have no contacts.");
+        DepthEnvelopeAudit.Report();
         Send(command,new Vector3(float.NaN,1,1));
         Require(drone.transform.position==initialDrone,"Non-finite ROS position is rejected.");
 
@@ -359,6 +360,7 @@ public static class TwoWarehouseCourseVerification
             package.GetComponent<BoxCollider>(),package.transform.position,package.transform.rotation,out _,out _),
             "Drone body collision leaves the package mount unobstructed.");
         Require(drone.HeldPackage==package,"Real gripper closes and attaches the package through the ROS action handler.");
+        DepthEnvelopeAudit.Report();
         Vector3[] route={new Vector3(34,3,55),new Vector3(34,3,71),new Vector3(25,3,71),new Vector3(25,3,87),new Vector3(43,3,87),new Vector3(43,3,103),new Vector3(34,3,103),new Vector3(34,3,119.5f)};
         foreach(Vector3 point in route)
         {

@@ -3,6 +3,11 @@
 **Base:** `feat/depth-avoidance`, `a1b3ea2474ffb1be2fcb1cf01a5ec0b0514c94c8`.
 **Scope:** Drone from Warehouse A to B without pickup/YOLO/dropoff.
 
+This report retains the October implementation and measured runs. The current
+mission/controller refactor has passed Python checks but has not passed a new
+full ROS/Unity mission. See [README verification](../README.md#verification) and
+[current integration work](../README.md#current-status).
+
 ## User workflow
 
 1. From the repository root: `bash ROS1/scripts/run_navigation.sh`.
@@ -12,14 +17,20 @@
 ## Transport and safety contract
 
 The sole ROS motion controller publishes either old absolute `geometry_msgs/Point`
-commands for legacy modes, or ordered `std_msgs/String` approvals on
-`/drone/approved_trajectory` for the navigation demo. These do not run together.
+commands for legacy modes, or ordered `std_msgs/String` segments on
+`/drone/approved_trajectory` for smooth execution. Supported mission/navigation
+launchers send ROS-only `MovementRequest` messages to that controller; they do
+not publish Unity movement directly. Precise package positioning can use the
+same executor when enabled. Absolute point and trajectory outputs do not run together.
 
 JSON payload: `reset_sequence` (Unity physical trial ID), `sequence` (monotonically
 increasing within trial), `stop` (boolean). MOVE additionally carries `restart`,
 `issued_ms`, `expires_ms` (wall-clock Unix milliseconds), `speed` (m/s), and
-`start`/`end` (ROS x, y, z points). Each MOVE covers exactly one certified
-planner/follower segment. Explicit STOP invalidates queued movement and forces
+`start`/`end` (ROS x, y, z points). Each depth-travel MOVE covers one approved
+planner/follower segment. POSITION segments instead use the validated mission
+request's 0.5 s lifetime; the shared 0.2 s segment TTL cap and execution-time
+checks remain active, without claiming planner clearance for pickup/dropoff.
+Explicit STOP invalidates queued movement and forces
 ROS to re-anchor a subsequent restart at Unity's actual applied pose. Unity
 publishes `/drone/trajectory_status` (`std_msgs/String`) at a nominal 20 Hz:
 `reset_sequence`, last processed `sequence`, `stopped`, `stamp_ms`, and actual
@@ -80,8 +91,10 @@ key-triggered view switches and manual input remain immediate.
 
 ## Verification checklist
 
-Run focused test: `PYTHONPATH=ROS1/package/python python3 -m unittest discover -s ROS1/tests -p 'test_approved_trajectory.py'`.
-Then run all Python regressions with the same command minus `-p`.
+In the sourced Noetic environment, run the focused test:
+`PYTHONPATH=ROS1/package/python /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_approved_trajectory.py' -b`.
+For the full regression command and required type check, use
+[README verification](../README.md#verification).
 In Unity, verify the scene compiles, physical ray sensing observes collision
 proxies, sensor calibration/stamps remain aligned, and reset/contact/expiry
 cancel pending motion. Perform **one** 2 m/s full-course run, if runtime is

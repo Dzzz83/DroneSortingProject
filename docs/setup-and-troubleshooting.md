@@ -91,6 +91,41 @@ Open the repository's `Unity` directory, select `MainWarehouse`, and configure
 **Robotics → ROS Settings** for ROS1 at `127.0.0.1:10000`. Wait for `[READY]` in
 the terminal, then press Play. Manual mode does not check editor readiness.
 
+If the Editor exits with code 198 and `No valid Unity Editor license found`,
+inspect `~/.config/unity3d/Unity/Unity.Licensing.Client.log` as well as `unity.log`.
+On 2026-12-03, the local Unity Personal license file was readable but its offline
+validity had ended on November 28. The client reported
+`LicenseGroupOfflineValidityPeriodIsExpired`; the Hub also reported no saved login
+tokens. The missing `com.unity.editor.headless` entitlement in the Editor log was
+a consequence of rejecting that expired license; the installed license file
+contained the entitlement.
+
+The installed Hub 3.21.0 then failed to persist the user's renewed session with
+`Provided value cannot be bound to SQLite parameter 4`. Its account-directory
+write binds primary-organization metadata at that position. Opening the current
+official portable **Hub 4.0.2** resolved renewal: the local license update deadline
+advanced to January 2, 2027, and the same source-backed Unity fixture compiled and
+exited 0 with all 38 assertions passing. The system-installed Hub remains 3.21.0.
+
+The portable recovery copy is ignored build output at
+`ROS1/build/unityhub-recovery/UnityHub-x86_64.AppImage`. This host denied FUSE mounts,
+so it was launched with Unity's supported extraction mode:
+
+```bash
+ROS1/build/unityhub-recovery/UnityHub-x86_64.AppImage --appimage-extract-and-run
+```
+
+For a maintained installation, use the current official Hub package or AppImage
+from [Unity's Linux installation instructions](https://docs.unity.com/en-us/hub/install-hub-linux).
+No installed Hub binary, account database or license contents were manually patched.
+
+Open Unity Hub, sign in, then use **Settings → Licenses → Refresh**. If no Personal
+license activates, use **Add license → Get a free personal license**, reviewing
+the displayed terms yourself. Unity Personal activation uses the Hub; see
+[Unity's license management instructions](https://docs.unity.com/en-us/hub/manage-license).
+After the Hub shows an active license, rerun the original command and inspect its
+fresh log. License recovery alone does not verify the ROS/Unity mission.
+
 ## NVIDIA GPU inference
 
 CPU inference is the default. With an NVIDIA driver compatible with CUDA 12.4:

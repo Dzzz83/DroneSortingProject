@@ -6,6 +6,11 @@ PROJECT_ROOT="$1"
 WORKSPACE="$2"
 RUN_DIR="$3"
 DEMO_CONFIG="${4:-$PROJECT_ROOT/ROS1/package/config/demo.yaml}"
+DEMO_LAUNCH="${5:-demo.launch}"
+case "$DEMO_LAUNCH" in
+    demo.launch|course_delivery.launch) ;;
+    *) echo "[FAIL] Unsupported demo launch: $DEMO_LAUNCH" >&2; exit 1 ;;
+esac
 export CAMERA_DEMO_RUN_DIR="$RUN_DIR"
 source /opt/ros/noetic/setup.bash
 source "$WORKSPACE/devel/setup.bash"
@@ -32,10 +37,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 printf '%s\n' "$$" > "$RUN_DIR/ros-supervisor.pid"
 
-roslaunch --screen drone_sorting demo.launch config:="$DEMO_CONFIG" > "$RUN_DIR/ros.log" 2>&1 &
+roslaunch --screen drone_sorting "$DEMO_LAUNCH" config:="$DEMO_CONFIG" > "$RUN_DIR/ros.log" 2>&1 &
 LAUNCH_PID=$!
 
 required_nodes=(/unity_endpoint /package_perception /camera_pickup /motion_controller)
+if [[ "$DEMO_LAUNCH" == course_delivery.launch ]]; then
+    required_nodes+=(/depth_mapping)
+fi
 ready=false
 for ((attempt=0; attempt<60; attempt++)); do
     kill -0 "$LAUNCH_PID" 2>/dev/null || { tail -40 "$RUN_DIR/ros.log"; exit 1; }

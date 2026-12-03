@@ -168,6 +168,32 @@ class LiveLocalPlannerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.create_node([.25, .25, .25, .25], [.1, .25, .5, .25])
 
+    def test_loaded_clearance_rechecks_unknown_and_occupied_volume_then_detaches(self):
+        from std_msgs.msg import String
+        node = self.create_node([.05, .05, .05, .05], [.05, .05, .30, .05])
+        node.map.bounds = ((0, 4), (0, 0), (0, 3))
+        node.map.cells = {(x, 0, 2): [100., -math.inf] for x in range(4)}
+        node.latest_position = (.125, .125, .625)
+        node.last_stamp, node.problem = 100., None
+        node.receive_goal(Point(.875, .125, .625))
+        node.process_once(self.now)
+        self.assertEqual(self.plan_status()['state'], 'READY')
+        node.receive_course(String('{"reset_sequence":0,"package_attached":true}'))
+        node.process_once(self.now)
+        self.assertEqual(self.plan_status()['state'], 'HOLD', 'Unknown loaded clearance must block')
+        for x in range(4):
+            node.map.cells[(x, 0, 1)] = [100., -math.inf]
+        node.process_once(self.now)
+        self.assertEqual(self.plan_status()['state'], 'READY')
+        self.assertTrue(self.plan_status()['package_attached'])
+        node.map.cells[(1, 0, 1)] = [100., 100.]
+        node.process_once(self.now)
+        self.assertEqual(self.plan_status()['state'], 'HOLD', 'Occupied loaded clearance must block')
+        node.receive_course(String('{"reset_sequence":0,"package_attached":false}'))
+        node.process_once(self.now)
+        self.assertEqual(self.plan_status()['state'], 'READY')
+        self.assertFalse(self.plan_status()['package_attached'])
+
 
 if __name__ == "__main__":
     unittest.main()

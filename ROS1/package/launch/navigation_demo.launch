@@ -13,6 +13,7 @@
         <arg name="evidence_lifetime" value="6.0" />
     </include>
     <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">
+        <param name="use_movement_requests" value="true" />
         <param name="avoidance_mode" value="depth" />
         <param name="enable_dynamic_speed" value="false" />
         <param name="speed" value="$(arg speed)" />
@@ -26,6 +27,7 @@
     </node>
     <node pkg="drone_sorting" type="navigation_demo.py" name="navigation_demo" output="screen" required="true">
         <rosparam param="destination" subst_value="true">$(arg destination)</rosparam>
+        <param name="speed" value="$(arg speed)" />
         <param name="reset_on_start" value="$(arg reset_on_start)" />
         <param name="timeout" value="$(arg timeout)" />
     </node>

@@ -1,0 +1,148 @@
+"""Unity execution protocol decisions with explicit clocks and no ROS transport."""
+
+import json
+import unittest
+
+from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
+from drone_sorting.control.depth_follower import PathApproval
+from drone_sorting.control.trajectory_execution import TrajectoryExecution
+
+
+class TrajectoryExecutionTests(unittest.TestCase):
+    def setUp(self):
+        self.execution = TrajectoryExecution()
+        self.execution.reset(1)
+
+    def report(self, command_number, now=100, **overrides):
+        status = dict(reset_sequence=1, sequence=command_number, stopped=True,
+                      stamp_ms=now * 1000, position=dict(x=.03, y=0, z=3))
+        status.update(overrides)
+        self.execution.receive_status(json.dumps(status), now)
+
+    def start_moving(self):
+        stop = self.execution.check_readiness(1, 100)
+        self.report(json.loads(stop.stop_message)["sequence"])
+        self.execution.check_readiness(1, 100)
+        return json.loads(self.execution.prepare_movement(
+            (.03, 0, 3), (.03, 0, 3), (.05, 0, 3), 1, 100, PathApproval(100, 100, 1)))
+
+    def test_stop_requires_matching_fresh_ack_and_reanchors_only_once(self):
+        first = self.execution.check_readiness(1, 100)
+        stop = json.loads(first.stop_message)
+        self.assertTrue(stop["stop"])
+        self.report(stop["sequence"] - 1)
+        self.assertIsNone(self.execution.check_readiness(1, 100).confirmed_stop_position)
+        self.report(stop["sequence"], stopped=False)
+        self.assertFalse(self.execution.check_readiness(1, 100).is_ready)
+        self.report(stop["sequence"])
+        confirmed = self.execution.check_readiness(1, 100)
+        self.assertFalse(confirmed.is_ready)
+        self.assertEqual(confirmed.confirmed_stop_position, (.03, 0, 3))
+        ready = self.execution.check_readiness(1, 100)
+        self.assertTrue(ready.is_ready)
+        self.assertIsNone(ready.confirmed_stop_position)
+
+    def test_lost_stop_retries_same_message_at_interval(self):
+        first = self.execution.check_readiness(1, 100).stop_message
+        self.assertIsNone(self.execution.check_readiness(1, 100.24).stop_message)
+        self.assertEqual(self.execution.check_readiness(1, 100.25).stop_message, first)
+        self.assertEqual(self.execution.check_readiness(1, 101).stop_message, first)
+
+    def test_stale_or_old_run_ack_does_not_confirm_stop(self):
+        self.execution.check_readiness(1, 100)
+        self.report(1, reset_sequence=0)
+        self.assertFalse(self.execution.check_readiness(1, 100).is_ready)
+        self.report(1)
+        expired = self.execution.check_readiness(1, 100.51)
+        self.assertIsNone(expired.confirmed_stop_position)
+        self.assertIsNotNone(expired.stop_message)
+
+    def test_invalid_reports_do_not_replace_last_valid_status(self):
+        self.report(1)
+        valid = self.execution.status
+        for payload in ("null", "[]", "{}", "bad json",
+                        '{"reset_sequence":true,"sequence":1}',
+                        '{"reset_sequence":1,"sequence":-1}'):
+            with self.subTest(payload=payload):
+                self.execution.receive_status(payload, 100)
+                self.assertIs(self.execution.status, valid)
+        for overrides in ({"stamp_ms": 101000}, {"stamp_ms": 99000},
+                          {"stopped": "true"}, {"position": dict(x=float("nan"), y=0, z=3)}):
+            self.report(1, **overrides)
+            self.assertIs(self.execution.status, valid)
+
+    def test_unexpected_unity_stop_requires_new_confirmation(self):
+        movement = self.start_moving()
+        self.report(movement["sequence"])
+        update = self.execution.check_readiness(1, 100)
+        self.assertFalse(update.is_ready)
+        stop = json.loads(update.stop_message)
+        self.assertTrue(stop["stop"])
+        self.assertGreater(stop["sequence"], movement["sequence"])
+
+    def test_reset_discards_old_ack_and_restarts_command_numbers(self):
+        self.start_moving()
+        self.execution.reset(2)
+        self.report(1)  # Previous course's report.
+        update = self.execution.check_readiness(2, 100)
+        self.assertIsNone(update.confirmed_stop_position)
+        self.assertEqual(json.loads(update.stop_message)["reset_sequence"], 2)
+        self.report(1, reset_sequence=2)
+        self.assertIsNotNone(self.execution.check_readiness(2, 100).confirmed_stop_position)
+
+    def test_short_window_waits_without_advancing_or_cancelling(self):
+        movement = self.start_moving()
+        with self.assertRaises(InsufficientTrajectoryTime):
+            self.execution.prepare_movement(
+                (.05, 0, 3), (.03, 0, 3), (.10, 0, 3), 1, 100.3, PathApproval(100, 100, 1))
+        next_message = json.loads(self.execution.prepare_movement(
+            (.05, 0, 3), (.03, 0, 3), (.10, 0, 3), 1, 100.3, PathApproval(100.3, 100.3, 1)))
+        self.assertEqual(next_message["sequence"], movement["sequence"] + 1)
+        self.assertFalse(next_message["restart"])
+
+    def test_required_time_includes_outstanding_movement_and_transport(self):
+        # 0.1 m outstanding + 0.05 m new at 1 m/s + 0.05 s transport = 0.2 s.
+        with self.assertRaises(InsufficientTrajectoryTime):
+            self.execution.prepare_movement(
+                (.1, 0, 3), (0, 0, 3), (.15, 0, 3), 1, 100.2, PathApproval(100, 100, 1))
+
+    def test_approval_from_previous_run_cannot_reset_execution_backwards(self):
+        self.execution.reset(2)
+        with self.assertRaises(ValueError):
+            self.execution.prepare_movement(
+                (0, 0, 3), (0, 0, 3), (.1, 0, 3), 1, 100, PathApproval(100, 100, 1))
+        self.assertEqual(json.loads(self.execution.request_stop(2, 100, force=True))["reset_sequence"], 2)
+
+    def test_invalid_speed_is_rejected_before_execution_time_division(self):
+        for speed in (0, -1, float('nan'), float('inf')):
+            with self.subTest(speed=speed), self.assertRaises(ValueError):
+                self.execution.prepare_movement(
+                    (0, 0, 3), (0, 0, 3), (.1, 0, 3), speed, 100, PathApproval(100, 100, 1))
+
+    def test_positioning_uses_request_deadline_without_a_planner_approval(self):
+        from drone_sorting.interfaces.movement_request import MovementRequest
+        self.start_moving()
+        request = MovementRequest("POSITION", (.1, 0, 3), 1, 100, reset_sequence=1)
+        packet = json.loads(self.execution.prepare_positioning(
+            (.05, 0, 3), (.05, 0, 3), (.1, 0, 3), 1, 100.35, request))
+        self.assertFalse(packet["restart"])
+        self.assertLessEqual(packet["expires_ms"] - packet["issued_ms"], 150)
+        with self.assertRaises(InsufficientTrajectoryTime):
+            self.execution.prepare_positioning(
+                (.1, 0, 3), (.05, 0, 3), (.15, 0, 3), 1, 100.4, request)
+        with self.assertRaises(ValueError):
+            self.execution.prepare_positioning(
+                (.1, 0, 3), (.1, 0, 3), (.15, 0, 3), 1, 100.501, request)
+
+    def test_travel_or_previous_run_request_cannot_authorize_positioning(self):
+        from drone_sorting.interfaces.movement_request import MovementRequest
+        self.execution.reset(2)
+        for mode, epoch in (("TRAVEL", 2), ("POSITION", 1)):
+            with self.subTest(mode=mode, epoch=epoch), self.assertRaises(ValueError):
+                self.execution.prepare_positioning(
+                    (0, 0, 3), (0, 0, 3), (.1, 0, 3), 1, 100,
+                    MovementRequest(mode, (.1, 0, 3), 1, 100, reset_sequence=epoch))
+
+
+if __name__ == "__main__":
+    unittest.main()

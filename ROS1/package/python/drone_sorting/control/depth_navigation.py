@@ -34,9 +34,9 @@ class DepthNavigation:
         self.package_received_time = None
         self.mission_target = None
         self.contact_detected = False
-        self.course_received = None
+        self.course_received_time = None
         self.local_goal = None
-        self.last_goal_publish = -math.inf
+        self.last_goal_publish_time = -math.inf
         self.last_scan = -math.inf
         self.scan_index = 0
         self.last_hold = None
@@ -65,13 +65,20 @@ class DepthNavigation:
             self.mission_target = None
             self.follower.reset()
         self.reset_sequence = value
-        self.course_received = rospy.get_time()
+        self.course_received_time = rospy.get_time()
         self.contact_detected |= observation.get("collision_observed") is True
         attached = observation.get('package_attached')
         self.package_received_time = rospy.get_time() if isinstance(attached, bool) else None
         if isinstance(attached, bool) and attached != self.package_attached:
             self.package_attached = attached
             self.follower.reset()
+
+    def discard_previous_path(self):
+        """Discard approvals and goals when the movement method changes."""
+        self.follower.reset()
+        self.local_goal = None
+        self.mission_target = None
+        self.last_goal_publish_time = -math.inf
 
     def receive_path(self, message):
         if message.header.frame_id != 'warehouse' or any(p.header.frame_id != 'warehouse'
@@ -138,12 +145,12 @@ class DepthNavigation:
             direction = forward
         self.heading_publisher.publish(Vector3(direction[0],direction[1],0))
 
-    def tick(self, command, observed, target, now, step):
+    def update(self, command, observed, target, now, step):
         if self.contact_detected:
             return FollowDecision("HOLD", "contact_detected")
         if self.reset_sequence is None:
             return FollowDecision('HOLD', 'awaiting_course_reset_sequence')
-        if self.course_received is None or not 0 <= now-self.course_received <= .5:
+        if self.course_received_time is None or not 0 <= now-self.course_received_time <= .5:
             return FollowDecision('HOLD', 'course_observations_stale')
         if self.mission_target != target:
             self.mission_target = target
@@ -152,9 +159,9 @@ class DepthNavigation:
         if not self.allow_vertical and abs(target[2]-observed[2]) > .125:
             return FollowDecision('HOLD', 'altitude_change_not_supported')
         if self.autonomous_goals:
-            if now-self.last_goal_publish >= .4:
+            if now-self.last_goal_publish_time >= .4:
                 self.goal_publisher.publish(Point(*target))
-                self.last_goal_publish = now
+                self.last_goal_publish_time = now
             result = (self.follower.next_step(command, observed, self.local_goal,
                        self.reset_sequence, now, step) if self.local_goal is not None
                       else FollowDecision('HOLD', 'awaiting_approved_path'))
@@ -168,12 +175,12 @@ class DepthNavigation:
             self.follower.reset()
         if self.local_goal is None:
             self.local_goal = self._select_goal(observed, target)
-            self.last_goal_publish = -math.inf
+            self.last_goal_publish_time = -math.inf
         if self.local_goal is None:
             return FollowDecision('HOLD','no_valid_local_goal')
-        if now-self.last_goal_publish >= .4:
+        if now-self.last_goal_publish_time >= .4:
             self.goal_publisher.publish(Point(*self.local_goal))
-            self.last_goal_publish = now
+            self.last_goal_publish_time = now
         result = self.follower.next_step(command, observed, self.local_goal,
                                          self.reset_sequence, now, step)
         self._camera_direction(now, target, observed, result.reason if result.state=='HOLD' else None)

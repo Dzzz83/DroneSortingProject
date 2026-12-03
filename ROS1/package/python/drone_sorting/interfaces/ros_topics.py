@@ -1,6 +1,8 @@
 """ROS topic names shared by the drone sorting nodes."""
 
 CURRENT_POSITION = "/drone/current_position"
+# ROS-only atomic mission/navigation instruction (std_msgs/String JSON).
+MOVEMENT_REQUEST = "/drone/movement_request"
 TARGET_POSITION = "/drone/target_position"
 COMMAND_POSITION = "/drone/command_position"
 COMMAND_SPEED = "/drone/command_speed"
@@ -49,7 +51,7 @@ COURSE_RESET = "/drone/course/reset"
 # ROS-only navigation coordinator status; Unity does not consume it.
 NAVIGATION_STATUS = "/drone/navigation/status"
 
-# Navigation-only ordered, expiring movement approvals (std_msgs/String JSON).
+# Ordered, expiring depth-travel and precise-positioning segments (std_msgs/String JSON).
 APPROVED_TRAJECTORY = "/drone/approved_trajectory"
 
 TRAJECTORY_STATUS = "/drone/trajectory_status"

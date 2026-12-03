@@ -2,8 +2,9 @@
 
 ## Scope and authority
 
-This module is **not enabled by default**. The original heuristic remains the
-existing default and is not changed. The new `avoidance_mode` controller parameter
+Depth avoidance is **not enabled in the default package profiles**; it is enabled
+by `run_navigation.sh`. The package profiles retain heuristic avoidance.
+The `avoidance_mode` controller parameter
 supports `none`, `heuristic`, and `depth`. Depth mode is the only mode that reads
 planner paths. Only the existing motion controller publishes
 `/drone/command_position`; the mapping node owns Unity forward-camera commands.
@@ -16,6 +17,10 @@ three-dimensional search and observed-space intermediate goals, and has complete
 the static A-to-B course. Package pickup, delivery phases and carried-package
 geometry are outside that workflow.
 
+The measurements below are historical navigation evidence, preceding the latest
+mission/controller refactor. Current combined-delivery work and verification gaps
+are listed in [README current status](../README.md#current-status).
+
 ## Geometry gate — required before allowing movement
 
 In the saved `TwoWarehouseDelivery` scene, enter Play and select **Drone Delivery >
@@ -27,17 +32,48 @@ safe clearance margin for the full vehicle. This editor report is a measurement,
 not an engineering clearance certification.
 
 Review the environment, select an additional documented margin on EACH side,
-and edit `ROS1/package/config/depth_mapping.yaml`:
+and review `ROS1/package/config/depth_mapping.yaml`. It currently contains the
+unloaded extents with provisional margins:
 
 ```yaml
-# Intentionally unset until the dimensions and margins are verified.
-# planner_envelope: [ROS_HALF_X, ROS_HALF_Y, BELOW_ROOT, ABOVE_ROOT]
+# ROS X/Y half-extents, below root, above root; metres.
+planner_envelope: [1.55, 1.40, 1.26, 0.772]
+# planner_carried_envelope is not configured.
 ```
 
-Never copy the placeholder literally. With no valid configured envelope, every
-plan remains `HOLD: envelope_not_configured`, and the controller publishes no
+These unloaded values do not establish loaded clearance. With no valid configured
+envelope, every plan remains `HOLD: envelope_not_configured`, and the controller publishes no
 motion. **Do not lower margins or classify unknown voxels as free to force a
 route.** Existing 0.25 m cells are sparse samples, not full free-volume coverage.
+The mapper supports switching to `planner_carried_envelope` on attachment, but
+blocks loaded planning while that setting is missing.
+
+The combined `--course-delivery` launch now has a separate
+`course_delivery_depth.yaml` profile with the same unloaded extents. Loaded values
+remain intentionally absent. The initial invocation of Unity 6000.6.0f1 against
+the source project on 2026-12-03 used `TwoWarehouseCourseVerification.Begin`; it
+exited 198 before compilation/Play because no valid Editor license was found.
+That attempt produced no measurements.
+The existing physical fixture calls `DepthEnvelopeAudit.Report()` before
+pickup and after real gripper attachment, providing both measurements in the
+successful rerun below.
+
+License recovery later on 2026-12-03 allowed the same source-backed fixture to
+compile and complete (exit 0, 38 assertions passed). Editor 6000.6.0f1 measured:
+
+| State in the saved TwoWarehouseDelivery scene | Active colliders/renderers | Raw ROS `[half_x, half_y, below_root, above_root]`, metres |
+| --- | --- | --- |
+| Unattached, initial open gripper | 5 / 134 | `[1.300, 1.293, 1.010, 0.522]` |
+| Real package attached after gripper closure | 6 / 159 | `[1.300, 1.150, 1.260, 0.522]` |
+
+Bounds include active child colliders and renderers. The attachment changes both
+the package extent and gripper configuration, so the loaded measurement alone
+must not shrink dimensions established for the unloaded envelope. These are raw
+bounds without additional margins. The new carried profile remains unconfigured
+pending margin review and live sensor-clearance validation. Evidence is in ignored
+`ROS1/build/course-delivery-verification/unity-envelope-renewed.log` and
+`Unity/Library/course-play-checks.txt`. The fixture uses its existing fixed route
+and disabled ROS connection; this is not a ROS autonomous-delivery acceptance run.
 
 ## Focused ROS/Unity experiment (manual target, no packages)
 
@@ -78,7 +114,9 @@ contacts but does not block commands.
 
 ## Local planning and ROS topics
 
-- Input mission target `/drone/target_position` to motion controller.
+- The manual experiment accepts `/drone/target_position`. Supported mission and
+  navigation launchers instead send atomic `/drone/movement_request` instructions;
+  their separate target/speed publications are diagnostic.
 - Controller publishes `/drone/local_planner/goal` (short same-height lookahead)
   and `/drone/local_planner/scan_heading` (camera heading request to mapping node).
 - Mapping node publishes `/drone/local_planner/path` (`nav_msgs/Path`) and
@@ -86,7 +124,8 @@ contacts but does not block commands.
   reset sequence and plan stamp.
 - Controller permits steps strictly along certified path segments, rejects
   mismatched goal, reset, stale messages and unexpected path joins, and sends
-  movement to Unity on `/drone/command_position`.
+  movement to Unity on `/drone/command_position` in the manual experiment, or on
+  `/drone/approved_trajectory` when smooth execution is enabled.
 - If a bypass remains unknown, scanning may add observations but must never
   override the path clearance checks.
 
@@ -241,9 +280,9 @@ checked. Python navigation/control code is unchanged from the 197-test result ab
 
 ```bash
 PYTHONPATH="$PWD/ROS1/package/python:$PYTHONPATH" \
-  python3 -m unittest discover -s ROS1/tests -p 'test_depth_follower.py' -v
+  /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_depth_follower.py' -b
 PYTHONPATH="$PWD/ROS1/package/python:$PYTHONPATH" \
-  python3 -m unittest discover -s ROS1/tests -p 'test_depth_navigation.py' -v
+  /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_depth_navigation.py' -b
 ```
 
 Passing these tests does not establish real Unity/ROS feasibility. Following
@@ -266,8 +305,10 @@ controller sends explicit STOP on planning holds and waits for a matching
 `/drone/trajectory_status` acknowledgement before anchoring a new chain; reset
 clears both ends. Unity continues providing
 actual applied-position feedback. Legacy `/drone/command_position` is unchanged
-for the non-navigation demos. Full contract and limitations are in
-`docs/navigation-smoothness.md`.
+for the default package demos. With smooth depth execution configured, precise
+package positioning uses the same executor with the mission request's deadline;
+it does not fabricate planner approval. Full contract and limitations are in
+[navigation smoothness](navigation-smoothness.md).
 
 Baseline from earlier manual runs: 152.1 s and 151.4 s at requested 2 m/s,
 zero reported contact. The review run reached B without reported contact in

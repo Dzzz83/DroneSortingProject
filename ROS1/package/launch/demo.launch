@@ -1,7 +1,12 @@
 <launch>
     <arg name="config" default="$(find drone_sorting)/config/demo.yaml" />
+    <arg name="start_endpoint" default="true" />
     <rosparam command="load" file="$(arg config)" />
-    <include file="$(find drone_sorting)/launch/perception.launch" />
+    <include file="$(find drone_sorting)/launch/perception.launch">
+        <arg name="start_endpoint" value="$(arg start_endpoint)" />
+    </include>
     <node pkg="drone_sorting" type="mission.py" name="camera_pickup" output="screen" />
-    <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" />
+    <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen">
+        <param name="use_movement_requests" value="true" />
+    </node>
 </launch>

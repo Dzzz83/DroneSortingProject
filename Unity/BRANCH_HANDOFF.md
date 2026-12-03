@@ -1,9 +1,17 @@
 # Unity branch handoff
 
-Branch: `codex/two-warehouse-flight`
+Original branch: `codex/two-warehouse-flight`
 Base: `c572044` (`main` at the start of this work)
 Original verification: 25 October 2026, Unity 6000.6.0f1 on Windows.
 ROS-default follow-up: [Linux fix verification](Verification/ros-control-fixes.md).
+
+This is the historical Unity implementation handoff. It is retained for the file
+inventory and fixture evidence; the sections below describe that original work.
+Later spectator controls, depth navigation and trajectory execution are documented
+in [TWO_WAREHOUSE.md](TWO_WAREHOUSE.md) and the repository README. For the current
+combined-delivery goal, source map and live-verification gaps, start at
+[README current status](../README.md#current-status) and
+[the current chat handoff](../docs/HANDOFF.md).
 
 The course now defaults to ROS control. Local flight is opt-in, spectator
 cutaways preserve sensor rendering, and `run_demo.sh --course` selects the new

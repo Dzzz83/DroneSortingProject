@@ -1,19 +1,31 @@
 # Two-warehouse Unity handoff
 
 For the complete changed-file inventory, completed work, test evidence and known
-limits, see [the branch handoff](BRANCH_HANDOFF.md).
+limits, see [the historical branch handoff](BRANCH_HANDOFF.md). Current project
+integration status is maintained in [README current status](../README.md#current-status).
 
 Open this folder (`Unity/`) with Unity **6000.6.0f1**, then open
 `Assets/Scenes/TwoWarehouseDelivery.unity`. The original `MainWarehouse` scene
 is preserved. The saved scene has local flight disabled. ROS owns
-movement, pickup/drop commands, navigation, mission state and comparison metrics.
+movement, pickup/drop commands, navigation and mission state. Algorithm-comparison
+metrics remain future work.
 Use `bash ROS1/scripts/run_demo.sh --course` from the repository root to select this
 scene and `ROS1/package/config/course.yaml` together. Wait for `[READY]`, then press
-Play. The original command still selects MainWarehouse and demo.yaml. Autonomous
+Play. This course profile currently performs pickup, lift and hold, not full
+delivery. The original command still selects MainWarehouse and demo.yaml. Autonomous
 avoidance while carrying remains unvalidated. Two navigation-only A-to-B runs
-completed without reported contacts. The navigation-only workflow
+completed without reported contacts before the latest mission/controller refactor;
+later checks also recorded a headless contact and unresolved feedback failures.
+The navigation-only workflow
 (no pickup, dropoff or YOLO) uses `bash ROS1/scripts/run_navigation.sh`; see the
 [README navigation section](../README.md#navigation-only-a-to-b-demo).
+
+The separate `run_demo.sh --course-delivery` composes the full ROS delivery graph
+and requires physical delivery confirmation. Its loaded envelope and physical
+acceptance are pending; see [the review guide](../docs/human-review.md). The initial
+Editor attempt on 2026-12-03 exited with license error 198. After renewal through
+the current portable Hub, Unity compiled and all 38 source-backed physical fixture
+assertions passed. These fixed-route checks do not verify autonomous ROS delivery.
 
 ## Hardcoded flight demo
 
@@ -75,6 +87,8 @@ The ROS course profile uses observation `(34,55,3)`, delivery horizontal target
 root. Pickup bounds are `[31.5,36.5,52.5,57.5]`. The 240-second travel timeout
 allows for detours at the configured 1 m/s ceiling; it is not evidence that the
 existing heuristic can complete the course.
+The destination settings are retained for integration; `stop_after_pickup: true`
+prevents this profile from beginning delivery travel.
 
 ## Observations and reset
 
@@ -111,12 +125,16 @@ and package poses, zeros package velocities, clears outcome flags, opens the
 gripper, cancels any pending pickup and clears the package bridge's action latch.
 ROS must discard stale mission commands; Unity does not reset ROS nodes or metrics.
 
-The existing position subscriber applies absolute ROS positions directly. Box
+The legacy position subscriber applies absolute ROS positions directly. Box
 sweeps report collisions crossed between commands; they do not stop or reroute
 the drone. A body/rotor box and separate landing-leg boxes leave the package mount
 empty, preserving physical release. The package retains its own collider. Release
 synchronizes transforms before enabling dynamic physics, so movement and drop
 received in the same frame use the current mount pose.
+Smooth navigation uses ordered, expiring `/drone/approved_trajectory` messages
+with STOP/status acknowledgement. Once trajectory mode is entered, point commands
+are ignored until the course resets. See
+[the transport contract](../docs/navigation-smoothness.md#transport-and-safety-contract).
 
 ## Repeatable verification
 
@@ -132,7 +150,7 @@ Reports and 1280 x 720 view captures are written under `Unity/Library/`:
 `course-verification.txt`, `course-play-checks.txt`, `course-view-0.png` (overview),
 `course-view-1.png` (follow), and `course-view-2.png` (yard).
 
-Current ROS-default verification is recorded in
+Historical ROS-default verification is recorded in
 [the fix verification report](Verification/ros-control-fixes.md).
 Original Windows verification on 25 October 2026: all 26 Play checks passed, including a physical
 release that settled at Unity (34, 0.44, 119.5). All three views were captured

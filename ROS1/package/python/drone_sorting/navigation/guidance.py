@@ -54,7 +54,7 @@ class NavigationGuidance:
         self.course_received_time = now
         self.has_collision |= has_collision
 
-    def tick(self, now, *, waiting_for_reset=False):
+    def update(self, now, *, waiting_for_reset=False):
         """Return (requested target or None, status); never publish commands.
 
         None means no new target is permitted. The controller retains its

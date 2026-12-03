@@ -97,7 +97,7 @@ exit "$CHECK_STATUS"
 
 class MissionConfigurationTests(unittest.TestCase):
     def test_supported_mission_settings_are_known_and_valid(self):
-        for profile in ('demo.yaml', 'course.yaml'):
+        for profile in ('demo.yaml', 'course.yaml', 'course_delivery.yaml'):
             with self.subTest(profile=profile):
                 self.check_mission_settings(profile)
 
@@ -119,10 +119,12 @@ class MissionConfigurationTests(unittest.TestCase):
             if kind is PickupSettings:
                 self.assertTrue(all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0
                                     for value in values.values()))
-        optional_options = {'stop_after_pickup', 'navigate_after_pickup'}
+        optional_options = {'stop_after_pickup', 'navigate_after_pickup', 'require_delivery_confirmation'}
         for name in optional_options:
             self.assertIsInstance(mission.get(name, False), bool)
-        self.assertEqual(set(mission) - optional_options, known_fields)
+        if mission.get('require_delivery_confirmation', False):
+            self.assertGreater(mission.get('delivery_confirmation_timeout', 10), mission['settle_time'])
+        self.assertEqual(set(mission) - optional_options - {'delivery_confirmation_timeout'}, known_fields)
 
 
 if __name__ == '__main__':

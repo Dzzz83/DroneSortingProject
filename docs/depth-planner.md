@@ -1,8 +1,11 @@
 # Passive depth local planner — first milestone
 
-This is **not autonomous avoidance**. The planner generates only proposed paths,
-never movement commands. The existing wall-following heuristic, mission, package
-YOLO detector and Unity control handlers are unchanged.
+The mapping/planner node generates paths and never publishes movement commands.
+Standalone `depth_mapping.launch` is passive; the navigation launch connects its
+paths to the shared motion controller. This document retains the initial passive
+milestone and clearance diagnosis. Later navigation results are in
+[depth motion](depth-motion.md#navigation-only-integration); current integration
+gaps are in [README current status](../README.md#current-status).
 
 ## Algorithm
 
@@ -20,7 +23,9 @@ YOLO detector and Unity control handlers are unchanged.
 - `occupied`, `unknown`, stale map/pose, unsupported altitude changes and missing
   goals result in `HOLD` with an explicit reason. No free-ray cell alone certifies
   clearance for the entire vehicle.
-- Does not pan/scan the camera or attempt a detour through unobserved space.
+- The passive launch does not enable volume scanning by default. The navigation
+  launch enables six-direction sensing and observed-space goal selection; neither
+  workflow authorizes movement through unobserved space.
 
 ## Geometry safety gate
 
@@ -46,6 +51,12 @@ sets the main body collider to 2.6 × 0.3 × 2.3 m (Unity X/Y/Z), adds separate
 landing-leg colliders, and the package prefab has a 0.6 m box. The pickup
 mount offset is approximately 0.95 m, but the whole assembly and clearance
 margin are not independently verified from those values.
+
+`planner_carried_envelope` uses the same four extents and must contain the
+unloaded envelope. The mapper switches envelopes using course attachment
+telemetry and holds with `carried_envelope_not_configured` if a package is
+attached without loaded dimensions. The checked-in profile does not supply them.
+Course package positions are not planner perception inputs.
 
 ## Running the passive prototype
 
@@ -137,12 +148,12 @@ the same HOLD and ACTIVE mapping. These results confirm missing clearance
 evidence, rather than occupied cells, map bounds or a stale acquisition, in this
 check; they do not prove every unknown cell is physically clear.
 
-The next sensing change should test pitched up/down observations alongside full
-horizontal coverage, fused through the existing timestamped map while stationary.
-Verify complete envelope coverage within the evidence lifetime before movement;
-no-hit/invalid observations still cannot clear voxels. Full delivery additionally
-requires altitude-capable navigation and a measured carrying envelope. Until those
-changes are validated, preserve HOLD rather than bypassing initial clearance.
+That diagnosis motivated the later six-direction sensing and altitude-capable
+navigation. The navigation launch now enables those features and bounded no-hit
+range evidence; NaN/invalid samples still grant no free-space evidence. See
+[navigation-only integration](depth-motion.md#navigation-only-integration) for
+subsequent observations and flights. Full package delivery still needs a measured
+carrying envelope and integration; preserve HOLD whenever clearance is unavailable.
 
 ## Focused verification
 
@@ -150,15 +161,17 @@ Run from the repository root in the sourced ROS environment:
 
 ```bash
 PYTHONPATH="$PWD/ROS1/package/python:$PYTHONPATH" \
-  /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_local_planner.py' -v
+  /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_local_planner.py' -b
 PYTHONPATH="$PWD/ROS1/package/python:$PYTHONPATH" \
-  /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_live_local_planner.py' -v
+  /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_live_local_planner.py' -b
 ```
 
 Checks cover observed direct route, observed bypass, unknown bypass hold,
 insufficient envelope clearance, sparse-ray conservatism, unsupported vertical
 changes, path-only ROS publication, stale map and reset invalidation.
 
-**Not verified in this handoff:** ROS/Unity end-to-end integration, live path
+**Not verified by the initial passive milestone:** ROS/Unity end-to-end integration, live path
 quality, collision-free flight, planner latency under full sensor load, package
 handling during navigation, or repeated A-to-B missions.
+Later navigation-only checks do not establish loaded delivery or verify the latest
+mission/controller refactor; use the README verification section for that boundary.

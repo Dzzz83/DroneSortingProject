@@ -3,13 +3,14 @@
     <arg name="config" default="$(find drone_sorting)/config/depth_mapping.yaml" />
     <arg name="tcp_ip" default="0.0.0.0" />
     <arg name="tcp_port" default="10000" />
+    <arg name="start_endpoint" default="true" />
     <arg name="select_local_goals" default="false" />
     <arg name="volume_scan" default="false" />
     <arg name="allow_vertical" default="false" />
     <arg name="clear_range_evidence" default="false" />
     <arg name="update_rate" default="4.0" />
     <arg name="evidence_lifetime" default="2.0" />
-    <include file="$(find ros_tcp_endpoint)/launch/endpoint.launch">
+    <include if="$(arg start_endpoint)" file="$(find ros_tcp_endpoint)/launch/endpoint.launch">
         <arg name="tcp_ip" value="$(arg tcp_ip)" />
         <arg name="tcp_port" value="$(arg tcp_port)" />
     </include>

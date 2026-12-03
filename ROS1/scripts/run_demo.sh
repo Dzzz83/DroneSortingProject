@@ -52,8 +52,10 @@ isolate_demo_processes() {
 check_dependencies() {
     if [[ $# == 1 && "$1" == --course ]]; then
         DEMO_PROFILE=course
+    elif [[ $# == 1 && "$1" == --course-delivery ]]; then
+        DEMO_PROFILE=course-delivery
     elif [[ $# != 0 ]]; then
-        fail 'Usage: bash ROS1/scripts/run_demo.sh [--course] (always restarts the demo)'
+        fail 'Usage: bash ROS1/scripts/run_demo.sh [--course|--course-delivery] (always restarts the demo)'
     fi
     configure_demo_profile
     [[ "$(uname -s)" == Linux ]] || fail 'This launcher supports native Linux with ROS Noetic or Distrobox.'
@@ -229,7 +231,7 @@ DETECTOR_PID=$!
 wait_for_detector
 
 echo '[4/4] Starting ROS camera delivery.'
-"${ROS_RUNNER[@]}" "$RUN_DIR/start_ros.sh" "$PROJECT_ROOT" "$WORKSPACE" "$RUN_DIR" "$DEMO_CONFIG" \
+"${ROS_RUNNER[@]}" "$RUN_DIR/start_ros.sh" "$PROJECT_ROOT" "$WORKSPACE" "$RUN_DIR" "$DEMO_CONFIG" "$DEMO_LAUNCH" \
     > "$RUN_DIR/ros-supervisor.log" 2>&1 8>&- 9>&- &
 ROS_WRAPPER_PID=$!
 wait_for_ros

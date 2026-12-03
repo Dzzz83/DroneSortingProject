@@ -1,5 +1,11 @@
 # Laptop AI avoidance feasibility — 24 October 2026
 
+Historical resource experiment in MainWarehouse. Measurements and recommendations
+below describe that date, before the later depth planner and two-warehouse
+navigation work. They are not the current implementation plan; see
+[README current status](../README.md#current-status). This report is retained for
+its measured CPU/GPU results and limitations.
+
 ## Purpose and scope
 
 Check whether the existing laptop can run the warehouse simulation, ROS delivery,
@@ -135,7 +141,7 @@ These probes do not validate autonomous AI avoidance, minimum clearance or
 collision-free travel. Five repeated collision-free deliveries remain a later
 acceptance test after the obstacle model and planner exist.
 
-## Recommended next work
+## Recommended next work at the time
 
 Use the small YOLO11n architecture and GPU inference for the first prototype.
 Capture forward-camera views of the actual course and train/evaluate obstacle

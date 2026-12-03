@@ -5,6 +5,16 @@ The ROS controller alone publishes movement. Any missing/mismatched data holds.
 """
 from dataclasses import dataclass
 import math
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class PathApproval:
+    """Immutable approval snapshot belonging to a selected movement (times in seconds)."""
+
+    plan_time: float
+    observation_time: float
+    course_run_number: int
 
 
 @dataclass(frozen=True)
@@ -12,6 +22,7 @@ class FollowDecision:
     state: str
     reason: str
     next_position: tuple = ()
+    approval: Optional[PathApproval] = None
 
 
 class DepthPathFollower:
@@ -108,7 +119,8 @@ class DepthPathFollower:
             step = min(distance, (1-progress)*length)
             t = progress + step / length
             candidate = tuple(a[i]+t*(b[i]-a[i]) for i in range(3))
-            return FollowDecision("MOVE", "approved_segment", candidate)
+            return FollowDecision("MOVE", "approved_segment", candidate,
+                                  PathApproval(stamp, acquisition, sequence))
         if math.dist(command, self.path[-1]) <= self.corridor_tolerance:
             return FollowDecision("HOLD", "local_goal_reached")
         return FollowDecision("HOLD", "command_not_on_approved_path")
