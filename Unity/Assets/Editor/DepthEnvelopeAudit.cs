@@ -16,6 +16,7 @@ public static class DepthEnvelopeAudit
         }
         var drone = UnityEngine.Object.FindAnyObjectByType<PackageHandling>();
         if (drone == null) throw new InvalidOperationException("No drone PackageHandling found.");
+        Physics.SyncTransforms();
         Vector3 root = drone.transform.position;
         bool found = false;
         Bounds bounds = new Bounds(root, Vector3.zero);
@@ -45,5 +46,12 @@ public static class DepthEnvelopeAudit
             $"ROS raw [half_x, half_y, below, above] = [{halfX:F3}, {halfY:F3}, {below:F3}, {above:F3}] m. " +
             "This is a bounding measurement, NOT a certified flight-clearance setting. " +
             "Add a justified margin to each dimension before enabling depth motion.");
+        if (drone.HasPackage)
+        {
+            Bounds solid = drone.HeldPackage.GetComponent<BoxCollider>().bounds;
+            Vector3 min = solid.min-root, max = solid.max-root;
+            Debug.Log($"CARRIED_PACKAGE_BOX ROS [min_x,max_x,min_y,max_y,min_z,max_z] = " +
+                $"[{min.x:F3},{max.x:F3},{min.z:F3},{max.z:F3},{min.y:F3},{max.y:F3}] m.");
+        }
     }
 }

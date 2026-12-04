@@ -3,7 +3,8 @@
 ## Scope and authority
 
 Depth avoidance is **not enabled in the default package profiles**; it is enabled
-by `run_navigation.sh`. The package profiles retain heuristic avoidance.
+by `run_navigation.sh` and the separate `run_demo.sh --course-delivery` profile.
+The original package profiles retain heuristic avoidance.
 The `avoidance_mode` controller parameter
 supports `none`, `heuristic`, and `depth`. Depth mode is the only mode that reads
 planner paths. Only the existing motion controller publishes
@@ -18,18 +19,19 @@ the static A-to-B course. Package pickup, delivery phases and carried-package
 geometry are outside that workflow.
 
 The measurements below are historical navigation evidence, preceding the latest
-mission/controller refactor. Current combined-delivery work and verification gaps
-are listed in [README current status](../README.md#current-status).
+mission/controller refactor. Two later full combined deliveries passed in Editor
+Play Mode, but initially took 21–24 minutes. Current performance-fix results and
+remaining limits are in [README current status](../README.md#current-status).
 
 ## Geometry gate — required before allowing movement
 
 In the saved `TwoWarehouseDelivery` scene, enter Play and select **Drone Delivery >
 Report Depth Planner Envelope**. Copy the console output. The audit measures
 runtime bounds including active child colliders/renderers (main body, rotors,
-landing legs, gripper). Record separately the **carried** envelope in a controlled
-fixture before a later package-carrying milestone. No source currently verifies a
-safe clearance margin for the full vehicle. This editor report is a measurement,
-not an engineering clearance certification.
+landing legs, gripper). Record the **carried** envelope separately using real
+attachment. These measurements and 0.25 m margins have been exercised for the
+saved course in the combined profile below; they are not a general engineering
+clearance certification.
 
 Review the environment, select an additional documented margin on EACH side,
 and review `ROS1/package/config/depth_mapping.yaml`. It currently contains the
@@ -48,9 +50,8 @@ route.** Existing 0.25 m cells are sparse samples, not full free-volume coverage
 The mapper supports switching to `planner_carried_envelope` on attachment, but
 blocks loaded planning while that setting is missing.
 
-The combined `--course-delivery` launch now has a separate
-`course_delivery_depth.yaml` profile with the same unloaded extents. Loaded values
-remain intentionally absent. The initial invocation of Unity 6000.6.0f1 against
+The combined `--course-delivery` launch has a separate
+`course_delivery_depth.yaml` profile. The initial invocation of Unity 6000.6.0f1 against
 the source project on 2026-12-03 used `TwoWarehouseCourseVerification.Begin`; it
 exited 198 before compilation/Play because no valid Editor license was found.
 That attempt produced no measurements.
@@ -69,11 +70,36 @@ compile and complete (exit 0, 38 assertions passed). Editor 6000.6.0f1 measured:
 Bounds include active child colliders and renderers. The attachment changes both
 the package extent and gripper configuration, so the loaded measurement alone
 must not shrink dimensions established for the unloaded envelope. These are raw
-bounds without additional margins. The new carried profile remains unconfigured
-pending margin review and live sensor-clearance validation. Evidence is in ignored
+bounds without additional margins. On 2026-12-04 the combined profile configured
+unloaded `[1.55, 1.55, 1.26, 0.772]` and carried `[1.55, 1.55, 1.51, 0.772]`,
+adding at least 0.25 m on each side and retaining the open-gripper width when loaded.
+Two fresh full autonomous ROS/Unity deliveries subsequently passed with these
+bounds, actual pickup/release and no reported collision; see
+[the review guide](human-review.md#physical-testing-on-2026-12-04). The subsequent
+performance fixes and their acceptance results are in [FINDINGS.md](FINDINGS.md).
+Historical fixture evidence is in ignored
 `ROS1/build/course-delivery-verification/unity-envelope-renewed.log` and
 `Unity/Library/course-play-checks.txt`. The fixture uses its existing fixed route
 and disabled ROS connection; this is not a ROS autonomous-delivery acceptance run.
+
+The attached solid collider is a 0.60 m cube centred 0.95 m below the drone root.
+`carried_package_box` configures its ROS-relative min/max pairs, without clearance
+padding. Mapping filters returns on that measured solid and records its own voxel
+volume as known vehicle space, using the acquisition's drone pose. It never uses
+the course's package position or obstacle coordinates. Existing occupied evidence
+wins, and rays ending on the package still leave their shadow unknown. External
+unknown/occupied voxels continue to block the complete inflated envelope.
+
+The navigation sensor alternates centre and corner scans with a 90-degree vertical
+field of view. Corner origins are 1.25 m behind and 1.25 m perpendicular to the
+horizontal view, 0.5 m below the root; vertical views use a 1.25 m positive ROS-X offset.
+The decoder validates these calibrated mounts and continues to accept the original
+centre mount. New image calibration and pose accompany every capture. The package
+remains a physical occluder. Cameras inside external solids return unknown.
+Alternate sweeps shift the measured eight-pixel ray grid by four pixels in both
+axes. ROS samples at stride four to consume both grids; unsampled pixels remain
+NaN, with no interpolation or invented clear rays. This addresses persistent
+near-body sampling gaps without weakening occupied/unknown clearance checks.
 
 ## Focused ROS/Unity experiment (manual target, no packages)
 
@@ -142,6 +168,14 @@ The follower distinguishes `route_plan_stale` (the 0.35 s plan limit) from
 age, callback lock wait, pending wait, integration, snapshot, planning, diagnostics,
 and plan/observation ages immediately before publication. Stage durations use a
 monotonic clock; acquisition and plan stamps retain the ROS/UTC clock.
+
+Coordinated volume scans now identify each direction/mount/grid request explicitly.
+Only a timestamp-matched, validated response advances the scan. After integration,
+the next capture overlaps planning; a bounded inbox keeps the newest matching
+acquisition and its original timestamp. Header sequence counters remain transport
+specific. Planning uses a fresh read-only evidence grid shared with clearance;
+independent free/occupied ages and unknown blocking are unchanged. Full protocol
+details are in [README](../README.md#depth-based-sensor-and-local-map).
 
 Camera callbacks now use a separate, short inbox lock, so they can replace pending
 frames while the worker updates the map and plans. Planning reads current evidence
@@ -289,9 +323,10 @@ Passing these tests does not establish real Unity/ROS feasibility. Following
 installation, run existing ROS regression tests under the sourced Noetic distrobox,
 then perform the short live experiment. Measure the real envelope first.
 
-**Remaining limitations:** the unloaded envelope uses provisional clearance
-margins; dynamic obstacles, other course layouts and carried-package avoidance
-remain unverified. Package handling is outside the current navigation-only goal.
+**Remaining limitations:** margins are specific to the measured saved scene;
+dynamic obstacles, other layouts and general reliability remain unverified.
+Package handling is outside the navigation-only workflow. The separate combined
+profile has separate loaded-delivery and performance results in FINDINGS.md.
 
 ## Opt-in smooth navigation transport (2026-10)
 

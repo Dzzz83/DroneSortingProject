@@ -8,14 +8,15 @@ For a compact component, source-file and test index, see the
 [project context map](docs/project_context.md).
 
 This branch also includes a ROS-controlled two-warehouse course. See the
-[Unity branch handoff](Unity/BRANCH_HANDOFF.md) for completed work, changed files,
-test evidence, limitations and how to run it. The ROS instructions below use the
-original `MainWarehouse` delivery demo unless `--course` is selected. For the
+[Unity course guide](Unity/TWO_WAREHOUSE.md) for scene controls and physical contracts,
+and [the review guide](docs/human-review.md) for changed files and test evidence.
+The ROS instructions below use the
+original `MainWarehouse` delivery demo unless `--course` or `--course-delivery` is selected. For the
 separate **A → obstacle course → B navigation-only workflow**, use the
-[navigation command](#navigation-only-a-to-b-demo). The current integration goal is
+[navigation command](#navigation-only-a-to-b-demo). The combined demo performs
 travel to the package → physical pickup → obstacle-course navigation → confirmed
-dropoff in B. A separate combined launch is wired, with loaded geometry and physical
-acceptance still pending; see
+dropoff in B. The separate combined launch passed two full autonomous ROS/Unity
+delivery trials in Editor Play Mode. See
 [current status](#current-status).
 
 ## Run the demo
@@ -28,7 +29,7 @@ from the **repository root**: the folder containing `README.md`, `ROS1/` and `Un
 | First setup or dependencies changed | `bash ROS1/scripts/setup_demo.sh` |
 | Every run or restart | `bash ROS1/scripts/run_demo.sh` |
 | Two-warehouse pickup, lift and hold | `bash ROS1/scripts/run_demo.sh --course` |
-| Combined course delivery, pending loaded clearance configuration | `bash ROS1/scripts/run_demo.sh --course-delivery` |
+| Combined course delivery | `bash ROS1/scripts/run_demo.sh --course-delivery` |
 | A-to-B navigation, no package handling | `bash ROS1/scripts/run_navigation.sh` |
 
 ### First-time setup
@@ -131,7 +132,8 @@ operations. It starts at 0.5 m/s access/carry speeds, a 1 m/s controller ceiling
 camera stays enabled. Existing commands and profiles retain their behavior.
 
 This profile enables `camera_pickup.require_delivery_confirmation` (default false).
-It waits for fresh position and clean course feedback before starting. A loaded,
+It waits for one second of continuously fresh position and clean course feedback
+before starting, so initial Play/camera stalls cannot start an active mission. A loaded,
 delivered or contacted initial trial requires a physical reset; an active mission
 fails on stale/malformed course feedback, lost attachment, contact or a reset.
 Both `PICKUP_DONE` and attachment are required before lifting. Attachment remains
@@ -143,19 +145,28 @@ Both settings reject malformed types/nonfinite values. Confirmation cannot be
 combined with the pickup-only or experimental hold-on-arrival options. The original
 demo retains its acknowledgement-plus-timer completion.
 
-**Loaded clearance configuration remains pending:** the new depth profile omits
-`planner_carried_envelope`, so loaded planning holds. The source-backed fixture
-measured actual unloaded/attached geometry with **Drone Delivery > Report Depth
-Planner Envelope** after license recovery on 2026-12-03. Review those bounds,
-configure justified margins and verify live loaded clearance before a complete run.
-Unity compiled and all 38 fixed-route fixture assertions passed; full autonomous
-ROS delivery remains unverified. See
-[the review guide](docs/human-review.md) for changed functions and pending checks.
+The combined profile keeps 0.03 m travel/lowering precision and uses a separate
+0.15 m `grasp_tolerance` for the final descent, inside Unity's 0.22 m gripper capture
+radius. The physical fixture verifies attachment at that distance. Fresh package
+imagery remains required; the change avoids waiting until the final close view is
+lost. Original profiles retain 0.03 m grasp tolerance. The combined carry timeout
+is 1800 s after sensing holds exceeded the initial 900 s budget.
 
-A live ROS-TCP smoke test completed pickup, a known bypass and settled delivery
-inside B with no reported contacts. This checks transport and package mechanics;
-the full detector-guided delivery with autonomous avoidance remains unvalidated.
-[Verification details](Unity/Verification/ros-control-fixes.md).
+The combined profile now configures measured unloaded/carried bounds with at least
+0.25 m margins. Its attached-solid filter and calibrated centre/side depth views
+preserve package occlusion while observing loaded clearance. See
+[geometry and sensing details](docs/depth-motion.md#geometry-gate--required-before-allowing-movement).
+The project endpoint preserves healthy ROS transports when Unity repeats identical
+publisher/subscriber registrations; recreating them caused a live camera connection
+to disappear at startup. Unity compilation, real pickup/lift and loaded planning
+have run; two fresh full autonomous deliveries also passed. See
+[the review guide](docs/human-review.md) for changed functions and physical evidence.
+
+A historical ROS-TCP smoke test completed pickup, a known bypass and settled delivery
+inside B with no reported contacts. That fixture checked transport and package
+mechanics; the later detector-guided autonomous deliveries are recorded under
+[current status](#current-status).
+[Verification details](Unity/TWO_WAREHOUSE.md#repeatable-verification).
 
 ## Installation
 
@@ -283,6 +294,7 @@ press Play. Verify obstacle avoidance, pickup and final placement at the new spe
 | `ROS1/scripts/run_recording_demo.sh` | Separate standalone navigation build/recording workflow |
 | `ROS1/scripts/internal/` | Environment selection, workspace build and ROS supervision |
 | `ROS1/package/config/{demo,course}.yaml` | Original demo and two-warehouse mission/controller/perception settings |
+| `ROS1/package/config/course_delivery{,_depth}.yaml` | Combined delivery mission and measured unloaded/carried depth-planning settings |
 | `ROS1/package/launch/` | Start ROS nodes and TCP endpoint; load configuration |
 | `ROS1/package/nodes/` | Thin ROS entry points; `monitor.py` prints terminal status |
 | `ROS1/package/python/drone_sorting/` | Mission, control, perception, mapping, navigation and shared interfaces |
@@ -373,6 +385,8 @@ flowchart LR
 | `/drone/forward_camera/{rgb/image_raw,depth/image_raw,camera_info,pose,drone_pose}` | `Image` RGB8/32FC1 depth, `CameraInfo` calibration and `PoseStamped` camera/drone poses sharing a capture timestamp |
 | `/drone/forward_camera/range_max` | `Float32`: maximum optical-axis depth, 15 m |
 | `/drone/avoidance/{camera_enabled,camera_heading}` | `Bool` enable request and `Vector3` heading in ROS warehouse axes; XYZ supports six-direction sensing |
+| `/drone/avoidance/depth_view_request` | `String` JSON: mapper session/start time, course reset, request number and view index 0–23; empty selects legacy heading control |
+| `/drone/forward_camera/view_capture` | `String` JSON: echoed view request, producer capture sequence and acquisition seconds/nanoseconds; joined by exact timestamp with depth/calibration/poses |
 | `/drone/local_map/{occupied,free}` | Separate `sensor_msgs/PointCloud2` voxel centres in ROS `warehouse`; unknown cells are absent |
 | `/drone/local_map/status` | `String` JSON: observation age, processing time, cell counts, reset sequence and wait/rejection reason |
 
@@ -419,6 +433,13 @@ course identities and command-lead limits are preserved.
 
 ## Verification
 
+Latest recorded verification (2026-12-04): **376 Noetic tests passed, no skips**,
+zero type diagnostics, all 10 Python files changed by the performance task parsed,
+and Unity compilation/focused checks passed. Two full source Editor Play Mode + ROS
+deliveries passed in **243.776 s** and **259.409 s**.
+[FINDINGS.md](docs/FINDINGS.md#implementation-verification) owns the final
+performance evidence and verification limits.
+
 Run static type checking after Python changes, alongside the affected tests.
 Install Node.js/npm on the host and `python3.8-venv` in Noetic, then run once:
 
@@ -450,66 +471,31 @@ restart the language server. Shared source/library paths live in
 overrides. Pylance and Pyright versions may still produce different diagnostics.
 Fix diagnostics rather than suppressing rules; report any check that cannot run.
 
-Combined-delivery implementation checks on 2026-12-03: the unchanged baseline passed
-331 Noetic tests and type checking with zero diagnostics. Real launch resolution
-verified one combined endpoint/mission/controller/mapper/perception graph and the
-existing separate graphs. The source-linked Catkin workspace rebuilt successfully;
-ROS system NumPy was 1.17.4. The final suite passed all 353 tests with zero type
-diagnostics; Python/shell syntax and documentation link checks passed. Review details
-are in [human-review.md](docs/human-review.md). Unity's initial fixture attempt
-exited with license error 198. After renewal using portable Hub 4.0.2, the same
-source-backed fixture compiled and exited 0 with all 38 assertions passing and
-unloaded/attached bounds recorded. Live loaded sensor clearance and two full
-ROS/Unity delivery trials remain pending.
-
 Stop the demo before tests; launcher tests bind demo ports. In a sourced Noetic shell
 (enter `distrobox enter ros-noetic` first if needed), change to this checkout and run:
 
 ```bash
 source /opt/ros/noetic/setup.bash
-PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/tools:$PYTHONPATH" \
+PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/tools:$PWD/ROS1/build/ROS-TCP-Endpoint/src:$PYTHONPATH" \
   /usr/bin/python3 -m unittest discover -s ROS1/tests -b
 ```
 
 Host Python skips ROS-dependent checks. For Unity changes, compile in the editor,
 then run ROS and Unity together and inspect physical pickup and placement.
 
-Mission-phase refactor verification on 2026-11-21: all 331 Noetic tests passed
-before the final terminal-state fix; all 93 affected mission/controller tests passed
-after that fix. The fix preserves the first failure reason and completed results
-when late telemetry arrives. Final type checking reported zero errors/warnings,
-and both modified launch files parsed.
-All 75 production/node/test Python files parsed with ROS's system interpreter;
-NumPy 1.17.4 was verified there. Same-agent review covered phase ownership,
-movement-request validation, course-run snapshots, method changes and safety gates.
-A rendered-player executor smoke was attempted, but the existing Unity player
-exited during startup before fresh feedback was available. Physical transitions,
-pickup/dropoff and obstacle-course travel remain unverified after this refactor.
-
-Subsequent naming-only changes passed 130 affected tests for `tick()` → `update()`,
-then 103 affected tests for the four mission handlers' `update_command()` names.
-The latter check also passed type checking with zero errors/warnings, Python syntax
-checks and diff checks. These were code checks, not new ROS/Unity mission runs.
-
-Controller refactor verification on 2026-11-20: the complete Noetic suite passed
-320 tests, followed by 71 affected tests after final timestamp naming and
-execution-boundary changes. Type checking reported no diagnostics. A short live
-navigation check used the existing rendered course player, destination
-`[34.0,52.0,3.0]`, and 0.3 m/s. The drone executed approved movement and last
-reported ROS position `(34.125,50.6014,3.125)`, then navigation failed with
-`unity_feedback_lost`. The player logged dropped-message warnings; the cause of
-the feedback loss was not established. This check does not verify arrival,
-obstacle-course completion, or physical pickup/dropoff after the refactor.
-
 ### Depth-based sensor and local map
 
 The forward camera is separate from the package camera: 320 × 240 RGB/depth at a
-requested 6 Hz, mounted 0.5 m below the drone root. Calibration uses optical axes
+requested 6 Hz, with a 90-degree lens and calibrated centre/corner origins 0.5 m
+below the drone root. Corner views sit 1.25 m behind and beside horizontal viewing
+direction; vertical views use a positive ROS-X offset. Calibration uses optical axes
 X right, Y down, Z forward; camera/drone poses use ROS `warehouse` coordinates
 (X/Y horizontal, Z up). Depth is optical-axis metres in [0.2, 15]. Positive infinity
 means no solid hit within the declared range; NaN means unsampled, invalid or too
-near. Forward depth now measures Unity physics surfaces at every eighth row and
-column, including invisible solid collision proxies; other pixels remain NaN.
+near. Forward depth measures Unity physics surfaces at every eighth row and
+column, shifting that measured grid by four pixels on alternate sweeps. ROS consumes
+both grids at stride four; other pixels remain NaN. Invisible solid collision proxies
+remain visible to sensing.
 RGB still comes from the renderer. This avoids approving the empty-looking space
 inside conservative forklift collision boxes. Triggers and the drone's own
 colliders are excluded; an attached package remains an occluder. The package
@@ -524,13 +510,30 @@ meshes use a per-renderer CPU fallback so HDRP applies that mask reliably; origi
 material properties are restored when the sensor is disabled.
 
 The local map uses 0.25 m voxels in a window approximately 16 × 16 × 6 m centred
-on the drone, retains observations for 2 seconds and samples every eighth pixel in
-each direction. Finite returns mark occupied cells with a configurable 0.1 m
+on the drone. Standalone mapping retains observations for 2 seconds; autonomous
+navigation and combined delivery use 6 seconds. ROS samples at stride four to
+consume both sparse measured ray grids. Finite returns mark occupied cells with a configurable 0.1 m
 surface uncertainty band and contribute free-ray evidence before the surface.
-Invalid/no-hit readings, unseen regions and expired evidence remain unknown.
+Invalid samples, unseen regions and expired evidence remain unknown. Standalone
+mapping does not clear no-hit rays; the autonomous launches enable bounded
+positive-infinity no-hit evidence using the sensor's declared range.
 Occupied evidence takes priority until it expires. A free-ray cell does not
 certify clearance for the drone/package volume. Call `reset()` for a new trial.
 These defaults are map parameters, not validated flight-clearance margins.
+
+Autonomous volume scans now default to coordinated view requests. The mapper owns
+the six directions × two calibrated mounts × two actual ray grids; extra captures
+repeat the same requested view until integration advances it. Capture counters
+remain independent of ROS transport header counters. The mapper validates request
+identity, actual camera pose/direction and measured pixel grid. In coordinated
+mode it requests the next acquisition after integration, overlapping capture with
+planning while retaining only the newest matching bundle and enforcing the original
+freshness limits. Heading-only mapping retains its separate compatible path.
+
+Mapping diagnostics report wall and worker CPU integration/snapshot times. For a
+bounded diagnostic run, `DEPTH_MAPPING_PROFILE=/absolute/path/to/output.pstats`
+enables a worker CPU profile written on orderly ROS shutdown. Profiling adds
+overhead; its elapsed times are not performance acceptance measurements.
 
 Replay existing project forward-camera recordings from the repository root
 (`python3` needs NumPy; choose a new output directory for every run):
@@ -547,9 +550,9 @@ missing/expired cells are unknown. It does not load Unity obstacle geometry.
 The replay tool runs offline. For live observations, use the separate mapping-only
 launch below. Replay mode has no planner. The live mapping node also exposes a *passive*
 local planner that publishes only proposed paths and hold reasons, not movement
-commands. The checked-in configuration supplies an unloaded envelope with
-provisional margins. Missing envelope configuration blocks planning; loaded
-planning also holds until `planner_carried_envelope` is configured.
+commands. The standalone mapping configuration supplies an unloaded envelope with
+provisional margins. The combined profile supplies measured unloaded/carried bounds
+with at least 0.25 m margins. Missing required envelope configuration blocks planning.
 
 After normal project setup, open a Noetic terminal (`distrobox enter ros-noetic`
 when using the container). From the repository root:
@@ -584,10 +587,11 @@ means the input is being mapped, not that a route is safe. Free cells remain
 sampled-ray evidence, not clearance for the drone/package volume.
 
 When input stops, status becomes `WAITING` with `stale_observation`. Both clouds
-continue publishing and become empty as evidence exceeds the 2 s history age.
+continue publishing and become empty as evidence exceeds the configured history age.
 A changed course `reset_sequence` clears the map and pending observations; captures
 preceding the received reset are rejected. Recovery after an input gap longer
-than the accepted observation age starts a fresh history. Course observations
+than the configured gap limit starts a fresh history (the evidence lifetime for
+volume scans, otherwise the accepted observation age). Course observations
 supply reset identity and attachment state. Attachment selects the unloaded or
 carried planner envelope; package positions and course obstacle geometry are not
 perception inputs for mapping or route selection.
@@ -692,33 +696,42 @@ The node's `reset_on_start` parameter requires a boolean; strings and numbers ar
 Do not run this alongside another mission/controller. Existing delivery commands
 retain their original behavior.
 
-Two complete ROS/Unity runs at the default **2 m/s requested speed** reached B
+Two historical ROS/Unity runs at **2 m/s requested speed** reached B
 with zero final reported position error and no reported contacts, in **152.1 s**
 and **151.4 s**. Earlier 1 m/s runs took approximately 187–206 s and also verified
 stopping and recovery when mapper approvals expired. Clearance, freshness and
 command-lead limits are unchanged. Actual travel includes sensing holds and
 detours, so requested speed is not the average speed. These results cover the saved static course and unloaded drone;
-package delivery with avoidance and dynamic obstacles remain unverified.
+those navigation-only results do not establish loaded delivery. Current combined
+delivery results are below; dynamic obstacles remain unverified.
 [Detailed verification](docs/depth-motion.md#navigation-only-integration).
 
 ## Current Status
 
-The active goal is one ROS-controlled course delivery: travel to the package,
+The implemented combined demo performs one ROS-controlled course delivery: travel to the package,
 pick it up, navigate the obstacle course, then release it at the designated position
 in B and confirm physical placement. The launchers expose the existing separate
 workflows plus `--course-delivery`. Its ROS graph and physical confirmation logic
-are implemented; loaded geometry and complete physical verification remain unfinished.
+are implemented, with measured loaded geometry and live loaded route approvals.
+Two pre-performance-fix autonomous ROS/Unity deliveries passed on 2026-12-04, in
+21 min 42 s and 24 min 9 s. Both recorded real pickup, final release inside B,
+a detached stationary package and no reported collision. These runs used source
+Editor Play Mode; a rebuilt standalone player has not been verified. See
+[physical evidence](docs/human-review.md#physical-testing-on-2026-12-04).
+The new mission requires Unity's `delivered` feedback; the original demo keeps
+timer-based settling.
 
-Remaining integration work:
-
-1. Measure and configure `planner_carried_envelope`. Attachment-based envelope
-   switching exists, but the checked-in depth profile contains only unloaded extents.
-2. Verify pickup, loaded travel, method-change
-   stopping and physical placement confirmation in ROS/Unity, then complete two
-   fresh full trials. The new mission requires Unity's `delivered` feedback; the
-   original demo keeps timer-based settling. Investigate startup/feedback failures with fresh
-   logs if they recur; earlier failures do not establish a cause in today's source.
-   The licensing blocker was resolved; the known-route Unity fixture passed.
+**Performance fixes passed acceptance:** two fresh full deliveries now take
+**4 min 4 s** and **4 min 19 s** at the same 0.5 m/s requested speed. Both verified
+real pickup, contained/delivered release in B, a detached stationary package and
+no reported contact. Start-envelope coverage HOLD was zero in both runs; expired
+READY time was 0.65%/1.05%, and scan p95 was 3.79/3.68 s. Coordinated views,
+batched/bounded map integration, shared evidence grids and capture/planning overlap
+remove the major waits while preserving safety limits. See
+[findings and evidence](docs/FINDINGS.md#implementation-verification),
+[review files/functions](docs/human-review.md) and [completed plan](docs/PLAN.md).
+Final verification passed 376 Noetic tests, zero type diagnostics, Python parsing,
+Unity compilation/focused checks and both physical acceptance runs.
 
 The warehouse delivery profiles and navigation-only workflow share one motion
 controller. The course defaults to ROS control; spectator
@@ -774,7 +787,8 @@ packets are retried every 0.25 s with the same sequence number until a fresh,
 matching acknowledgement arrives; no movement is issued while waiting.
 The controller can also use the same executor for precise package positioning
 when smooth depth execution is configured; the default package launcher does not
-enable that configuration. The combined physical workflow remains unverified.
+enable that configuration. The separate combined profile passed two full physical
+deliveries in Editor Play Mode, as recorded in the current status above.
 Navigation pauses the unused package camera through
 `/drone/camera/enabled` (`std_msgs/Bool`) and uses physics-only forward depth,
 with no synthetic RGB;

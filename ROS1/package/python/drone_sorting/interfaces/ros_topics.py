@@ -32,6 +32,8 @@ FORWARD_CAMERA_POSE = "/drone/forward_camera/pose"
 FORWARD_DRONE_POSE = "/drone/forward_camera/drone_pose"
 FORWARD_CAMERA_ENABLED = "/drone/avoidance/camera_enabled"
 FORWARD_CAMERA_HEADING = "/drone/avoidance/camera_heading"
+FORWARD_VIEW_REQUEST = "/drone/avoidance/depth_view_request"
+FORWARD_VIEW_CAPTURE = "/drone/forward_camera/view_capture"
 
 FORWARD_RANGE_MAX = "/drone/forward_camera/range_max"
 

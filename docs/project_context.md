@@ -1,7 +1,8 @@
 # Project context
 
 Compact source map for AI agents. Paths are repository-relative unless a table
-states a shorter base directory. Checked against the working tree on 2026-12-03.
+states a shorter base directory. Documentation checked against the working tree
+on 2026-12-05; latest recorded runtime verification is from 2026-12-04.
 This is a locator, not a replacement for applicable `AGENTS.md` instructions.
 [README](../README.md) owns supported operations, detailed architecture and current
 verification status; source and launch/configuration files define current behavior.
@@ -18,21 +19,25 @@ separate host YOLO service; ROS calls it over HTTP (default port 10001).
 | --- | --- | --- |
 | Original package delivery | `ROS1/scripts/run_demo.sh` → `ROS1/package/launch/demo.launch`, `ROS1/package/config/demo.yaml` | `Unity/Assets/Scenes/MainWarehouse.unity`: perception, pickup, carry and release |
 | Course package pickup | Same launcher with `--course` → same launch, `ROS1/package/config/course.yaml` | `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`: currently `stop_after_pickup: true`; lift and hold |
-| Combined course delivery | Same launcher with `--course-delivery` → `ROS1/package/launch/course_delivery.launch`, `ROS1/package/config/course_delivery{,_depth}.yaml` | TwoWarehouseDelivery: full sequence and physical completion checks implemented; loaded geometry and live acceptance pending |
+| Combined course delivery | Same launcher with `--course-delivery` → `ROS1/package/launch/course_delivery.launch`, `ROS1/package/config/course_delivery{,_depth}.yaml` | TwoWarehouseDelivery: measured loaded geometry; two full autonomous deliveries passed in Editor Play Mode |
 | Navigation only | `ROS1/scripts/run_navigation.sh` → `ROS1/package/launch/navigation_demo.launch` → `depth_mapping.launch`, `ROS1/package/config/depth_mapping.yaml` | TwoWarehouseDelivery: unloaded A-to-B depth navigation; no detector or package mission |
 
 Combined pickup → depth navigation → dropoff is implemented in a separate launch
-but remains physically unverified; measured carried-envelope configuration is still
-missing. Experimental `navigate_after_pickup` and `depth_after_pickup` default to false. The experimental
+and passed two fresh full autonomous ROS/Unity deliveries. Measured carried-envelope configuration,
+self-return filtering and complementary calibrated depth views are implemented.
+Experimental `navigate_after_pickup` and `depth_after_pickup` default to false. The experimental
 mission ends in `HOLD_AT_DROPOFF`, without dropoff. Historical navigation successes
 do not establish repeatable collision-free operation after later changes. See
 [current status](../README.md#current-status) and [verification](../README.md#verification).
-The current task is to finish physical validation of the combined demo.
-[PLAN.md](PLAN.md) tracks implementation and exit criteria;
-[human-review.md](human-review.md) indexes the changed functions and verification.
-Raw unloaded/attached bounds and Unity compilation were verified by the physical
-course fixture after license recovery. The remaining work is loaded clearance
-configuration and live ROS/Unity acceptance.
+The performance fixes passed two fresh final deliveries in 243.776 s and 259.409 s,
+with zero coverage HOLD and unchanged speed/safety limits. The
+[diagnosis and final evidence](FINDINGS.md#implementation-verification) explain the
+coordinated scans, map optimizations and acquisition/planning overlap.
+[PLAN.md](PLAN.md) is complete; [human-review.md](human-review.md) indexes changes.
+Raw unloaded/attached bounds and Unity compilation were verified by physical
+fixtures after license recovery. Loaded clearance is configured and exercised;
+both required ROS/Unity acceptance runs passed in Editor Play Mode. A rebuilt
+standalone player remains unverified.
 
 ## Directory map
 
@@ -75,6 +80,8 @@ Test filenames are relative to **`ROS1/tests/`**. Entry-point filenames are unde
 
 | Responsibility | Modules / entry point | Relevant tests |
 | --- | --- | --- |
+| Stable Unity transport registrations | `interfaces/endpoint.py`; entry `unity_endpoint.py`, launch `unity_endpoint.launch` | `test_endpoint.py`, `test_course_delivery_launch.py` |
+| Coordinated depth view request/capture identity | `interfaces/depth_scan.py`; capture synchronization/advancement in `mapping/live_mapping.py` | `test_live_depth_mapping.py`; Unity sensor checks |
 | Package mission transport, targets and actions | `mission/delivery.py` (`DeliveryMission`); entry `mission.py`, runtime name `camera_pickup` | `test_delivery_mission.py`, `test_control_loop.py` |
 | Mission phase selection | `mission/delivery_guidance.py` (`DeliveryGuidance.update_command`) | `test_delivery_guidance.py`, `test_mission_phases.py` |
 | Travel ascent, arrival and observation hover | `mission/travel_guidance.py`; experimental destination progress uses `navigation/guidance.py` | `test_delivery_guidance.py`, `test_navigation_guidance.py` |
@@ -109,15 +116,22 @@ scene; `TwoWarehouseCourseBuilder.cs` prepares the saved course;
 `TwoWarehouseCourseVerification.cs` contains course/executor checks;
 `DepthEnvelopeAudit.cs` measures runtime clearance extents. Scene/prefab references
 and runtime-added components matter alongside the C# source.
+`CourseDeliveryVerification.cs` runs a read-only observer of the real ROS mission
+in Play Mode, recording physical attachment, contacts, containment and completion.
+`DepthScanCoverageVerification.cs` exports calibrated production depth observations
+with a real attached package at fixed slow-section poses; `ROS1/tools/analyze_depth_coverage.py`
+replays them for coverage and timing comparisons. These fixtures do not prove
+autonomous delivery. See FINDINGS.md for current implementation/acceptance results.
 
 ## Task lookup
 
 | Change or investigate | Start here, then inspect |
 | --- | --- |
 | Movement, drift, stopping or feedback loss | `MotionController._update_command` → `TrajectoryExecution` for trajectory state, or `PositionNavigation` for ordinary steps → `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` |
-| Obstacles, route holds or clearance | `DepthNavigation.update` → `DepthPathFollower.next_step` → `mapping/live_mapping.py` and planner/clearance modules → `config/depth_mapping.yaml` and launch overrides |
-| Pickup/carry/drop or combined integration | `DeliveryGuidance.update_command` → travel/pickup/dropoff handlers → `MotionController._update_command` → Unity package bridge/handling; inspect `config/course.yaml` and `demo.launch` |
-| Destination, heights, speeds or timeouts | Package profiles `config/demo.yaml`, `config/course.yaml`; navigation arguments in `launch/navigation_demo.launch`; loaders in mission/settings code |
+| Slow combined delivery | `docs/FINDINGS.md` and `docs/PLAN.md` → measured coverage holds, scan coordination, shared evidence grids and completed acceptance; use the component tables for capture/map/planner/controller/executor ownership |
+| Obstacles, route holds or clearance | `DepthNavigation.update` → `DepthPathFollower.next_step` → `mapping/live_mapping.py` and planner/clearance modules → `config/depth_mapping.yaml` or combined `config/course_delivery_depth.yaml` and launch overrides |
+| Pickup/carry/drop or combined integration | `DeliveryGuidance.update_command` → travel/pickup/dropoff handlers → `MotionController._update_command` → Unity package bridge/handling; combined `config/course_delivery{,_depth}.yaml` and `launch/course_delivery.launch`; pickup-only `config/course.yaml` and `launch/demo.launch` |
+| Destination, heights, speeds or timeouts | Package profiles `config/demo.yaml`, `config/course.yaml`, `config/course_delivery.yaml`; navigation arguments in `launch/navigation_demo.launch`; loaders in mission/settings code |
 | Topic or message change | Python `interfaces/ros_topics.py` ↔ Unity `ROS/DroneRosTopics.cs`, then both publishers/subscribers |
 | Startup, scene selection or dependencies | `ROS1/scripts/run_demo.sh`, `ROS1/scripts/run_navigation.sh`, `ROS1/scripts/internal/`; `ROS1/package/package.xml`, `ROS1/package/CMakeLists.txt`, `ROS1/package/setup.py`; `Unity/Packages/manifest.json`, `Unity/ProjectSettings/ProjectVersion.txt` |
 
@@ -136,6 +150,19 @@ above. Locate the relevant tests in the component table before broad repository 
   `current_position` is physical feedback; `target_position` is the mission goal;
   `command_position` is the last commanded position. Ordinary feedback does not
   rewind the command; a confirmed STOP supplies a safe restart position.
+- Navigation captures use calibrated centre and side mounts: 0.5 m below the root,
+  with corner offsets 1.25 m behind and perpendicular to horizontal viewing
+  direction (positive ROS X for vertical views). Each bundle carries its actual lens/pose. Sparse ray
+  grids alternate measured pixels; no interpolation fills unknown samples. The
+  measured attached-solid box filters only self returns/volume while preserving
+  package shadows and existing occupied evidence. See [depth geometry](depth-motion.md#geometry-gate--required-before-allowing-movement).
+- Coordinated volume scans use mapper-owned view requests and timestamp-matched
+  capture metadata (`std_msgs/String` JSON). Requests include session/run identity
+  and one of 24 direction/mount/grid variants. Producer capture sequences remain
+  independent of transport header counters. The mapper advances only after valid
+  integration; the next capture can overlap planning, but retains its original
+  acquisition timestamp and all existing age limits. Legacy heading-only sensing
+  remains separate. Exact topics and payload fields are in README.
 - `DeliveryGuidance` alone selects mission phases. Travel uses configured avoidance;
   pickup/dropoff use precise positioning. Diagnostic pickup phases never select
   movement in the controller. `/drone/movement_request` (`String` JSON, ROS-only)
@@ -177,8 +204,8 @@ above. Locate the relevant tests in the component table before broad repository 
   [setup/troubleshooting](setup-and-troubleshooting.md): environment and startup issues.
 - [Depth movement](depth-motion.md), [planner/clearance](depth-planner.md),
   [navigation smoothness](navigation-smoothness.md): implementation details and measured limits.
-- [Course coordinates and controls](../Unity/TWO_WAREHOUSE.md),
-  [Unity handoff](../Unity/BRANCH_HANDOFF.md): scene-specific context and prior evidence.
+- [Course coordinates, controls and historical fixtures](../Unity/TWO_WAREHOUSE.md):
+  scene-specific context and links to retained prior evidence.
 - [Team overview plan](plans/team-overview-plan.docx): original team responsibilities,
   heuristic/AI comparison requirements and evaluation criteria. Obstacle-label
   inference and algorithm comparison remain separate from the current depth demo.

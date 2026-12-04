@@ -1,10 +1,26 @@
 # Combined course delivery: human review
 
-Updated 2026-12-03. The ROS implementation is ready for review. Configuration of
-loaded geometry and full ROS/Unity acceptance remain pending. Unity compilation
-and the physical course fixture now pass after license recovery. Existing uncommitted
-refactoring was preserved; the repository-wide Git diff includes earlier work.
-No commit, branch switch, scene change or obstacle-layout change was made.
+Updated 2026-12-05; runtime acceptance recorded 2026-12-04. This guide covers the combined delivery implementation,
+physical debugging and current performance fixes after commit `96adbaf`. The two
+21–24 minute deliveries below are the pre-performance-fix baseline. Current
+scan/map changes passed bounded loaded sensing and two fresh full deliveries in
+243.776 s and 259.409 s, meeting all physical and timing criteria. See [FINDINGS.md](FINDINGS.md#implementation-verification)
+for results/failed attempts and [PLAN.md](PLAN.md) for acceptance criteria.
+
+## Performance fix files and functions
+
+| File | Review responsibility |
+| --- | --- |
+| `ROS1/package/python/drone_sorting/interfaces/depth_scan.py` | `DepthViewRequest`: bounded session/run/request/view identity and actual pose/grid validation. `DepthViewCapture.decode`: acquisition-stamped metadata for exact synchronization. |
+| `ROS1/package/python/drone_sorting/mapping/live_mapping.py` | `receive_view_capture`, `receive_bundle`, `request_next_view`, `process_once`: match acquisitions, discard obsolete responses, advance only after integration and overlap next capture with planning. `publish_plan` labels the accepted view; all original freshness checks remain. |
+| `ROS1/package/python/drone_sorting/mapping/depth_map.py`, `clearance.py` | `_occupied_cells` batches duplicate surface boxes; `_free_ray_cells` ends at the window boundary; `_refresh_cells` avoids unused defaults. `EvidenceGrid`, `grid_evidence` and `ObservedClearance` share a fresh read-only bitmap instead of rebuilding state dictionaries. Independent evidence ages, self shadows and occupied priority are preserved. |
+| `Unity/Assets/Scripts/Sensors/ForwardObstacleCamera.cs` | `ApplyViewRequest`, `CaptureObservation`: stable requested mount/grid across extra captures, ordered session/run requests and actual acquisition metadata. Legacy heading mode remains available. |
+| `ROS1/package/python/drone_sorting/interfaces/ros_topics.py`, `Unity/Assets/Scripts/ROS/DroneRosTopics.cs`, `Unity/Assets/Scripts/ROS/DroneCameraMessages.cs` | Two matching String JSON topics and optional capture metadata in navigation bundles. Existing image/pose topic types are unchanged. |
+| `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` | `TrajectoryStatusJson`, `StopTrajectory`, `AdvanceTrajectory`: bounded queue/applied-distance/simulation-time and stop-cause diagnostics. Safety/execution decisions are unchanged by these diagnostics. |
+| `ROS1/package/nodes/depth_mapping.py` | Optional `DEPTH_MAPPING_PROFILE` worker CPU profile; default execution remains unprofiled. |
+| `Unity/Assets/Editor/DepthScanCoverageVerification.cs`, `ROS1/tools/analyze_depth_coverage.py` | Real attached-package, calibrated fixed-pose captures and offline coverage/timing comparison. These do not command autonomous routes or establish delivery acceptance. |
+| `Unity/Assets/Editor/TwoWarehouseCourseVerification.cs`, `CourseDeliveryVerification.cs` | Repeated/disposable view-request regression and read-only bounded/full mission observation. A bounded capture is explicitly distinct from physical delivery success. |
+| `ROS1/tests/test_live_depth_mapping.py`, `ROS1/tests/test_local_depth_map.py`, `test_clearance.py` | Request/order/reset/expiry/pipeline regressions; independent reference geometry for batched surfaces and window-bounded rays. |
 
 ## Behavior to review
 
@@ -26,13 +42,25 @@ The existing command-lead, freshness, expiry, STOP and unknown-space limits rema
 ## Files and functions, in reading order
 
 Paths below are relative to the repository root. Each row describes changes from
-this implementation task, rather than the entire preceding uncommitted refactor.
+the combined-delivery implementation and physical integration fixes.
 
 | File | Functions or configuration to inspect | Review focus |
 | --- | --- | --- |
 | [course_delivery.launch](../ROS1/package/launch/course_delivery.launch) | Launch composition | One mapping endpoint; included demo disables its endpoint; no navigation mission. |
 | [course_delivery.yaml](../ROS1/package/config/course_delivery.yaml) | `camera_pickup`, `motion_controller`, `package_perception` | Full sequence, physical confirmation, conservative speeds/timeouts, depth and precise positioning. |
-| [course_delivery_depth.yaml](../ROS1/package/config/course_delivery_depth.yaml) | Mapping/planning settings | Unloaded envelope retained; carried envelope pending margin review and live clearance checks against newly measured bounds. |
+| [demo.yaml](../ROS1/package/config/demo.yaml), [course.yaml](../ROS1/package/config/course.yaml) | `grasp_tolerance` | Explicitly retain the original 0.03 m grasp precision in the older workflows. |
+| [depth_mapping.yaml](../ROS1/package/config/depth_mapping.yaml) | `pixel_stride` | Consume both measured ray grids in the existing navigation workflow too. |
+| [course_delivery_depth.yaml](../ROS1/package/config/course_delivery_depth.yaml) | Mapping/planning settings | Measured unloaded/carried envelopes with 0.25 m margins; exact solid package box; both measured sparse ray grids consumed. |
+| [endpoint.py](../ROS1/package/python/drone_sorting/interfaces/endpoint.py), [unity_endpoint.launch](../ROS1/package/launch/unity_endpoint.launch) | `StableRegistrations.publish()`, `subscribe()`, `main()` | Preserve identical ROS registrations instead of tearing down live transports; changed settings still replace transports. |
+| [unity_endpoint.py](../ROS1/package/nodes/unity_endpoint.py), [CMakeLists.txt](../ROS1/package/CMakeLists.txt), [package.xml](../ROS1/package/package.xml), [pyrightconfig.json](../pyrightconfig.json) | Node installation and dependency/source paths | Use the pinned endpoint library through a project-owned entry point; no generated dependency source patches. |
+| [live_mapping.py](../ROS1/package/python/drone_sorting/mapping/live_mapping.py) | `decode_observation()`, `DepthMappingNode.__init__()`, `process_once()` | Validate centre/side camera mounts and measured attached-solid settings; transform only known self geometry using the captured drone pose. |
+| [depth_map.py](../ROS1/package/python/drone_sorting/mapping/depth_map.py) | `LocalDepthMap.integrate()` | Filter self returns without extending their rays; occupied evidence wins; unknown shadow and external space stay blocked. |
+| [ForwardObstacleCamera.cs](../Unity/Assets/Scripts/Sensors/ForwardObstacleCamera.cs) | `CaptureObservation()` | Complementary calibrated views and actual shifted ray sampling; no route or destination supplied to sensing. |
+| [PhysicsObstacleDepth.cs](../Unity/Assets/Scripts/Sensors/PhysicsObstacleDepth.cs) | `Measure()` | Preserve package occlusion; reject origins inside solids; retain NaN for unmeasured pixels. |
+| [DroneCommandSubscriber.cs](../Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs) | `AdvanceTrajectory()` | Return once a partial segment consumes the frame; full-segment iteration remains bounded by queue length. |
+| [CourseDeliveryVerification.cs](../Unity/Assets/Editor/CourseDeliveryVerification.cs) | `Begin()`, `Tick()` | Observe real ROS mission and physical results; never issue movement/package commands. |
+| [pickup_guidance.py](../ROS1/package/python/drone_sorting/mission/pickup_guidance.py) | `PickupSettings`, `PickupGuidance.update_command()` | Separate final grasp tolerance from travel/lift/drop precision; continue requiring fresh package imagery. |
+| [TMP Settings.asset](../Unity/Assets/TextMesh%20Pro/Resources/TMP%20Settings.asset) and its leading/following character resources | Default font and line-breaking references | Restore the missing TextMeshPro settings using the bundled package resources and existing font; remove the standalone player's startup null references. |
 | [demo.launch](../ROS1/package/launch/demo.launch), [perception.launch](../ROS1/package/launch/perception.launch), [depth_mapping.launch](../ROS1/package/launch/depth_mapping.launch) | `start_endpoint` argument | Defaults preserve the separate workflows; combined composition selects one endpoint. |
 | [run_demo.sh](../ROS1/scripts/run_demo.sh) | `check_dependencies()`, ROS supervisor invocation | New option selects the scene/profile/launch without bypassing existing detector/startup/cleanup behavior. |
 | [config.sh](../ROS1/scripts/internal/config.sh) | `configure_demo_profile()` | New `course-delivery` profile and `DEMO_LAUNCH`; old profiles still select `demo.launch`. |
@@ -64,7 +92,8 @@ this implementation task, rather than the entire preceding uncommitted refactor.
 - Course JSON has no acquisition timestamp, and action acknowledgements are bare
   Strings without a run ID. Validation uses receipt freshness, run/phase prerequisites
   and current physical state; it cannot prove the source timestamp of a delayed
-  bare acknowledgement. No ROS/Unity wire format was changed.
+  bare acknowledgement. These package/course feedback formats were unchanged;
+  the new depth-view request/capture contract is listed above.
 
 ## Tests to review
 
@@ -76,63 +105,50 @@ this implementation task, rather than the entire preceding uncommitted refactor.
 | [test_dropoff_guidance.py](../ROS1/tests/test_dropoff_guidance.py) | Required confirmation, settling and timeout boundaries, invalid timeouts and legacy timer completion. |
 | [test_live_local_planner.py](../ROS1/tests/test_live_local_planner.py) | Loaded envelope switches; newly required unknown/occupied clearance blocks, observed free clearance permits planning, detach restores unloaded clearance. |
 | [test_monitor.py](../ROS1/tests/test_monitor.py) | Acknowledgements without mission COMPLETE cannot claim success. |
+| [test_endpoint.py](../ROS1/tests/test_endpoint.py) | Duplicate registration stability, changed settings and rejected-registration retries. |
+| [test_local_depth_map.py](../ROS1/tests/test_local_depth_map.py), [test_live_depth_mapping.py](../ROS1/tests/test_live_depth_mapping.py) | Self-return/shadow/occupied boundaries, calibrated mounts, attachment-only bounds, request-time acquisition barriers and unchanged-data/stale planning. |
+| [test_pickup_guidance.py](../ROS1/tests/test_pickup_guidance.py) | Independent grasp tolerance; fresh image requirement still blocks pickup after image loss. |
 
 Existing controller, trajectory, movement-request, depth-navigation and clearance
 tests remain the regression coverage for STOP/readiness, run/attachment-matched
-approvals, expiry, command lead and occupied/unknown blocking. Their runtime
-implementation was not changed by this task.
+approvals, expiry, command lead and occupied/unknown blocking. The executor's
+partial-frame handling changed as listed above.
 
 ## Verification
 
-- Baseline: all 331 tests passed in the existing `ros-noetic` Distrobox; required
-  type check reported zero errors/warnings.
-- Affected checks: mission/dropoff, launch resolution, configuration, launcher,
-  monitor and loaded-clearance fixtures were exercised during implementation.
+- Latest full Noetic suite: **376 tests passed**, no skips (20.195 s); required
+  type checking reported zero diagnostics. All **10** Python files changed by the
+  performance task parsed in Noetic's Python 3.8. Commands are in
+  [README verification](../README.md#verification).
 - Source-linked Catkin workspace rebuilt successfully with the existing helper.
   `/usr/bin/python3` inside Noetic reported NumPy 1.17.4.
-- Final Noetic suite: **353 tests passed** (19.913 s), with no skips reported.
-- Final required type check: **zero errors, warnings or informational diagnostics**.
-- ROS Python 3.8 parsed all **77** production/node/test Python files. `bash -n`
-  passed for all three changed shell scripts. Real launch resolution passed in
-  the suite. `git diff --check` passed; **99 local links/anchors across eight
-  changed documents** resolved successfully.
-- Same-agent self-review covered naming, ownership, callback/action publication,
-  reset/run snapshots, first-failure preservation, startup rejection, loaded
-  requirements and compatibility. Fixes were inspected before the final suite.
-- Unity attempt: source project, Editor 6000.6.0f1,
-  `-batchmode -executeMethod TwoWarehouseCourseVerification.Begin`, explicit log
-  at `ROS1/build/course-delivery-verification/unity-envelope.log` (ignored output).
-  Exit 198: no valid Editor license, before compilation or Play. The log reports
-  no matching entitlements and missing `com.unity.editor.headless` entitlement.
-  Follow-up diagnosis read the licensing-client log: the readable Personal license
-  was rejected with `LicenseGroupOfflineValidityPeriodIsExpired`; its update
-  deadline was November 28, 2026. The file contains the headless entitlement.
-  Hub 3.21.0 reported no saved login tokens and subsequently failed to persist
-  login metadata with `Provided value cannot be bound to SQLite parameter 4`.
-  The current official portable Hub 4.0.2 renewed the local license through
-  January 2, 2027; the installed system Hub was preserved. See
-  [setup troubleshooting](setup-and-troubleshooting.md#unity-editor).
-  This does not diagnose earlier player crashes or feedback loss.
-- Licensed rerun: `unity-envelope-renewed.log` in the same ignored verification
-  directory records Editor compilation and **38 passing physical fixture assertions**,
-  exit 0. Real attachment, fixed-route carry, release/settling and RGB/depth checks
-  passed. Raw unloaded/loaded bounds are recorded in
+- Launch resolution and shell syntax checks passed during implementation.
+- Unity compiled; focused checks passed for subnormal/partial frame budgets,
+  shifted calibrated rays, origins inside solids and package occlusion. The
+  **38-assertion physical fixture** passed with real pickup at 0.15 m grasp tolerance.
+  That fixed-route fixture is separate from autonomous acceptance below.
+- The earlier license error 198 was resolved; diagnosis and recovery are maintained
+  in [setup troubleshooting](setup-and-troubleshooting.md#unity-editor), and raw
+  unloaded/loaded measurements in
   [depth geometry](depth-motion.md#geometry-gate--required-before-allowing-movement).
-  The fixture runs without ROS networking and follows its existing known route;
-  it does not verify sensor-guided autonomous course delivery.
 
-## Remaining physical work
+## Physical testing on 2026-12-04
 
-1. Review the measured unloaded/attached bounds, mount state and justified
-   margins; set `planner_carried_envelope` in the new profile.
-   The loaded dimensions must contain the unloaded dimensions in every direction.
-2. Inspect live loaded clearance, package occlusion, ground/door/gripper clearance
-   and the proposed 1.6 m root release height. Unknown/occupied space must remain
-   blocked. The current missing-envelope HOLD is deliberate.
-3. Run the staged approach/pickup/carry/drop checks and two fresh full ROS/Unity
-   trials. Record every failure and attempt, reset identity, acknowledgements,
-   attachment/delivery state, final positions and latched contacts.
+Earlier integration testing fixed startup feedback, duplicate endpoint registrations,
+partial-frame execution, loaded self returns, view/grid gaps and close-range grasp
+image loss. Trials 17/18 then completed real deliveries in 21–24 minutes; these
+are the pre-performance-fix baseline. Their observer traces and development logs
+remain under ignored `ROS1/build/course-delivery-verification/`.
 
-The new known-route physical fixture result is distinct from autonomous loaded
-navigation. No complete ROS-controlled delivery or end-to-end success is claimed.
-Steps 5 and 7 of [PLAN.md](PLAN.md) remain open.
+The subsequent performance changes passed two fresh full autonomous deliveries
+in 243.776 s and 259.409 s with real attachment, contained/settled placement in B
+and no reported contact. [FINDINGS.md](FINDINGS.md#implementation-verification)
+records the measured baseline, failed performance attempts, final results and limits.
+
+## Documentation cleanup
+
+`HANDOFF.md` is the starting point for a new chat; `PLAN.md` retains completed
+steps and acceptance criteria. Repeated refactor histories and development narration
+were removed from README and this guide. The obsolete Unity branch handoff and
+ROS control-fix report were retired; their retained fixture evidence is linked
+from the [Unity course guide](../Unity/TWO_WAREHOUSE.md#repeatable-verification).

@@ -3,7 +3,8 @@ import json
 import math
 import threading
 import time
-from collections import Counter
+import uuid
+from typing import List
 
 import message_filters
 import numpy as np
@@ -15,6 +16,7 @@ from sensor_msgs.msg import CameraInfo, Image, PointCloud2
 from std_msgs.msg import Bool, Float32, Header, String
 
 from drone_sorting.interfaces import ros_topics as topics
+from drone_sorting.interfaces.depth_scan import DepthViewCapture, DepthViewRequest, VIEW_COUNT
 from drone_sorting.interfaces.parameters import read_float, read_int, read_bool, read_float_list
 from drone_sorting.mapping.depth_map import DepthObservation, LocalDepthMap, MapSettings
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
@@ -45,7 +47,12 @@ def decode_observation(depth, info, camera, drone, now, maximum_age):
     position, quaternion = (p.x,p.y,p.z), (q.x,q.y,q.z,q.w)
     root = (body.x,body.y,body.z)
     transform_point((0,0,0), root, (rotation.x,rotation.y,rotation.z,rotation.w))
-    if math.dist(position, (body.x,body.y,body.z-.5)) > .001:
+    forward = transform_point((0, 0, 1), (0, 0, 0), quaternion)
+    offset = ((1.25, 0., 0.) if abs(forward[2]) > .99 else (
+        -1.25*(forward[1]+forward[0]), 1.25*(forward[0]-forward[1]), -1.25*forward[2]))
+    centre_mount = (body.x, body.y, body.z-.5)
+    corner_mount = tuple(a+b for a, b in zip(centre_mount, offset))
+    if min(math.dist(position, mount) for mount in (centre_mount, corner_mount)) > .001:
         raise ValueError("unexpected_camera_mount")
     dtype = ">f4" if depth.is_bigendian else "<f4"
     image = np.frombuffer(bytes(depth.data), dtype=dtype).reshape(depth.height,depth.width)
@@ -74,7 +81,14 @@ class DepthMappingNode:
         length = math.hypot(*heading)
         self.heading = Vector3(heading[0]/length,heading[1]/length,0)
         self.default_heading = self.heading
-        self.volume_scan = rospy.get_param("~volume_scan", False)
+        self.volume_scan = read_bool('volume_scan', False)
+        self.coordinated_scan = read_bool('coordinated_scan', self.volume_scan)
+        if self.coordinated_scan and not self.volume_scan:
+            raise ValueError('coordinated_scan requires volume_scan')
+        self.view_request = None
+        self.last_view_request = None
+        self.scan_session = uuid.uuid4().hex
+        self.scan_started_ms = int(time.time()*1000)
         self.scan_index = 0
         self.scan_directions = ((0., 1., 0.), (1., 0., 0.), (0., -1., 0.),
                                 (-1., 0., 0.), (0., 0., 1.), (0., 0., -1.))
@@ -84,6 +98,8 @@ class DepthMappingNode:
         # Camera receipt must never wait for map integration or planning. Only
         # the worker touches the map; this separate lock protects its inbox.
         self.pending_lock = threading.Lock()
+        self.pending_ready = threading.Event()
+        self.view_requested_after = -math.inf
         self.pending = None
         self.pending_timing = None
         self.timings = {}
@@ -111,6 +127,18 @@ class DepthMappingNode:
         if carried is not None and (not isinstance(carried, (list, tuple)) or len(carried) != 4):
             raise ValueError("planner_carried_envelope must contain four measured extents")
         self.carried_envelope = VehicleEnvelope(*carried) if carried is not None else None
+        self.carried_package_box = read_float_list("carried_package_box", None)
+        if self.carried_package_box is not None:
+            box = self.carried_package_box
+            if (len(box) != 6 or not all(math.isfinite(v) for v in box)
+                    or any(box[i] >= box[i+1] for i in (0, 2, 4))
+                    or self.carried_envelope is None):
+                raise ValueError("carried_package_box needs measured XYZ min/max pairs and a carried envelope")
+            envelope = self.carried_envelope
+            if (box[0] < -envelope.half_x or box[1] > envelope.half_x
+                    or box[2] < -envelope.half_y or box[3] > envelope.half_y
+                    or box[4] < -envelope.below or box[5] > envelope.above):
+                raise ValueError("carried_package_box must fit inside the carried envelope")
         if (self.unloaded_envelope and self.carried_envelope and
                 any(a < b for a, b in zip(vars(self.carried_envelope).values(),
                                           vars(self.unloaded_envelope).values()))):
@@ -121,6 +149,7 @@ class DepthMappingNode:
         self.accepted = self.rejected = self.superseded = 0
         self.enabled_publisher = rospy.Publisher(topics.FORWARD_CAMERA_ENABLED, Bool, queue_size=1, latch=True)
         self.heading_publisher = rospy.Publisher(topics.FORWARD_CAMERA_HEADING, Vector3, queue_size=1, latch=True)
+        self.view_publisher = rospy.Publisher(topics.FORWARD_VIEW_REQUEST, String, queue_size=1, latch=True)
         self.occupied_publisher = rospy.Publisher(topics.LOCAL_MAP_OCCUPIED, PointCloud2, queue_size=1)
         self.free_publisher = rospy.Publisher(topics.LOCAL_MAP_FREE, PointCloud2, queue_size=1)
         self.status_publisher = rospy.Publisher(topics.LOCAL_MAP_STATUS, String, queue_size=1)
@@ -134,7 +163,13 @@ class DepthMappingNode:
                    (topics.FORWARD_CAMERA_POSE,PoseStamped), (topics.FORWARD_DRONE_POSE,PoseStamped)]
         self.subscribers = [message_filters.Subscriber(topic,kind,queue_size=1,buff_size=2*1024*1024)
                             for topic,kind in streams]
-        self.synchronizer = message_filters.TimeSynchronizer(self.subscribers,queue_size=5)
+        synchronized: List[message_filters.SimpleFilter] = list(self.subscribers)
+        if self.coordinated_scan:
+            self.view_filter = message_filters.SimpleFilter()
+            self.view_subscriber = rospy.Subscriber(topics.FORWARD_VIEW_CAPTURE, String,
+                                                   self.receive_view_capture, queue_size=5)
+            synchronized.append(self.view_filter)
+        self.synchronizer = message_filters.TimeSynchronizer(synchronized,queue_size=5)
         self.synchronizer.registerCallback(self.receive_bundle)
         self.request_timer = rospy.Timer(rospy.Duration(1), self.request_camera)
         rospy.on_shutdown(self.shutdown)
@@ -148,8 +183,22 @@ class DepthMappingNode:
             if self.scan_heading_received is not None and rospy.get_time()-self.scan_heading_received > 1.0:
                 self.heading = self.default_heading
                 self.scan_heading_received = None
-            self.heading_publisher.publish(self.heading)
+            self.publish_view_request()
             self.enabled_publisher.publish(Bool(True))
+
+    def publish_view_request(self):
+        if not self.coordinated_scan:
+            self.view_publisher.publish(String(''))
+            self.heading_publisher.publish(self.heading)
+        elif self.view_request is not None:
+            self.view_publisher.publish(String(self.view_request.encode()))
+
+    def receive_view_capture(self, message):
+        try:
+            capture = DepthViewCapture.decode(message.data)
+        except ValueError:
+            return
+        self.view_filter.signalMessage(capture)
 
     def receive_scan_heading(self, message):
         # Full-volume mode advances only after acquiring the requested view.
@@ -182,6 +231,13 @@ class DepthMappingNode:
         except (ValueError,KeyError,TypeError):
             return
         with self.lock:
+            if self.coordinated_scan and sequence != self.reset_sequence:
+                self.scan_session = uuid.uuid4().hex
+                self.scan_started_ms = max(int(time.time()*1000), self.scan_started_ms+1)
+                self.scan_index = 0
+                self.view_request = DepthViewRequest(self.scan_session, self.scan_started_ms,
+                                                     sequence, 0, 0)
+                self.publish_view_request()
             attached = payload.get("package_attached")
             if isinstance(attached, bool):
                 self.package_attached = attached
@@ -194,8 +250,10 @@ class DepthMappingNode:
                 with self.pending_lock:
                     self.pending = None
                     self.pending_timing = None
+                    self.pending_ready.clear()
                 self.latest_position = None
                 self.latest_camera = None
+                self.last_view_request = None
                 self.local_goal = None
             self.reset_sequence = sequence
 
@@ -203,6 +261,14 @@ class DepthMappingNode:
         received_stamp = rospy.get_time()
         received = time.perf_counter()
         with self.pending_lock:
+            if self.coordinated_scan and (len(messages) != 5 or messages[4].request != self.view_request):
+                # A delayed old-view response cannot revoke an already valid
+                # approval. It supplies no new evidence; normal expiry still holds.
+                self.rejected += 1
+                return
+            if self.volume_scan and messages[0].header.stamp.to_sec() < self.view_requested_after:
+                self.rejected += 1
+                return
             if self.pending is not None:
                 if messages[0].header.stamp <= self.pending[0].header.stamp:
                     self.rejected += 1
@@ -211,6 +277,7 @@ class DepthMappingNode:
             self.pending = messages
             queued = time.perf_counter()
             self.pending_timing = (received_stamp, queued, (queued-received)*1000)
+            self.pending_ready.set()
 
     def receive_goal(self, message):
         goal = (message.x, message.y, message.z)
@@ -222,8 +289,9 @@ class DepthMappingNode:
     def process_once(self, now=None):
         # Explicit now freezes the clock for replay/tests. Live checks take a
         # fresh time after integration and again before publishing approval.
-        clock = rospy.get_time if now is None else lambda: now
+        clock = rospy.get_time if now is None else lambda fixed_time=now: fixed_time
         with self.lock:
+            request_next_view = False
             self.timings = {}
             now = clock()
             if self.reset_pending:
@@ -239,6 +307,12 @@ class DepthMappingNode:
             with self.pending_lock:
                 bundle, self.pending = self.pending, None
                 pending_timing, self.pending_timing = self.pending_timing, None
+                self.pending_ready.clear()
+            if (bundle is None and self.volume_scan and self.problem is None
+                    and self.last_stamp is not None and 0 <= now-self.last_stamp <= self.maximum_age):
+                # No new view means no new approval. Wait for acquisition rather
+                # than spend its CPU/freshness budget replanning identical data.
+                return
             if bundle is not None:
                 started = time.perf_counter()
                 if pending_timing is not None:
@@ -251,12 +325,20 @@ class DepthMappingNode:
                     if self.range_max != 15:
                         raise ValueError("missing_or_invalid_range_declaration")
                     observation = decode_observation(bundle[0], bundle[1], bundle[2], bundle[3], now, self.maximum_age)
+                    if self.coordinated_scan:
+                        capture = bundle[4]
+                        if capture.request != self.view_request:
+                            raise ValueError('scan_request_mismatch')
+                        capture.request.validate_observation(observation)
                     if observation.stamp <= self.reset_barrier:
                         raise ValueError("observation_precedes_reset")
                     # A long stream gap starts a new observation history. This
                     # also avoids carrying an earlier Play session into recovery.
                     gap_limit = self.map.settings.maximum_age if self.volume_scan else self.maximum_age
-                    sequence = bundle[0].header.seq
+                    # ROS publishers assign independent Header.seq counters to
+                    # each transport. Metadata retains the producer's identity;
+                    # exact acquisition stamps bind the synchronized messages.
+                    sequence = bundle[4].header.seq if self.coordinated_scan else bundle[0].header.seq
                     new_capture_session = (self.last_capture_sequence is not None
                                            and sequence < self.last_capture_sequence)
                     if new_capture_session or (self.last_stamp is not None
@@ -267,17 +349,27 @@ class DepthMappingNode:
                         self.latest_position = None
                         self.latest_camera = None
                     integration_started = time.perf_counter()
-                    self.map.integrate(observation, now)
+                    integration_cpu_started = time.thread_time()
+                    attached_bounds = None
+                    if self.package_attached and self.carried_package_box is not None:
+                        attached_bounds = tuple(
+                            value + observation.drone_position[index//2]
+                            for index, value in enumerate(self.carried_package_box))
+                    self.map.integrate(observation, now, attached_bounds=attached_bounds)
                     self.timings["integration_ms"] = (time.perf_counter()-integration_started)*1000
+                    self.timings["integration_cpu_ms"] = (time.thread_time()-integration_cpu_started)*1000
                     self.latest_position = observation.drone_position
                     forward = transform_point((0, 0, 1), (0, 0, 0), observation.quaternion)
                     self.latest_camera = (observation.position, forward)
+                    if self.coordinated_scan:
+                        self.last_view_request = bundle[4].request
                     if self.volume_scan:
-                        expected = self.scan_directions[self.scan_index]
-                        if sum(a*b for a, b in zip(forward, expected)) > .99:
-                            self.scan_index = (self.scan_index+1) % len(self.scan_directions)
-                        self.heading = Vector3(*self.scan_directions[self.scan_index])
-                        self.heading_publisher.publish(self.heading)
+                        if not self.coordinated_scan:
+                            expected = self.scan_directions[self.scan_index]
+                            if sum(a*b for a, b in zip(forward, expected)) > .99:
+                                self.scan_index = (self.scan_index+1) % len(self.scan_directions)
+                            self.heading = Vector3(*self.scan_directions[self.scan_index])
+                        request_next_view = True
                     self.last_stamp = observation.stamp
                     self.last_capture_sequence = sequence
                     self.problem = None
@@ -287,7 +379,29 @@ class DepthMappingNode:
                     with self.pending_lock:
                         self.rejected += 1
                 self.processing_ms = (time.perf_counter()-started)*1000
+            if request_next_view and self.coordinated_scan:
+                # Explicit request identities make overlap safe: capture the next
+                # view while this map is planned. Its bounded inbox retains the
+                # newest matching acquisition, and all age checks still apply.
+                self.request_next_view(clock())
             self.publish(clock(), clock)
+            if request_next_view and not self.coordinated_scan:
+                # Capture the next view when planning has finished, so it does
+                # not spend its freshness budget waiting behind this plan.
+                self.request_next_view(clock())
+
+    def request_next_view(self, requested_at):
+        with self.pending_lock:
+            self.view_requested_after = requested_at
+            self.pending = self.pending_timing = None
+            self.pending_ready.clear()
+            if self.coordinated_scan and self.view_request is not None:
+                previous = self.view_request
+                self.scan_index = (previous.view_index+1) % VIEW_COUNT
+                self.view_request = DepthViewRequest(
+                    previous.session, previous.session_started_ms, previous.reset_sequence,
+                    previous.request_number+1, self.scan_index)
+        self.publish_view_request()
 
     def publish(self, now, clock=None):
         # Snapshot age is evaluated even when no observations arrive, so both
@@ -297,13 +411,15 @@ class DepthMappingNode:
         cloud_requested = (self.occupied_publisher.get_num_connections()
                            or self.free_publisher.get_num_connections())
         snapshot_started = time.perf_counter()
+        snapshot_cpu_started = time.thread_time()
         resolution = self.map.settings.resolution
-        evidence = self.map.evidence(now)
-        counts.update(Counter(evidence.values()))
+        evidence = self.map.grid_evidence(now)
+        counts.update(evidence.counts())
         if cloud_requested:
             for cell, state in evidence.items():
                 points[state].append(tuple((index+.5)*resolution for index in cell))
         self.timings["snapshot_ms"] = (time.perf_counter()-snapshot_started)*1000
+        self.timings["snapshot_cpu_ms"] = (time.thread_time()-snapshot_cpu_started)*1000
         header = Header(stamp=rospy.Time.from_sec(now),frame_id="warehouse")
         if cloud_requested:
             self.occupied_publisher.publish(point_cloud2.create_cloud_xyz32(header,points["occupied"]))
@@ -358,6 +474,8 @@ class DepthMappingNode:
             details['request_goal'] = self.local_goal
             details['goal'] = self.goal_selector.goal
         details["package_attached"] = self.package_attached
+        if self.last_view_request is not None:
+            details['scan_view'] = json.loads(self.last_view_request.encode())
         if self.planner is not None and self.latest_position is not None:
             diagnostic_started = time.perf_counter()
             camera = self.latest_camera or (None, None)
@@ -382,6 +500,9 @@ class DepthMappingNode:
     def run(self):
         rate = rospy.Rate(self.update_rate)
         while not rospy.is_shutdown():
+            self.pending_ready.wait(1.0 / self.update_rate)
+            if rospy.is_shutdown():
+                break
             self.process_once()
             rate.sleep()
 
@@ -389,4 +510,6 @@ class DepthMappingNode:
         self.request_timer.shutdown()
         with self.lock:
             self.stopping = True
+            self.pending_ready.set()
             self.enabled_publisher.publish(Bool(False))
+            self.view_publisher.publish(String(''))

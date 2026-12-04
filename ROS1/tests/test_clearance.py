@@ -3,9 +3,12 @@ import itertools
 import random
 import unittest
 from types import SimpleNamespace
+import math
+import numpy as np
 
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import VehicleEnvelope
+from drone_sorting.mapping.depth_map import LocalDepthMap, MapSettings
 
 
 class SweptClearanceTests(unittest.TestCase):
@@ -24,6 +27,21 @@ class SweptClearanceTests(unittest.TestCase):
         start[leaving_axis] = below[leaving_axis] + .23
         end[leaving_axis] = below[leaving_axis] + .28
         return tuple(start), tuple(end)
+
+    def test_grid_and_sparse_snapshots_certify_identical_volume_and_sweeps(self):
+        self.evidence.pop((0,0,0))
+        self.evidence[(1,1,1)] = 'occupied'
+        local = LocalDepthMap(MapSettings())
+        local.bounds = self.map.bounds
+        local.cells = {cell: [100.,100. if state=='occupied' else -math.inf]
+                       for cell,state in self.evidence.items()}
+        snapshot = local.grid_evidence(100.)
+        sparse = ObservedClearance(self.map, self.envelope, self.evidence)
+        dense = ObservedClearance(self.map, self.envelope, snapshot)
+        np.testing.assert_array_equal(dense.prefix, sparse.prefix)
+        for axes in itertools.permutations(range(3),2):
+            start,end = self.corner_segment(*axes)
+            self.assertEqual(dense.sweep_free(start,end), sparse.sweep_free(start,end))
 
     def test_short_diagonals_cannot_skip_occupied_or_unknown_voxels(self):
         for state in ('occupied', 'unknown'):

@@ -39,11 +39,13 @@ def _read_positive_integer_parameter(name: str, default: int) -> int:
 
 def _load_pickup_settings() -> PickupSettings:
     defaults = PickupSettings()
+    arrival_tolerance = _read_float_parameter("arrival_tolerance", defaults.arrival_tolerance, positive=True)
     return PickupSettings(
         mount_offset=_read_float_parameter("mount_offset", defaults.mount_offset, positive=True),
         approach_clearance=_read_float_parameter("approach_clearance", defaults.approach_clearance, positive=True),
         lift_clearance=_read_float_parameter("lift_clearance", defaults.lift_clearance, positive=True),
-        arrival_tolerance=_read_float_parameter("arrival_tolerance", defaults.arrival_tolerance, positive=True),
+        arrival_tolerance=arrival_tolerance,
+        grasp_tolerance=_read_float_parameter("grasp_tolerance", arrival_tolerance, positive=True),
         association_radius=_read_float_parameter("association_radius", defaults.association_radius, positive=True),
         stability_tolerance=_read_float_parameter("stability_tolerance", defaults.stability_tolerance, positive=True),
         required_observations=_read_positive_integer_parameter("required_observations", defaults.required_observations),
@@ -129,6 +131,7 @@ class DeliveryMission:
         self.delivered = False
         self.delivery_confirmed = False
         self.mission_started = False
+        self.startup_ready_since = None
         self.mission_course_run_number = None
         self.rejected_course_run_number = None
         self.pickup_request_time = None
@@ -141,6 +144,7 @@ class DeliveryMission:
         self.last_action = ""
         self.last_phase = None
         self.go_to_pickup_published = False
+        self.go_to_dropoff_published = False
         self.target = rospy.Publisher(ros_topics.TARGET_POSITION, Point, queue_size=1)
         self.heading = rospy.Publisher(ros_topics.TRAVEL_HEADING, Vector3, queue_size=1)
         self.speed = rospy.Publisher(ros_topics.COMMAND_SPEED, Float32, queue_size=1)
@@ -180,6 +184,7 @@ class DeliveryMission:
             except (ValueError, TypeError, KeyError):
                 if self.require_delivery_confirmation:
                     self.course_received_time = None
+                    self.startup_ready_since = None
                     self.delivery_confirmed = False
                     if self.mission_started:
                         self.guidance.fail("course_feedback_unavailable")
@@ -206,6 +211,7 @@ class DeliveryMission:
             if navigation is not None:
                 navigation.receive_course(sequence, data.get("collision_observed") is True, now)
             if previous_sequence is not None and previous_sequence != sequence:
+                self.startup_ready_since = None
                 # Reset releases the package. Never resume travel with an old pickup result.
                 if not self.require_delivery_confirmation:
                     self.position = None
@@ -259,15 +265,17 @@ class DeliveryMission:
             return
 
         rospy.loginfo("Camera pickup phase: %s (%s)", phase, reason or "")
-        if phase in ("ASCEND_TO_OBSERVATION", "APPROACH"):
+        if phase in ("ASCEND_TO_OBSERVATION", "GO_TO_OBSERVATION", "APPROACH"):
             # Access and visual approach both belong to GO_TO_PICKUP.
             if not self.go_to_pickup_published:
                 self.state.publish(String(data="GO_TO_PICKUP"))
                 self.go_to_pickup_published = True
         elif phase == "WAIT_FOR_PICKUP":
             self.state.publish(String(data="WAIT_FOR_PICKUP"))
-        elif phase in ("CARRY_ASCEND", "NAVIGATE_TO_DROPOFF"):
-            self.state.publish(String(data="GO_TO_DROPOFF"))
+        elif phase in ("CARRY_ASCEND", "CARRY", "NAVIGATE_TO_DROPOFF"):
+            if not self.go_to_dropoff_published:
+                self.state.publish(String(data="GO_TO_DROPOFF"))
+                self.go_to_dropoff_published = True
         elif phase == "WAIT_FOR_DROP":
             self.state.publish(String(data="WAIT_FOR_DROP"))
         elif phase == "COMPLETE":
@@ -334,6 +342,15 @@ class DeliveryMission:
                 reason = "physical_reset_required"
             else:
                 reason = None
+            if reason:
+                self.startup_ready_since = None
+            else:
+                # Initial Play/camera warmup can stall after the first feedback.
+                # Hold until the streams stay fresh; active failures remain latched.
+                if self.startup_ready_since is None:
+                    self.startup_ready_since = now
+                if now - self.startup_ready_since < 1.0:
+                    reason = "awaiting_stable_startup_feedback"
             if reason:
                 return {"target": position, "speed": 0.0, "action": "", "movement": "HOLD",
                         "requires_package": False, "phase": "WAITING_FOR_FRESH_TRIAL",

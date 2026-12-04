@@ -339,9 +339,10 @@ class MissionTransportTests(unittest.TestCase):
         self.mission.guidance.travel.phase_started = self.now
         self.run_ticks(1)
         self.assertEqual([topic for topic, message in self.published], [
-            topics.MOVEMENT_REQUEST, topics.COMMAND_SPEED, topics.TARGET_POSITION,
+            topics.MISSION_STATE, topics.MOVEMENT_REQUEST, topics.COMMAND_SPEED, topics.TARGET_POSITION,
             topics.TRAVEL_HEADING, topics.PICKUP_TRIAL_STATUS,
         ])
+        self.assertEqual(self.messages(topics.MISSION_STATE)[0].data, "GO_TO_PICKUP")
         self.assertEqual(self.messages(topics.TARGET_POSITION)[0], Point(34, 25, 6))
         heading = self.messages(topics.TRAVEL_HEADING)[0]
         self.assertEqual((heading.x, heading.y, heading.z), (0, 1, 0))
@@ -411,6 +412,14 @@ class MissionTransportTests(unittest.TestCase):
         self.course()
         self.mission.receive_position(Point(34, 25, 1.25))
         if start:
+            self.stabilize_startup()
+
+    def stabilize_startup(self, reset_sequence=1):
+        self.run_ticks(1)
+        for _ in range(4):
+            self.now += .25
+            self.course(reset_sequence=reset_sequence)
+            self.mission.receive_position(Point(*self.mission.position))
             self.run_ticks(1)
 
     def course(self, **fields):
@@ -463,9 +472,27 @@ class MissionTransportTests(unittest.TestCase):
         self.assertFalse(self.mission.mission_started, "A clean flag alone cannot replace a physical reset")
         self.course(reset_sequence=2)
         self.mission.receive_position(Point(34, 50, 3))
-        self.run_ticks(1)
+        self.stabilize_startup(reset_sequence=2)
         self.assertTrue(self.mission.mission_started)
         self.assertEqual(self.mission.mission_course_run_number, 2)
+
+    def test_startup_stall_restarts_readiness_without_starting_or_failing(self):
+        self.enable_confirmed_delivery(start=False)
+        self.run_ticks(1)
+        self.now += .6
+        self.run_ticks(1)
+        self.assertFalse(self.mission.mission_started)
+        self.assertIsNone(self.mission.startup_ready_since)
+        self.assertNotEqual(self.mission.guidance.phase, "FAILED")
+        self.assertTrue(all(m.data == 0 for m in self.messages(delivery.ros_topics.COMMAND_SPEED)))
+        self.course()
+        self.mission.receive_position(Point(34, 25, 1.25))
+        self.stabilize_startup()
+        self.assertTrue(self.mission.mission_started)
+        self.now += .501
+        self.course()
+        self.run_ticks(1)
+        self.assertEqual(self.mission.guidance.reason, "position_feedback_unavailable")
 
     def test_confirmed_pickup_accepts_both_callback_orders_before_lifting(self):
         for attachment_first in (True, False):

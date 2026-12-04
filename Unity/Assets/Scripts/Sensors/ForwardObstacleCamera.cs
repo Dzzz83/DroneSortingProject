@@ -26,6 +26,25 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
     Vector3 heading = Vector3.forward;
     double nextCapture;
     uint sequence;
+    DepthViewRequest viewRequest;
+    WarehouseCourse course;
+    static readonly Vector3[] ScanDirections = {
+        Vector3.forward, Vector3.right, Vector3.back, Vector3.left, Vector3.up, Vector3.down };
+
+    [Serializable]
+    public sealed class DepthViewRequest
+    {
+        public string session;
+        public long session_started_ms;
+        public int reset_sequence, request_number, view_index;
+    }
+
+    [Serializable]
+    sealed class DepthViewCapture
+    {
+        public DepthViewRequest request;
+        public uint capture_sequence, seconds, nanoseconds;
+    }
     readonly Dictionary<MeshRenderer, MaterialPropertyBlock> originalBodyProperties =
         new Dictionary<MeshRenderer, MaterialPropertyBlock>();
 
@@ -38,12 +57,49 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
         ros.RegisterPublisher<CameraInfoMsg>(DroneRosTopics.ForwardCameraInfo, queue_size: 1);
         ros.RegisterPublisher<PoseStampedMsg>(DroneRosTopics.ForwardCameraPose, queue_size: 1);
         ros.RegisterPublisher<PoseStampedMsg>(DroneRosTopics.ForwardDronePose, queue_size: 1);
-        ros.Subscribe<BoolMsg>(DroneRosTopics.ForwardCameraEnabled, message => requested = message.data);
+        ros.RegisterPublisher<StringMsg>(DroneRosTopics.ForwardViewCapture, queue_size: 1);
+        ros.Subscribe<BoolMsg>(DroneRosTopics.ForwardCameraEnabled, message => {
+            requested = message.data;
+            if (!requested) viewRequest = null;
+        });
+        ros.Subscribe<StringMsg>(DroneRosTopics.ForwardViewRequest, message => ApplyViewRequest(message.data));
         ros.Subscribe<Vector3Msg>(DroneRosTopics.ForwardCameraHeading, ReceiveHeading);
+    }
+
+    public bool ApplyViewRequest(string json)
+    {
+        if (string.IsNullOrEmpty(json)) { viewRequest = null; return true; }
+        DepthViewRequest incoming;
+        try { incoming = JsonUtility.FromJson<DepthViewRequest>(json); }
+        catch (Exception) { return false; }
+        if (course == null) course = GetComponent<WarehouseCourse>();
+        if (incoming == null || incoming.session == null || incoming.session.Length != 32 ||
+            incoming.session_started_ms <= 0 || incoming.reset_sequence < 0 ||
+            incoming.request_number < 0 || incoming.view_index < 0 || incoming.view_index >= 24 ||
+            (course != null && incoming.reset_sequence != course.ResetSequence)) return false;
+        foreach (char c in incoming.session)
+            if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f')) return false;
+        if (viewRequest != null)
+        {
+            if (incoming.session == viewRequest.session)
+            {
+                if (incoming.session_started_ms != viewRequest.session_started_ms ||
+                    incoming.reset_sequence != viewRequest.reset_sequence ||
+                    incoming.request_number < viewRequest.request_number) return false;
+                if (incoming.request_number == viewRequest.request_number)
+                    return incoming.view_index == viewRequest.view_index;
+            }
+            else if (incoming.session_started_ms <= viewRequest.session_started_ms) return false;
+        }
+        viewRequest = incoming;
+        heading = ScanDirections[incoming.view_index % 6];
+        nextCapture = 0;
+        return true;
     }
 
     void ReceiveHeading(Vector3Msg message)
     {
+        if (viewRequest != null) return; // The explicit scan request owns this view.
         var direction = new Vector3((float)message.x, (float)message.z, (float)message.y);
         if (float.IsFinite(direction.x) && float.IsFinite(direction.y) &&
             float.IsFinite(direction.z) && direction.sqrMagnitude > .000001f)
@@ -59,6 +115,7 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
     {
         if (!requested || ros == null || !ros.HasConnectionThread || ros.HasConnectionError ||
             Time.unscaledTimeAsDouble < nextCapture) return;
+        if (viewRequest != null && course != null && viewRequest.reset_sequence != course.ResetSequence) return;
         nextCapture = Time.unscaledTimeAsDouble + 1.0 / framesPerSecond;
         try
         {
@@ -69,6 +126,7 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
             ros.Publish(DroneRosTopics.ForwardCameraInfo, bundle.Calibration);
             if (bundle.Rgb != null) ros.Publish(DroneRosTopics.ForwardRgbImage, bundle.Rgb);
             ros.Publish(DroneRosTopics.ForwardDepthImage, bundle.Depth);
+            if (bundle.ViewCapture != null) ros.Publish(DroneRosTopics.ForwardViewCapture, bundle.ViewCapture);
         }
         catch (Exception exception)
         {
@@ -94,7 +152,18 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
         // Looking straight up/down needs a non-parallel reference-up vector.
         var referenceUp = Mathf.Abs(Vector3.Dot(heading, Vector3.up)) > .99f
             ? Vector3.forward : Vector3.up;
-        sensor.transform.SetPositionAndRotation(transform.position + Vector3.down * .5f,
+        // Alternate centre and corner views over successive six-view scans.
+        // The corner lies behind and beside the viewing direction, giving dense
+        // 90-degree coverage beneath/around the load while preserving occlusion.
+        // Coordinated scans retain the requested variant across disposable extra
+        // captures. Heading-only callers retain the original autonomous cycling.
+        uint viewIndex = viewRequest == null ? sequence % 24 : (uint)viewRequest.view_index;
+        bool isCornerView = (viewIndex / 6) % 2 != 0;
+        Vector3 offset = Vector3.zero;
+        if (isCornerView)
+            offset = Mathf.Abs(heading.y) > .99f ? Vector3.right * 1.25f :
+                (new Vector3(-heading.z, 0, heading.x) - heading) * 1.25f;
+        sensor.transform.SetPositionAndRotation(transform.position + Vector3.down * .5f + offset,
             Quaternion.LookRotation(heading, referenceUp));
         RgbDepthFrame frame;
         if (physicsDepthOnly)
@@ -114,12 +183,21 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
         // Timestamp the actual physics acquisition, rather than retimestamping cached data.
         var stamp = DroneCameraMessages.UtcStamp();
         // Includes invisible solid collision proxies. Unsampled pixels remain NaN.
-        PhysicsObstacleDepth.Measure(frame, sensor.SensorCamera, transform);
-        return physicsDepthOnly
+        // Shift the sparse grid between full centre/side sweeps. These are new
+        // physical rays, not interpolation into pixels that were never measured.
+        int pixelOffset = (viewIndex / 12) % 2 == 0 ? 0 : PhysicsObstacleDepth.PixelStride / 2;
+        PhysicsObstacleDepth.Measure(frame, sensor.SensorCamera, transform, pixelOffset);
+        uint captureSequence = sequence++;
+        var bundle = physicsDepthOnly
             ? DroneCameraMessages.BuildDepth(frame, sensor.SensorCamera,
-                transform.position, transform.rotation, sequence++, stamp, OpticalFrame)
+                transform.position, transform.rotation, captureSequence, stamp, OpticalFrame)
             : DroneCameraMessages.Build(frame, sensor.SensorCamera,
-                transform.position, transform.rotation, sequence++, stamp, OpticalFrame);
+                transform.position, transform.rotation, captureSequence, stamp, OpticalFrame);
+        if (viewRequest != null)
+            bundle.ViewCapture = new StringMsg(JsonUtility.ToJson(new DepthViewCapture {
+                request = viewRequest, capture_sequence = captureSequence,
+                seconds = stamp.sec, nanoseconds = stamp.nanosec }));
+        return bundle;
     }
 
     RgbDepthFrame CaptureWithoutOwnBody()

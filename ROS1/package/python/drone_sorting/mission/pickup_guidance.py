@@ -14,6 +14,7 @@ class PickupSettings:
     approach_clearance: float = 1.4
     lift_clearance: float = 1.0
     arrival_tolerance: float = 0.03
+    grasp_tolerance: float = 0.03
     association_radius: float = 0.25
     stability_tolerance: float = 0.04
     required_observations: int = 3
@@ -142,7 +143,7 @@ class PickupGuidance:
                             self.transition("DESCEND", now)
                 else:
                     target, speed = root, settings.descent_speed
-                    if distance(position, target) <= settings.arrival_tolerance:
+                    if distance(position, target) <= settings.grasp_tolerance:
                         self.transition("WAIT_FOR_PICKUP", now)
                         action = "PICKUP"
         elif self.phase == "LIFT":

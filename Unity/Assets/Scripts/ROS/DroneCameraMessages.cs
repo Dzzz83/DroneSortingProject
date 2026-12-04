@@ -21,6 +21,7 @@ public static class DroneCameraMessages
         public PoseStampedMsg DronePose;
         public PoseStampedMsg CameraPose;
         public TFMessageMsg Transforms;
+        public StringMsg ViewCapture;
     }
 
     public static TimeMsg UtcStamp()

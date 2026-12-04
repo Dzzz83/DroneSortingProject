@@ -10,7 +10,7 @@
     <arg name="clear_range_evidence" default="false" />
     <arg name="update_rate" default="4.0" />
     <arg name="evidence_lifetime" default="2.0" />
-    <include if="$(arg start_endpoint)" file="$(find ros_tcp_endpoint)/launch/endpoint.launch">
+    <include if="$(arg start_endpoint)" file="$(find drone_sorting)/launch/unity_endpoint.launch">
         <arg name="tcp_ip" value="$(arg tcp_ip)" />
         <arg name="tcp_port" value="$(arg tcp_port)" />
     </include>

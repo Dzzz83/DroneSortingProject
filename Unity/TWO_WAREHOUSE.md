@@ -1,8 +1,9 @@
 # Two-warehouse Unity handoff
 
-For the complete changed-file inventory, completed work, test evidence and known
-limits, see [the historical branch handoff](BRANCH_HANDOFF.md). Current project
-integration status is maintained in [README current status](../README.md#current-status).
+Use [the project context map](../docs/project_context.md) for component ownership
+and [the review guide](../docs/human-review.md) for changed files/functions and
+verification. Current project status is maintained in
+[README current status](../README.md#current-status).
 
 Open this folder (`Unity/`) with Unity **6000.6.0f1**, then open
 `Assets/Scenes/TwoWarehouseDelivery.unity`. The original `MainWarehouse` scene
@@ -12,8 +13,8 @@ metrics remain future work.
 Use `bash ROS1/scripts/run_demo.sh --course` from the repository root to select this
 scene and `ROS1/package/config/course.yaml` together. Wait for `[READY]`, then press
 Play. This course profile currently performs pickup, lift and hold, not full
-delivery. The original command still selects MainWarehouse and demo.yaml. Autonomous
-avoidance while carrying remains unvalidated. Two navigation-only A-to-B runs
+delivery. The original command still selects MainWarehouse and demo.yaml.
+Two historical navigation-only A-to-B runs
 completed without reported contacts before the latest mission/controller refactor;
 later checks also recorded a headless contact and unresolved feedback failures.
 The navigation-only workflow
@@ -21,11 +22,18 @@ The navigation-only workflow
 [README navigation section](../README.md#navigation-only-a-to-b-demo).
 
 The separate `run_demo.sh --course-delivery` composes the full ROS delivery graph
-and requires physical delivery confirmation. Its loaded envelope and physical
-acceptance are pending; see [the review guide](../docs/human-review.md). The initial
-Editor attempt on 2026-12-03 exited with license error 198. After renewal through
-the current portable Hub, Unity compiled and all 38 source-backed physical fixture
-assertions passed. These fixed-route checks do not verify autonomous ROS delivery.
+and requires physical delivery confirmation. Its measured loaded envelope is
+configured, and two fresh autonomous ROS/Unity deliveries passed in source Editor
+Play Mode on 2026-12-04, in 21 min 42 s and 24 min 9 s. Both recorded real pickup,
+detached/contained/delivered packages, zero final package velocity and no reported
+collision. Those are the pre-performance-fix baseline. Coordinated scans and map
+snapshot optimizations passed two fresh full runs in 4 min 4 s and 4 min 19 s; acceptance results are in
+[findings](../docs/FINDINGS.md) and [PLAN.md](../docs/PLAN.md).
+A rebuilt standalone player remains unverified.
+
+To run full delivery yourself, use `bash ROS1/scripts/run_demo.sh --course-delivery`
+in a host terminal from the repository root. Wait for `[READY]`, then press Play.
+Stop Play and Ctrl+C in the terminal to end the run. Keep local flight disabled.
 
 ## Hardcoded flight demo
 
@@ -82,13 +90,19 @@ marker is not the drone command position: account for its package mount offset
 when positioning the drone. Both pads are 5 x 5 m. Their tops are at Unity Y=0.14.
 The observation volume covers X=[31.5,36.5], Z=[117,122], Y=[0.1,1.7].
 
-The ROS course profile uses observation `(34,55,3)`, delivery horizontal target
+The pickup-only ROS course profile uses observation `(34,55,3)`, delivery horizontal
+target
 `(34,119.5)`, carry height 3 m and release height 1.6 m. Heights refer to the drone
 root. Pickup bounds are `[31.5,36.5,52.5,57.5]`. The 240-second travel timeout
 allows for detours at the configured 1 m/s ceiling; it is not evidence that the
 existing heuristic can complete the course.
 The destination settings are retained for integration; `stop_after_pickup: true`
 prevents this profile from beginning delivery travel.
+
+The separate combined profile uses the same target heights, access/carry speeds
+of 0.5 m/s, a 1 m/s controller ceiling, a 1800 s carry timeout and a 0.15 m final
+grasp tolerance. Its measured envelope and sensor contracts are documented in
+[depth motion](../docs/depth-motion.md#geometry-gate--required-before-allowing-movement).
 
 ## Observations and reset
 
@@ -150,11 +164,21 @@ Reports and 1280 x 720 view captures are written under `Unity/Library/`:
 `course-verification.txt`, `course-play-checks.txt`, `course-view-0.png` (overview),
 `course-view-1.png` (follow), and `course-view-2.png` (yard).
 
-Historical ROS-default verification is recorded in
-[the fix verification report](Verification/ros-control-fixes.md).
+Historical ROS-default checks are retained as
+[course assertions](Verification/ros-course-play-checks.txt),
+[optional local-flight assertions](Verification/ros-local-flight-checks.txt) and
+[the known-waypoint ROS smoke outcome](Verification/ros-live-smoke.json).
+The waypoint smoke checked transport and physical handling, not autonomous avoidance.
 Original Windows verification on 25 October 2026: all 26 Play checks passed, including a physical
 release that settled at Unity (34, 0.44, 119.5). All three views were captured
-and visually reviewed. No additional packages or dependencies were added.
+and visually reviewed. The original Unity branch was `codex/two-warehouse-flight`,
+based on `c572044`; that evidence covers the initial implementation. Saved results:
+[26 course assertions](Verification/course-play-checks.txt),
+[eight local-flight assertions](Verification/hardcoded-flight-checks.txt), and
+[clearance sweep](Verification/course-verification.txt). The local-flight fixture
+uses 4x simulation time; it is separate from the later autonomous ROS runs.
+The current source-backed physical fixture passed 38 assertions; current results
+and the two autonomous delivery outcomes are recorded in the review guide.
 
 The clearance fixture uses a 3 x 2 x 2.8 m carried envelope and a route via Unity
 positions (34,3,55), (34,3,71), (25,3,71), (25,3,87), (43,3,87), (43,3,103),
@@ -162,6 +186,7 @@ positions (34,3,55), (34,3,71), (25,3,71), (25,3,87), (43,3,87), (43,3,103),
 ROS avoidance algorithm can find it. Run each algorithm with the same saved
 scene and reset conditions, and retain failed attempts in the ROS comparison.
 
-Live TCP integration, heuristic/AI navigation, algorithm comparisons and laptop
-inference/resource measurements require the avoidance team's ROS setup. Those
-are not implemented by the Unity changes. No hardware-flight claim is implied.
+The current combined workflow uses live TCP and sensor-guided depth navigation;
+the fixed bypass fixture alone does not establish either. Algorithm comparisons,
+dynamic obstacles, general reliability and hardware flight remain outside the
+verified scope.

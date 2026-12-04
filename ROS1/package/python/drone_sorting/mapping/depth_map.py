@@ -90,6 +90,42 @@ class MapSettings:
             raise ValueError("clear_range_evidence must be boolean")
 
 
+class EvidenceGrid:
+    """Immutable bounded evidence at one query time; absent voxels stay unknown.
+
+    Planning can use the free mask directly instead of rebuilding a dictionary
+    and then converting that dictionary back into a dense clearance grid.
+    """
+    def __init__(self, bounds, states, stamp):
+        self.bounds = bounds
+        self.states = states
+        self.stamp = stamp
+        self.lower = tuple(low for low, _high in bounds) if bounds else ()
+        self.free_mask = states == 1
+        self.states.setflags(write=False)
+        self.free_mask.setflags(write=False)
+
+    def __bool__(self):
+        return bool(np.any(self.states))
+
+    def get(self, cell, default=None):
+        if self.bounds is None or any(value < low or value > high
+                                      for value, (low, high) in zip(cell, self.bounds)):
+            return default
+        index = tuple(value-low for value, low in zip(cell, self.lower))
+        value = self.states[index]
+        return 'free' if value == 1 else 'occupied' if value == 2 else default
+
+    def items(self):
+        for index in np.argwhere(self.states):
+            cell = tuple(int(value)+low for value, low in zip(index, self.lower))
+            yield cell, 'free' if self.states[tuple(index)] == 1 else 'occupied'
+
+    def counts(self):
+        return dict(free=int(np.count_nonzero(self.free_mask)),
+                    occupied=int(np.count_nonzero(self.states == 2)))
+
+
 class LocalDepthMap:
     def __init__(self, settings=None):
         self.settings = settings or MapSettings()
@@ -164,6 +200,11 @@ class LocalDepthMap:
             increment = np.where(step != 0, resolution/np.abs(direction), np.inf)
         active = np.ones(len(endpoints), dtype=bool)
         lower, upper = np.asarray(self.bounds).T
+        # No cell after the ray leaves this convex window can contribute map
+        # evidence. Stop at that exit instead of walking to a distant 15 m hit.
+        exit_boundary = np.where(step > 0, (upper+1)*resolution, lower*resolution)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            window_exit = np.min(np.where(step != 0, (exit_boundary-start)/direction, np.inf), axis=1)
         cells = []
         maximum_steps = 1 + int(np.max(np.abs(current-final).sum(axis=1)))
         for _ in range(maximum_steps):
@@ -172,7 +213,7 @@ class LocalDepthMap:
             visible = active & inside & (exit_time > 0)
             if visible.any():
                 cells.append(current[visible].copy())
-            active &= ~np.all(current == final, axis=1) & (exit_time < 1)
+            active &= ~np.all(current == final, axis=1) & (exit_time < 1) & (exit_time < window_exit)
             if not active.any():
                 break
             with np.errstate(invalid='ignore'):
@@ -186,9 +227,52 @@ class LocalDepthMap:
         offsets = np.concatenate(cells)-lower
         keys = np.ravel_multi_index(offsets.T, shape)
         unique = np.column_stack(np.unravel_index(np.unique(keys), shape))+lower
-        return list(map(tuple, unique.tolist()))
+        # Three column lists avoid allocating a temporary Python list per voxel.
+        return list(zip(*unique.T.tolist()))
 
-    def integrate(self, observation, now):
+    def _occupied_cells(self, points, attached_bounds):
+        """Batch surface uncertainty boxes, retaining the same inclusive voxel faces."""
+        if not len(points):
+            return []
+        if attached_bounds is not None:
+            low = np.asarray(attached_bounds[::2])-.001
+            high = np.asarray(attached_bounds[1::2])+.001
+            points = points[~np.all((points >= low) & (points <= high), axis=1)]
+        if not len(points):
+            return []
+        s = self.settings
+        bound_low, bound_high = np.asarray(self.bounds).T
+        low = np.maximum(np.floor((points-s.surface_margin)/s.resolution).astype(np.int64), bound_low)
+        high = np.minimum(np.floor((points+s.surface_margin)/s.resolution).astype(np.int64), bound_high)
+        valid = np.all(low <= high, axis=1)
+        low, high = low[valid], high[valid]
+        if not len(low):
+            return []
+        # Nearby rays often hit the same surface voxels. Expand their small
+        # uncertainty boxes in NumPy and refresh each distinct voxel only once.
+        widths = np.max(high-low+1, axis=0)
+        blocks = []
+        for offset in itertools.product(*(range(int(width)) for width in widths)):
+            cells = low+offset
+            blocks.append(cells[np.all(cells <= high, axis=1)])
+        cells = np.concatenate(blocks)
+        shape = bound_high-bound_low+1
+        keys = np.ravel_multi_index((cells-bound_low).T, shape)
+        unique = np.column_stack(np.unravel_index(np.unique(keys), shape))+bound_low
+        return list(zip(*unique.T.tolist()))
+
+    def _refresh_cells(self, cells, stamp, occupied):
+        """Refresh already bounded, distinct cells without allocating unused defaults."""
+        slot = 1 if occupied else 0
+        for cell in cells:
+            times = self.cells.get(cell)
+            if times is None:
+                times = [-math.inf, -math.inf]
+                self.cells[cell] = times
+            times[slot] = stamp
+
+    def integrate(self, observation, now, attached_bounds=None):
+        """Integrate a capture; attached bounds are absolute ROS XYZ min/max pairs."""
         s = self.settings
         if not math.isfinite(now) or not 0 <= now-observation.stamp <= s.maximum_age:
             raise ValueError("Stale or future observation cannot update the map")
@@ -216,17 +300,16 @@ class LocalDepthMap:
         valid_free = depths > .2 + s.surface_margin
         fractions = (depths[valid_free]-s.surface_margin)/depths[valid_free]
         endpoints = camera + (points[valid_free]-camera)*fractions[:, None]
-        for cell in self._free_ray_cells(camera, endpoints):
-            # Batch traversal already clipped these cells to the current bounds.
-            times = self.cells.setdefault(cell, [-math.inf, -math.inf])
-            times[0] = observation.stamp
-        for point, optical_depth, hit in zip(points, depths, hits):
-            if not hit:
-                continue
-            lower = self.cell_at(point-s.surface_margin)
-            upper = self.cell_at(point+s.surface_margin)
+        self._refresh_cells(self._free_ray_cells(camera, endpoints), observation.stamp, occupied=False)
+        # Filtering a self return never extends its free ray behind the load.
+        self._refresh_cells(self._occupied_cells(points[hits], attached_bounds), observation.stamp, occupied=True)
+        if attached_bounds is not None:
+            # The measured solid's own voxels are known vehicle volume, rather
+            # than unseen external space. Never erase occupied obstacle evidence.
+            lower = self.cell_at(attached_bounds[::2])
+            upper = self.cell_at(attached_bounds[1::2])
             for cell in itertools.product(*(range(a,b+1) for a,b in zip(lower,upper))):
-                self._mark(cell, observation.stamp, occupied=True)
+                self._mark(cell, observation.stamp, occupied=False)
         self.last_stamp = observation.stamp
 
     def state_at(self, point, now):
@@ -266,3 +349,24 @@ class LocalDepthMap:
             elif 0 <= now-free <= maximum_age:
                 states[cell] = "free"
         return states
+
+    def grid_evidence(self, now):
+        """Evaluate independent ages once into a fresh immutable planning grid."""
+        if self.bounds is None:
+            return EvidenceGrid(None, np.zeros((0,0,0), dtype=np.uint8), now)
+        lower, upper = np.asarray(self.bounds).T
+        shape = upper-lower+1
+        states = np.zeros(tuple(shape), dtype=np.uint8)
+        count = len(self.cells)
+        if count:
+            cells = np.fromiter(itertools.chain.from_iterable(self.cells), dtype=np.int64,
+                                count=count*3).reshape(-1,3)-lower
+            times = np.fromiter(itertools.chain.from_iterable(self.cells.values()), dtype=np.float64,
+                                count=count*2).reshape(-1,2)
+            ages = now-times
+            active = (ages >= 0) & (ages <= self.settings.maximum_age)
+            inside = np.all((cells >= 0) & (cells < shape), axis=1)
+            known = np.any(active, axis=1) & inside
+            # Occupied wins even when the same cell has a newer free ray.
+            states[tuple(cells[known].T)] = np.where(active[known,1], 2, 1)
+        return EvidenceGrid(self.bounds, states, now)

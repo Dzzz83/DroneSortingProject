@@ -34,9 +34,10 @@ Without a configured `planner_envelope`, the planner publishes
 measured unloaded extents plus provisional 0.25 m margins; carrying is outside the
 navigation-only goal. Establish the vehicle's **full** ROS-coordinate bounding
 extents in the Unity runtime, including body, rotors, landing legs and gripper,
-with suitable clearance allowance. Any future carrying workflow also needs the
-package and attachment offset measured. The provisional margins are not a general
-clearance certification.
+with suitable clearance allowance. The separate combined profile has measured
+unloaded/carried bounds and 0.25 m margins, exercised in two autonomous deliveries;
+see [depth geometry](depth-motion.md#geometry-gate--required-before-allowing-movement).
+These scene-specific margins are not a general clearance certification.
 
 Set the private ROS parameter only after this geometry review:
 
@@ -49,13 +50,16 @@ planner_max_expansions: 4000
 These are placeholders, **not** values to copy. The available scene builder
 sets the main body collider to 2.6 × 0.3 × 2.3 m (Unity X/Y/Z), adds separate
 landing-leg colliders, and the package prefab has a 0.6 m box. The pickup
-mount offset is approximately 0.95 m, but the whole assembly and clearance
-margin are not independently verified from those values.
+mount offset is approximately 0.95 m. Those builder/prefab dimensions alone do
+not establish assembled clearance; use the runtime audit and profile-specific
+measurements linked above.
 
 `planner_carried_envelope` uses the same four extents and must contain the
 unloaded envelope. The mapper switches envelopes using course attachment
 telemetry and holds with `carried_envelope_not_configured` if a package is
-attached without loaded dimensions. The checked-in profile does not supply them.
+attached without loaded dimensions. Standalone `depth_mapping.yaml` does not
+supply them; combined `course_delivery_depth.yaml` supplies both envelopes and
+the measured attached-solid box.
 Course package positions are not planner perception inputs.
 
 ## Running the passive prototype
@@ -152,8 +156,10 @@ That diagnosis motivated the later six-direction sensing and altitude-capable
 navigation. The navigation launch now enables those features and bounded no-hit
 range evidence; NaN/invalid samples still grant no free-space evidence. See
 [navigation-only integration](depth-motion.md#navigation-only-integration) for
-subsequent observations and flights. Full package delivery still needs a measured
-carrying envelope and integration; preserve HOLD whenever clearance is unavailable.
+subsequent observations and flights. The separate combined profile has since
+passed two physical deliveries with measured loaded bounds; preserve HOLD whenever
+clearance is unavailable. The slowdown diagnosis, fixes and acceptance results are
+described in [FINDINGS.md](FINDINGS.md).
 
 ## Focused verification
 

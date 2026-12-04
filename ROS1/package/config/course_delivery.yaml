@@ -21,7 +21,8 @@ camera_pickup:
   release_height: 1.6
   carry_speed: 0.5
   lowering_speed: 0.2
-  travel_timeout: 900.0
+  # Loaded sensing holds exceeded the initial 900 s budget on the Noetic host.
+  travel_timeout: 1800.0
   drop_timeout: 5.0
   settle_time: 2.0
 
@@ -30,6 +31,8 @@ camera_pickup:
   approach_clearance: 1.4
   lift_clearance: 1.0
   arrival_tolerance: 0.03
+  # Real gripper capture radius is 0.22 m; close before the last-view occlusion.
+  grasp_tolerance: 0.15
   association_radius: 0.25
   stability_tolerance: 0.04
   required_observations: 3

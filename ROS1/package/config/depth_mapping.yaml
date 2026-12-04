@@ -4,7 +4,8 @@ radius: 8.0
 vertical_radius: 3.0
 maximum_age: 2.0
 surface_margin: 0.1
-pixel_stride: 8
+# Consume both measured sparse-grid offsets (0 and 4); other pixels remain NaN.
+pixel_stride: 4
 maximum_observation_age: 0.5
 update_rate: 4.0
 camera_heading: [0.0, 1.0]

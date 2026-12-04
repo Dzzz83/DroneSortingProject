@@ -81,6 +81,77 @@ class LiveMappingTests(unittest.TestCase):
         self.assertEqual(self.node.last_stamp,100)
         self.assertEqual(self.status()['superseded'],1)
         self.assertEqual(self.status()['accepted'],1)
+        self.assertFalse(self.node.pending_ready.is_set())
+
+    def test_next_view_is_requested_after_planning_not_during_it(self):
+        self.node.volume_scan = True
+        events = []
+        self.node.heading_publisher.publish.side_effect = lambda _: events.append('next_view')
+        with patch.object(self.node, 'publish', side_effect=lambda *args: events.append('plan')):
+            self.node.receive_bundle(*self.messages())
+            self.assertTrue(self.node.pending_ready.is_set())
+            self.node.process_once(100)
+        self.assertEqual(events, ['plan', 'next_view'])
+
+    def test_old_view_captured_during_planning_cannot_wake_next_integration(self):
+        self.node.volume_scan = True
+        self.node.receive_bundle(*self.messages())
+        def finish_plan(*args):
+            self.now = 100.2
+        with patch.object(self.node, 'publish', side_effect=finish_plan):
+            self.node.process_once()
+        self.node.receive_bundle(*self.messages(100.1))
+        self.assertIsNone(self.node.pending)
+        self.assertFalse(self.node.pending_ready.is_set())
+        self.node.receive_bundle(*self.messages(100.3))
+        self.assertTrue(self.node.pending_ready.is_set())
+
+    def test_waiting_for_next_view_does_not_replan_fresh_old_data_but_still_expires(self):
+        self.node.volume_scan = True
+        self.accept()
+        with patch.object(self.node, 'publish', wraps=self.node.publish) as publish:
+            self.node.process_once(100.1)
+            publish.assert_not_called()
+            self.node.process_once(100.6)
+            self.assertEqual(self.status()['reason'], 'stale_observation')
+
+    def test_corner_mount_is_accepted_and_arbitrary_sensor_offsets_are_rejected(self):
+        messages = self.messages()
+        messages[2].pose.position.x -= 1.25
+        messages[2].pose.position.y -= 1.25
+        self.node.receive_bundle(*messages)
+        self.node.process_once(100)
+        self.assertEqual(self.status()['accepted'], 1)
+        messages = self.messages(100.1)
+        messages[2].pose.position.x += .5
+        self.node.receive_bundle(*messages)
+        self.node.process_once(100.1)
+        self.assertEqual(self.status()['reason'], 'unexpected_camera_mount')
+
+    def test_self_geometry_uses_acquired_root_pose_only_while_attached(self):
+        self.node.carried_package_box = [-.3, .3, -.3, .3, -1.25, -.65]
+        with patch.object(self.node.map, 'integrate', wraps=self.node.map.integrate) as integrate:
+            self.accept()
+            self.assertIsNone(integrate.call_args.kwargs['attached_bounds'])
+            self.node.receive_course(String('{"reset_sequence":0,"package_attached":true}'))
+            self.now = 100.1
+            self.accept(100.1)
+            self.assertEqual(integrate.call_args.kwargs['attached_bounds'], (33.7,34.3,49.7,50.3,1.75,2.35))
+            self.node.receive_course(String('{"reset_sequence":0,"package_attached":false}'))
+            self.now = 100.2
+            self.accept(100.2)
+            self.assertIsNone(integrate.call_args.kwargs['attached_bounds'])
+
+    def test_self_geometry_rejects_invalid_or_outside_envelope_bounds(self):
+        for box in ([], [0]*5, [0]*6, [-.3,.3,-.3,.3,float('nan'),-.65],
+                    [-2,2,-.3,.3,-1.25,-.65]):
+            params = {'~planner_envelope': [1.55,1.55,1.26,.772],
+                      '~planner_carried_envelope': [1.55,1.55,1.51,.772],
+                      '~carried_package_box': box}
+            with self.subTest(box=box), patch.object(
+                    rospy, 'get_param', side_effect=lambda name, default: params.get(name, default)):
+                with self.assertRaises(ValueError):
+                    DepthMappingNode()
 
     def test_camera_callback_does_not_wait_for_the_map_worker_lock(self):
         received = threading.Event()
@@ -99,8 +170,8 @@ class LiveMappingTests(unittest.TestCase):
 
     def test_live_clock_is_checked_again_after_slow_integration(self):
         integrate = self.node.map.integrate
-        def slow_integration(observation, now):
-            integrate(observation, now)
+        def slow_integration(observation, now, attached_bounds=None):
+            integrate(observation, now, attached_bounds=attached_bounds)
             self.now = 103.
         self.node.receive_bundle(*self.messages())
         with patch.object(self.node.map, 'integrate', side_effect=slow_integration):
@@ -219,3 +290,135 @@ class LiveMappingTests(unittest.TestCase):
         count=self.publishers[topics.FORWARD_CAMERA_ENABLED].publish.call_count
         self.node.request_camera()
         self.assertEqual(self.publishers[topics.FORWARD_CAMERA_ENABLED].publish.call_count,count)
+
+@unittest.skipIf(rospy is None, 'Requires ROS Noetic message packages')
+class CoordinatedScanTests(unittest.TestCase):
+    setUp = LiveMappingTests.setUp
+    messages = LiveMappingTests.messages
+    status = LiveMappingTests.status
+    def coordinated_node(self):
+        params = {'~volume_scan': True, '~coordinated_scan': True}
+        with patch.object(rospy, 'get_param', side_effect=lambda name, default: params.get(name, default)):
+            node = DepthMappingNode()
+        node.receive_range(Float32(15))
+        node.receive_course(String('{"reset_sequence":0}'))
+        return node
+
+    def view_messages(self, request, stamp):
+        from drone_sorting.interfaces.depth_scan import DepthViewCapture
+        depth, info, camera, drone = self.messages(stamp)
+        image = [float('nan')]*81
+        offset = request.pixel_offset
+        image[offset*9+offset] = 3.
+        depth.width = depth.height = info.width = info.height = 9
+        depth.step = 36
+        depth.data = struct.pack('<81f', *image)
+        info.K = [4,0,4,0,4,4,0,0,1]
+        half = math.sqrt(.5)
+        rotations = ((-half,0,0,half), (0,half,0,half), (half,0,0,half),
+                     (0,-half,0,half), (0,0,0,1), (1,0,0,0))
+        q = camera.pose.orientation
+        q.x,q.y,q.z,q.w = rotations[request.view_index%6]
+        if (request.view_index//6)%2:
+            x,y,z = request.direction
+            offset = (1.25,0,0) if z else (-1.25*(y+x),1.25*(x-y),0)
+            camera.pose.position.x += offset[0]
+            camera.pose.position.y += offset[1]
+        metadata = dict(request=json.loads(request.encode()), capture_sequence=depth.header.seq,
+                        seconds=depth.header.stamp.secs, nanoseconds=depth.header.stamp.nsecs)
+        return depth,info,camera,drone,DepthViewCapture.decode(json.dumps(metadata))
+
+    def test_disposable_captures_cannot_skip_any_of_the_24_views(self):
+        node = self.coordinated_node()
+        accepted_views = []
+        for index in range(48):
+            self.now = 100+index*.25
+            request = node.view_request
+            accepted_views.append(request.view_index)
+            bundle = self.view_messages(request, self.now)
+            node.receive_bundle(*bundle)
+            def slow_plan(*args):
+                # This capture advances a producer's image sequence, but has no
+                # authority to advance the requested mount or grid.
+                node.receive_bundle(*self.view_messages(request, self.now+.1))
+                self.now += .2
+            with patch.object(node, 'publish', side_effect=slow_plan):
+                node.process_once()
+            self.assertIsNone(node.pending)
+            self.assertEqual(node.accepted, index+1)
+        self.assertEqual(accepted_views, list(range(24))*2)
+
+    def test_metadata_must_join_the_same_acquisition_despite_topic_arrival_order(self):
+        node = self.coordinated_node()
+        messages = self.view_messages(node.view_request, 100)
+        messages[0].header.seq = 543  # ROS transport counters are independent.
+        for index in (2,0,3): node.subscribers[index].signalMessage(messages[index])
+        node.view_filter.signalMessage(self.view_messages(node.view_request, 99.9)[4])
+        node.subscribers[1].signalMessage(messages[1])
+        self.assertIsNone(node.pending)
+        node.view_filter.signalMessage(messages[4])
+        node.process_once(100)
+        self.assertEqual(node.accepted, 1)
+
+    def test_old_request_wrong_pose_and_wrong_grid_never_advance_the_scan(self):
+        node = self.coordinated_node()
+        old_request = node.view_request
+        node.receive_bundle(*self.view_messages(old_request, 100))
+        node.process_once(100)
+        request = node.view_request
+        for condition in ('old_request', 'mount', 'direction', 'grid'):
+            self.now += .01
+            messages = list(self.view_messages(request, self.now))
+            if condition == 'old_request': messages = list(self.view_messages(old_request, self.now))
+            if condition == 'mount': messages[2].pose.position.x += .1
+            if condition == 'direction': messages[2].pose.orientation.w = 1
+            if condition == 'grid': messages[0].data = struct.pack('<81f', *([3.]*81))
+            node.receive_bundle(*messages)
+            node.process_once(self.now)
+            self.assertEqual(node.accepted, 1, condition)
+            self.assertEqual(node.view_request, request, condition)
+
+    def test_reset_invalidates_outstanding_view_and_missing_capture_expires(self):
+        node = self.coordinated_node()
+        previous = node.view_request
+        node.receive_bundle(*self.view_messages(previous, 100))
+        node.process_once(100)
+        self.now = 100.1
+        node.receive_course(String('{"reset_sequence":1}'))
+        self.assertNotEqual(previous.session, node.view_request.session)
+        node.receive_bundle(*self.view_messages(previous, 100.2))
+        node.process_once(100.2)
+        self.assertEqual(node.accepted, 1)
+        node.receive_bundle(*self.view_messages(node.view_request, 100.3))
+        node.process_once(100.3)
+        node.process_once(100.9)
+        self.assertEqual(node.problem, None)
+        self.assertEqual(self.status()['reason'], 'stale_observation')
+
+    def test_delayed_previous_view_cannot_revoke_fresh_evidence_or_extend_its_age(self):
+        node = self.coordinated_node()
+        previous = node.view_request
+        node.receive_bundle(*self.view_messages(previous, 100))
+        node.process_once(100)
+        node.receive_bundle(*self.view_messages(previous, 100.1))
+        self.assertIsNone(node.pending)
+        with patch.object(node, 'publish', wraps=node.publish) as publish:
+            node.process_once(100.1)
+            publish.assert_not_called()
+            node.process_once(100.6)
+        self.assertEqual(node.last_stamp, 100)
+        self.assertEqual(self.status()['reason'], 'stale_observation')
+
+    def test_next_identified_view_can_arrive_during_planning_without_being_discarded(self):
+        node = self.coordinated_node()
+        node.receive_bundle(*self.view_messages(node.view_request, 100))
+        def plan(*args):
+            self.assertEqual(node.view_request.view_index, 1)
+            node.receive_bundle(*self.view_messages(node.view_request, 100.05))
+            self.now = 100.2
+        with patch.object(node, 'publish', side_effect=plan): node.process_once()
+        self.assertIsNotNone(node.pending)
+        node.process_once(100.2)
+        self.assertEqual(node.accepted, 2)
+        self.assertAlmostEqual(node.last_stamp, 100.05, places=8)
+        self.assertEqual(node.view_request.view_index, 2)

@@ -18,6 +18,8 @@ public class DroneCommandSubscriber : MonoBehaviour
     int lastSequence;
     Vector3 queuedEnd;
     float statusElapsed;
+    string stopReason = "initial";
+    float appliedDistance;
 
     [Serializable]
     class TrajectoryStatus
@@ -26,6 +28,9 @@ public class DroneCommandSubscriber : MonoBehaviour
         public bool stopped;
         public long stamp_ms;
         public Vector3 position;
+        public string stop_reason;
+        public int queued_segments;
+        public float remaining_distance, applied_distance, simulation_time;
     }
 
     [Serializable]
@@ -80,7 +85,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         if (!enabled || course == null) return; // Opt-in: only the two-warehouse course.
         ApprovedCommand packet;
         try { packet = JsonUtility.FromJson<ApprovedCommand>(json); }
-        catch (Exception) { StopTrajectory(); return; }
+        catch (Exception) { StopTrajectory("malformed_packet"); return; }
         if (packet == null || packet.reset_sequence != course.ResetSequence || packet.sequence <= lastSequence)
             return; // Never replay a pre-reset or out-of-order command.
         int previousSequence = lastSequence;
@@ -88,7 +93,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         if (packet.stop)
         {
             lastSequence = packet.sequence;
-            StopTrajectory();
+            StopTrajectory("requested_stop");
             trajectoryMode = true;
             return;
         }
@@ -101,7 +106,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             Vector3.Distance(start, end) < .000001f || Vector3.Distance(start, end) > .25001f ||
             course.CollisionObserved)
         {
-            StopTrajectory();
+            StopTrajectory("invalid_segment");
             return;
         }
         if (packet.restart)
@@ -111,7 +116,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             if (!requireRestart || pending.Count != 0 ||
                 Vector3.Distance(transform.position, start) > MatchTolerance)
             {
-                StopTrajectory();
+                StopTrajectory("restart_anchor_mismatch");
                 return;
             }
             lastSequence = packet.sequence;
@@ -122,7 +127,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         else if (requireRestart || packet.sequence != previousSequence + 1 ||
                  Vector3.Distance(queuedEnd, start) > .0002f)
         {
-            StopTrajectory();
+            StopTrajectory("sequence_or_connector_mismatch");
             return;
         }
 
@@ -130,7 +135,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         if (pending.Count >= MaximumQueuedSegments || RemainingDistance() +
             Vector3.Distance(start, end) > MaximumQueuedDistance)
         {
-            StopTrajectory();
+            StopTrajectory("queue_limit");
             return;
         }
         pending.Enqueue(new Segment { End = end, Speed = packet.speed, ExpiryMs = packet.expires_ms });
@@ -156,6 +161,9 @@ public class DroneCommandSubscriber : MonoBehaviour
         return JsonUtility.ToJson(new TrajectoryStatus {
             reset_sequence = course.ResetSequence, sequence = lastSequence,
             stopped = requireRestart, stamp_ms = now,
+            stop_reason = requireRestart ? stopReason : "", queued_segments = pending.Count,
+            remaining_distance = RemainingDistance(), applied_distance = appliedDistance,
+            simulation_time = Time.time,
             position = new Vector3(p.x, p.z, p.y) });
     }
 
@@ -177,12 +185,12 @@ public class DroneCommandSubscriber : MonoBehaviour
     public void AdvanceTrajectory(float deltaTime, long now)
     {
         if (!trajectoryMode || pending.Count == 0) return;
-        if (course == null || course.CollisionObserved) { StopTrajectory(); return; }
+        if (course == null || course.CollisionObserved) { StopTrajectory("contact_or_missing_course"); return; }
         float frameTime = Mathf.Max(0f, deltaTime);
         while (pending.Count > 0 && frameTime > 0f)
         {
             Segment segment = pending.Peek();
-            if (now >= segment.ExpiryMs) { StopTrajectory(); return; }
+            if (now >= segment.ExpiryMs) { StopTrajectory("segment_expired"); return; }
             Vector3 current = transform.position;
             float distance = Vector3.Distance(current, segment.End);
             if (distance <= .000001f) { transform.position = segment.End; pending.Dequeue(); continue; }
@@ -190,15 +198,20 @@ public class DroneCommandSubscriber : MonoBehaviour
             Vector3 next = Vector3.MoveTowards(current, segment.End, travel);
             // Sweep each actual movement before moving; stop on reported contact.
             course.ObserveCommand(next);
-            if (course.CollisionObserved) { StopTrajectory(); return; }
+            if (course.CollisionObserved) { StopTrajectory("contact_detected"); return; }
             transform.position = next;
+            appliedDistance += Vector3.Distance(current, next);
+            // A partial segment consumes this frame's whole budget. Returning
+            // directly avoids repeatedly spending floating-point time residue.
+            if (travel < distance) return;
             frameTime -= travel / segment.Speed;
-            if (travel + .000001f >= distance) pending.Dequeue();
+            pending.Dequeue();
         }
     }
 
-    void StopTrajectory()
+    void StopTrajectory(string reason)
     {
+        stopReason = reason;
         pending.Clear();
         requireRestart = true;
         queuedEnd = transform.position;
@@ -207,10 +220,11 @@ public class DroneCommandSubscriber : MonoBehaviour
     /// <summary>Called synchronously by the scene's physical reset.</summary>
     public void ResetForTrial()
     {
-        StopTrajectory();
+        StopTrajectory("course_reset");
+        appliedDistance = 0;
         trajectoryMode = false;
         lastSequence = 0;
     }
 
-    void OnDisable() => StopTrajectory();
+    void OnDisable() => StopTrajectory("disabled");
 }

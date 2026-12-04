@@ -1,9 +1,28 @@
 import unittest
 
-from drone_sorting.mission.pickup_guidance import PickupGuidance
+from drone_sorting.mission.pickup_guidance import PickupGuidance, PickupSettings
 
 
 class PickupGuidanceTests(unittest.TestCase):
+    def test_grasp_tolerance_is_separate_from_approach_and_lift_precision(self):
+        node = PickupGuidance(PickupSettings(grasp_tolerance=.15))
+        self.observe(node, 100)
+        node.transition('APPROACH', 100)
+        node.update_command((34,25,2.90), 100)
+        self.assertFalse(node.at_approach)
+        node.transition('DESCEND', 100)
+        self.assertEqual(node.update_command((34,25,1.55), 100)['action'], '')
+        self.assertEqual(node.update_command((34,25,1.53), 100)['action'], 'PICKUP')
+
+    def test_grasp_tolerance_never_allows_pickup_after_image_loss(self):
+        node = PickupGuidance(PickupSettings(grasp_tolerance=.15))
+        self.observe(node, 100)
+        node.transition('DESCEND', 100)
+        command = node.update_command((34,25,1.53), 101.1)
+        self.assertEqual(command['action'], '')
+        self.assertEqual(command['speed'], 0)
+        self.assertEqual(node.phase, 'DESCEND')
+
     def test_missing_package_center_fails_without_moving_or_requesting_pickup(self):
         for phase in ('APPROACH', 'DESCEND', 'LIFT'):
             with self.subTest(phase=phase):

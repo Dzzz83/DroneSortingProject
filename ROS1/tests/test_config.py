@@ -96,6 +96,20 @@ exit "$CHECK_STATUS"
 
 
 class MissionConfigurationTests(unittest.TestCase):
+    def test_delivery_envelopes_contain_runtime_bounds_with_clearance_margins(self):
+        import yaml
+        profile = ROOT / 'ROS1/package/config/course_delivery_depth.yaml'
+        config = yaml.safe_load(profile.read_text())
+        unloaded = config['planner_envelope']
+        carried = config['planner_carried_envelope']
+        # Actual open-gripper and attached-package audits from the source scene.
+        for configured, measured in ((unloaded, (1.300, 1.293, 1.010, .522)),
+                                     (carried, (1.300, 1.150, 1.260, .522))):
+            self.assertEqual(len(configured), 4)
+            for extent, raw in zip(configured, measured):
+                self.assertGreaterEqual(extent + 1e-9, raw + .25)
+        self.assertTrue(all(loaded >= empty for loaded, empty in zip(carried, unloaded)))
+
     def test_supported_mission_settings_are_known_and_valid(self):
         for profile in ('demo.yaml', 'course.yaml', 'course_delivery.yaml'):
             with self.subTest(profile=profile):

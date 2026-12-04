@@ -147,12 +147,71 @@ public static class TwoWarehouseCourseVerification
                     depthOnly.Depth.header.stamp==depthOnly.CameraPose.header.stamp &&
                     depthOnly.Depth.header.stamp==depthOnly.DronePose.header.stamp,
                 "Physics depth has no fabricated RGB and retains matching acquisition stamps.");
+            PhysicsObstacleDepth.Measure(frame,camera,root.transform,4);
+            Require(Mathf.Abs(frame.DepthMetres[4*17+4]-2.95f)<.001f &&
+                    float.IsNaN(frame.DepthMetres[8*17+8]),
+                "Shifted sampling acquires new calibrated rays and leaves other pixels unknown.");
             box.isTrigger = true;
             Physics.SyncTransforms();
             PhysicsObstacleDepth.Measure(frame,camera,root.transform);
             Require(float.IsPositiveInfinity(frame.DepthMetres[8*17+8]),
                 "Triggers do not supply solid obstacle returns.");
+            box.isTrigger = false;
+            obstacle.transform.position = camera.transform.position;
+            Physics.SyncTransforms();
+            PhysicsObstacleDepth.Measure(frame,camera,root.transform);
+            Require(frame.DepthMetres.All(float.IsNaN),
+                "A sensor inside an external solid reports unknown rather than false clear range.");
+            obstacle.transform.position = camera.transform.position + Vector3.forward*6;
+            var load = new GameObject("Attached package depth occluder");
+            load.transform.SetParent(root.transform);
+            load.transform.position = camera.transform.position + Vector3.forward*3;
+            load.AddComponent<DeliveryPackage>();
+            load.GetComponent<Rigidbody>().isKinematic = true;
+            load.GetComponent<BoxCollider>().size = Vector3.one*.5f;
+            Physics.SyncTransforms();
+            PhysicsObstacleDepth.Measure(frame,camera,root.transform);
+            Require(Mathf.Abs(frame.DepthMetres[8*17+8]-2.75f)<.001f,
+                "A package parented to the drone still occludes external geometry behind it.");
+            var navigation = root.AddComponent<ForwardObstacleCamera>();
+            var firstView = navigation.CaptureObservation();
+            DroneCameraMessages.Bundle cornerView = firstView;
+            for (int captureIndex=0; captureIndex<6; captureIndex++) cornerView = navigation.CaptureObservation();
+            Require(Math.Abs(firstView.CameraPose.pose.position.x-root.transform.position.x)<.001 &&
+                    Math.Abs(cornerView.CameraPose.pose.position.x-root.transform.position.x+1.25)<.001 &&
+                    Math.Abs(cornerView.CameraPose.pose.position.y-root.transform.position.z+1.25)<.001 &&
+                    Math.Abs(cornerView.CameraPose.pose.position.z-root.transform.position.y+.5)<.001 &&
+                    Math.Abs(cornerView.Calibration.K[4]-120)<.001,
+                "Centre/corner captures publish their actual calibrated mounts with the dense 90-degree lens.");
             Debug.Log("OBSTACLE_DEPTH_CHECKS_PASS");
+            root.transform.position = new Vector3(-200,100,-200);
+            for (int viewIndex=0; viewIndex<24; viewIndex++)
+            {
+                string request = JsonUtility.ToJson(new ForwardObstacleCamera.DepthViewRequest {
+                    session = new string('a',32), session_started_ms = 1,
+                    reset_sequence = 0, request_number = viewIndex, view_index = viewIndex });
+                Require(navigation.ApplyViewRequest(request),"Accept explicit scan view "+viewIndex);
+                var accepted = navigation.CaptureObservation();
+                // Extra captures and duplicate requests must retain the same
+                // physical mount/grid while the mapper is still processing.
+                for (int duplicate=0; duplicate<2; duplicate++)
+                {
+                    Require(navigation.ApplyViewRequest(request),"Repeated view request is idempotent.");
+                    var repeated = navigation.CaptureObservation();
+                    Require(accepted.CameraPose.pose.position.x==repeated.CameraPose.pose.position.x &&
+                            accepted.CameraPose.pose.position.y==repeated.CameraPose.pose.position.y &&
+                            accepted.CameraPose.pose.position.z==repeated.CameraPose.pose.position.z &&
+                            repeated.ViewCapture != null,"Disposable captures retain requested calibrated view.");
+                    int expectedOffset = viewIndex/12*4;
+                    int otherOffset = expectedOffset==0 ? 4 : 0;
+                    Require(float.IsNaN(BitConverter.ToSingle(repeated.Depth.data,
+                        (otherOffset*320+otherOffset)*4)),"Unrequested pixel grid remains unmeasured.");
+                }
+            }
+            Require(!navigation.ApplyViewRequest(JsonUtility.ToJson(new ForwardObstacleCamera.DepthViewRequest {
+                session = new string('a',32), session_started_ms = 1,
+                reset_sequence = 0, request_number = 0, view_index = 0 })),"Delayed requests cannot rewind a scan.");
+            Debug.Log("COORDINATED_DEPTH_SCAN_CHECKS_PASS");
         }
         finally
         {
@@ -184,11 +243,11 @@ public static class TwoWarehouseCourseVerification
         Vector3 saved = executor.transform.position;
         Vector3 origin = new Vector3(-100,100,-100);
         Vector3 Ros(Vector3 value) => new Vector3(value.x,value.z,value.y);
-        void Packet(int sequence, bool restart, Vector3 start, Vector3 end, bool stop=false, int epochOffset=0)
+        void Packet(int sequence, bool restart, Vector3 start, Vector3 end, bool stop=false, int epochOffset=0, float speed=2)
         {
             executor.ApplyApprovedTrajectory(JsonUtility.ToJson(new TrajectoryFixturePacket {
                 reset_sequence=course.ResetSequence+epochOffset, sequence=sequence,
-                restart=restart, start=Ros(start), end=Ros(end), stop=stop }),100000);
+                restart=restart, start=Ros(start), end=Ros(end), stop=stop, speed=speed }),100000);
         }
         try
         {
@@ -235,6 +294,17 @@ public static class TwoWarehouseCourseVerification
             executor.ResetForTrial();
             executor.AdvanceTrajectory(.05f,100050);
             Require(executor.transform.position==expiredPosition,"Physical reset clears pending interpolation.");
+            Packet(1,false,expiredPosition,expiredPosition,true);
+            Packet(2,true,expiredPosition,expiredPosition+Vector3.down*.1f,speed:.2f);
+            executor.AdvanceTrajectory(float.Epsilon,100025);
+            Require(executor.transform.position==expiredPosition,
+                "A positive subnormal frame budget returns when its travel rounds to zero.");
+            executor.AdvanceTrajectory(.020000001f,100050);
+            Require(Mathf.Abs(Vector3.Distance(executor.transform.position,expiredPosition)-.004f)<.00001f,
+                "Slow partial descent consumes one frame without looping on time residue.");
+            executor.AdvanceTrajectory(.1f,100100);
+            Require(Mathf.Abs(Vector3.Distance(executor.transform.position,expiredPosition)-.024f)<.00001f,
+                "The next frame continues the same partial descent at its approved speed.");
             Debug.Log("NAVIGATION_SMOOTHNESS_CHECKS_PASS");
         }
         finally
@@ -352,14 +422,14 @@ public static class TwoWarehouseCourseVerification
         course.ResetTrial();
         Require(!course.CollisionObserved && drone.transform.position==initialDrone && package.transform.position==initialPackage,
             "Reset restores initial transforms and clears observations.");
-        Send(command,package.transform.position-(drone.packageMount.position-drone.transform.position));
+        Send(command,package.transform.position-(drone.packageMount.position-drone.transform.position)+Vector3.up*.15f);
         bridge.SendMessage("OnPackageAction",new StringMsg("PICKUP"));
         wait=EditorApplication.timeSinceStartup+4;
         while(drone.IsBusy && EditorApplication.timeSinceStartup<wait) yield return null;
         Require(!Physics.ComputePenetration(drone.GetComponent<BoxCollider>(),drone.transform.position,drone.transform.rotation,
             package.GetComponent<BoxCollider>(),package.transform.position,package.transform.rotation,out _,out _),
             "Drone body collision leaves the package mount unobstructed.");
-        Require(drone.HeldPackage==package,"Real gripper closes and attaches the package through the ROS action handler.");
+        Require(drone.HeldPackage==package,"Real gripper attaches through the ROS action handler at the configured 0.15 m grasp tolerance.");
         DepthEnvelopeAudit.Report();
         Vector3[] route={new Vector3(34,3,55),new Vector3(34,3,71),new Vector3(25,3,71),new Vector3(25,3,87),new Vector3(43,3,87),new Vector3(43,3,103),new Vector3(34,3,103),new Vector3(34,3,119.5f)};
         foreach(Vector3 point in route)

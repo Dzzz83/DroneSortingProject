@@ -1,5 +1,7 @@
 public static class DroneRosTopics
 {
+    public const string ForwardViewRequest = "/drone/avoidance/depth_view_request";
+    public const string ForwardViewCapture = "/drone/forward_camera/view_capture";
     public const string CurrentPosition = "/drone/current_position";
     public const string CommandPosition = "/drone/command_position";
     public const string ApprovedTrajectory = "/drone/approved_trajectory";

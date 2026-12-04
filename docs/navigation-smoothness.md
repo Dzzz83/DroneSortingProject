@@ -3,10 +3,11 @@
 **Base:** `feat/depth-avoidance`, `a1b3ea2474ffb1be2fcb1cf01a5ec0b0514c94c8`.
 **Scope:** Drone from Warehouse A to B without pickup/YOLO/dropoff.
 
-This report retains the October implementation and measured runs. The current
-mission/controller refactor has passed Python checks but has not passed a new
-full ROS/Unity mission. See [README verification](../README.md#verification) and
-[current integration work](../README.md#current-status).
+This report retains the October implementation and measured runs. The later combined
+ROS/Unity performance fixes passed two final source Editor Play Mode deliveries
+on 2026-12-04 in 4 min 4 s and 4 min 19 s. The older timings below are not a matched
+baseline for that loaded workflow. See [README verification](../README.md#verification)
+and [recorded slowdown findings](FINDINGS.md).
 
 ## User workflow
 

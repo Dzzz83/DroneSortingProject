@@ -1,5 +1,6 @@
 """Geometric and temporal safety boundaries of the recorded-data local map."""
 import math
+import itertools
 import unittest
 
 import numpy as np
@@ -31,6 +32,23 @@ class LocalDepthMapTests(unittest.TestCase):
                 local=self.local(); local.integrate(self.observation(value),10)
                 self.assertEqual(local.snapshot(10),[])
                 self.assertEqual(local.state_at((.125,.125,1.625),10),"unknown")
+
+    def test_attached_solid_is_filtered_without_clearing_its_shadow_or_external_obstacles(self):
+        local = self.local()
+        box = (-.15, .40, 2.85, 3.40, .85, 1.40)
+        local.integrate(self.observation(), 10, attached_bounds=box)
+        self.assertEqual(local.state_at((.125,3.125,1.125),10), "free")
+        self.assertEqual(local.state_at((.125,4.125,1.125),10), "unknown")
+        self.assertEqual(local.state_at((1.125,3.125,1.125),10), "unknown")
+        # Existing occupied evidence wins even inside a configured self box.
+        cell = local.cell_at((.125,3.125,1.125))
+        local.cells[cell][1] = 10
+        local.integrate(self.observation(stamp=10.1), 10.1, attached_bounds=box)
+        self.assertEqual(local.cell_state(cell,10.1), "occupied")
+        local.integrate(self.observation(depth=5, stamp=10.2), 10.2, attached_bounds=box)
+        self.assertEqual(local.state_at((.125,5.125,1.125),10.2), "occupied")
+        local.integrate(self.observation(depth=3.5, stamp=10.3), 10.3, attached_bounds=box)
+        self.assertEqual(local.state_at((.125,3.625,1.125),10.3), "occupied")
 
     def test_opt_in_declared_clear_range_is_bounded_and_has_no_surface(self):
         local = LocalDepthMap(MapSettings(pixel_stride=1, clear_range_evidence=True))
@@ -122,9 +140,9 @@ class LocalDepthMapTests(unittest.TestCase):
         local = self.local()
         local.bounds = ((-8,8), (-8,8), (-8,8))
         random = np.random.default_rng(42)
-        endpoints = np.vstack((random.uniform(-3,3,(200,3)),
+        endpoints = np.vstack((random.uniform(-15,15,(200,3)),
                                [[0,0,0],[-.3,0,0],[.5,.5,.5],[.25,0,0]]))
-        for start in ((0.,0.,0.), (.125,.125,.125), (-.25,0.,.25)):
+        for start in ((0.,0.,0.), (.125,.125,.125), (-.25,0.,.25), (-4.,0.,0.), (4.,4.,4.)):
             expected = {cell for end in endpoints for cell in local._ray_cells(start, end)
                         if local._inside(cell)}
             self.assertEqual(set(local._free_ray_cells(np.array(start), endpoints)), expected)
@@ -136,6 +154,46 @@ class LocalDepthMapTests(unittest.TestCase):
             with self.subTest(depth=depth),self.assertRaises(ValueError): self.observation(depth)
         with self.assertRaises(ValueError):self.observation(quaternion=(0,0,0,4))
         with self.assertRaises(ValueError):MapSettings(maximum_age=-1)
+
+    def test_batched_surface_boxes_match_reference_at_bounds_and_self_returns(self):
+        random = np.random.default_rng(271)
+        points = np.vstack((random.uniform(-3,3,(300,3)),
+                            [[0,0,0],[-.25,.25,.5],[.301,0,0],[2.2,2.2,2.2]]))
+        for margin in (.1,.4):
+            local = LocalDepthMap(MapSettings(surface_margin=margin))
+            local.bounds = ((-8,8),)*3
+            for attached in (None,(-.3,.3,-.3,.3,-.3,.3)):
+                expected = set()
+                for point in points:
+                    if attached is not None and all(attached[2*i]-.001 <= point[i] <= attached[2*i+1]+.001
+                                                    for i in range(3)):
+                        continue
+                    lower = local.cell_at(point-margin)
+                    upper = local.cell_at(point+margin)
+                    expected.update(cell for cell in itertools.product(*(range(a,b+1) for a,b in zip(lower,upper)))
+                                    if local._inside(cell))
+                self.assertEqual(set(local._occupied_cells(points, attached)), expected)
+
+    def test_grid_evidence_matches_sparse_ages_priority_and_snapshot_ownership(self):
+        local = self.local()
+        local.bounds = ((0,3), (0,0), (0,0))
+        local.cells = {(0,0,0):[10.,-math.inf], (1,0,0):[11.,10.],
+                       (2,0,0):[9.,12.], (3,0,0):[-math.inf,10.]}
+        for now in (9.999,10.,11.,12.,12.000001,13.,14.000001):
+            grid = local.grid_evidence(now)
+            expected = local.evidence(now)
+            self.assertEqual(dict(grid.items()), expected)
+            self.assertEqual(bool(grid), bool(expected))
+            self.assertEqual(grid.counts(), dict(free=list(expected.values()).count('free'),
+                                                occupied=list(expected.values()).count('occupied')))
+            for cell in ((0,0,0),(1,0,0),(2,0,0),(3,0,0),(-1,0,0)):
+                self.assertEqual(grid.get(cell,'unknown'), expected.get(cell,'unknown'))
+        snapshot = local.grid_evidence(10.)
+        local.cells[(0,0,0)][1] = 10.
+        self.assertEqual(snapshot.get((0,0,0)), 'free')
+        self.assertEqual(local.grid_evidence(10.).get((0,0,0)), 'occupied')
+        with self.assertRaises(ValueError): snapshot.states[0,0,0] = 2
+        with self.assertRaises(ValueError): snapshot.free_mask[0,0,0] = False
 
 
 if __name__=="__main__":unittest.main()

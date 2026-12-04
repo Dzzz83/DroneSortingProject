@@ -2,6 +2,7 @@
 import math
 import itertools
 import numpy as np
+from drone_sorting.mapping.depth_map import EvidenceGrid
 
 
 class ObservedClearance:
@@ -18,7 +19,13 @@ class ObservedClearance:
         # A summed-volume table makes each full-envelope check eight lookups.
         # Neither unobserved nor expired cells may contribute free volume.
         free = np.zeros(shape, dtype=np.int32)
-        cells = [cell for cell, state in evidence.items() if state == 'free']
+        if isinstance(evidence, EvidenceGrid):
+            if evidence.bounds != self.bounds:
+                raise ValueError('Clearance grid bounds must match the map snapshot')
+            free[:] = evidence.free_mask
+            cells = []
+        else:
+            cells = [cell for cell, state in evidence.items() if state == 'free']
         if cells:
             # Flatten integer triples directly: older Noetic NumPy spends much
             # longer inferring a nested Python sequence's shape and types.

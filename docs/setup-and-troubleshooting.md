@@ -39,7 +39,7 @@ Inside the container, install the build and ROS packages, then return to the hos
 sudo apt-get update
 sudo apt-get install -y build-essential ros-noetic-catkin ros-noetic-message-generation \
   ros-noetic-message-filters ros-noetic-geometry-msgs ros-noetic-sensor-msgs \
-  ros-noetic-std-msgs ros-noetic-tf2-msgs python3-numpy
+  ros-noetic-std-msgs ros-noetic-nav-msgs ros-noetic-tf2-msgs python3-numpy
 exit
 ```
 
@@ -87,7 +87,8 @@ To manage the editor yourself instead of letting the launcher reopen it:
 UNITY_MODE=manual bash ROS1/scripts/run_demo.sh
 ```
 
-Open the repository's `Unity` directory, select `MainWarehouse`, and configure
+Open the repository's `Unity` directory, select `MainWarehouse` for the default
+demo or `TwoWarehouseDelivery` for `--course` / `--course-delivery`, and configure
 **Robotics → ROS Settings** for ROS1 at `127.0.0.1:10000`. Wait for `[READY]` in
 the terminal, then press Play. Manual mode does not check editor readiness.
 
@@ -125,6 +126,11 @@ the displayed terms yourself. Unity Personal activation uses the Hub; see
 [Unity's license management instructions](https://docs.unity.com/en-us/hub/manage-license).
 After the Hub shows an active license, rerun the original command and inspect its
 fresh log. License recovery alone does not verify the ROS/Unity mission.
+
+The license blocker was resolved before the recorded December 4 acceptance runs.
+The later combined-delivery slowdown was also fixed and passed both final runs;
+see [recorded findings](FINDINGS.md#implementation-verification) and
+[the completed plan](PLAN.md).
 
 ## NVIDIA GPU inference
 
@@ -186,6 +192,14 @@ they are moved to `Unity/UserSettings/SceneBackups/`.
 Before Play, `IDLE` and `missing_synchronized_camera_data` are expected. During
 Play, look for repeated `DETECTIONS` or `NO_DETECTIONS`. If data remains missing,
 open **Window → General → Game**, confirm Play is active, and check Unity's Console.
+
+The final combined-demo acceptance runs took 4 min 4 s and 4 min 19 s, with real
+pickup, settled delivery in B and no reported contact. The earlier 21–24 minute
+runs are the pre-performance-fix baseline. See [FINDINGS.md](FINDINGS.md) for scan
+coverage and timing evidence; the long mission timeout alone is not a speed fix.
+Acceptance traces are retained separately under ignored
+`ROS1/build/course-delivery-verification/`, which the run-directory cleanup does
+not remove. Copy needed logs there or another evidence folder before restarting.
 
 If a port is unavailable, identify its owner before stopping it. The demo needs
 ports `11311`, `10000`, and `10001`; it refuses to terminate unrelated services.
