@@ -319,7 +319,27 @@ class MissionTransportTests(unittest.TestCase):
         status = json.loads(self.messages(topics.PICKUP_TRIAL_STATUS)[0].data)
         self.assertEqual(status["phase"], "FAILED")
         self.assertEqual(status["reason"], "position_feedback_unavailable")
+        self.assertEqual([message.data for message in self.messages(topics.MISSION_STATE)], ["FAILED"])
         self.assertEqual(self.messages(topics.PACKAGE_ACTION), [])
+
+    def test_lost_package_publishes_failure_once_and_holds_without_pickup(self):
+        topics = delivery.ros_topics
+        position = Point(34, 25, 1.53)
+        self.mission.receive_position(position)
+        self.mission.guidance.stage = "PICKUP"
+        pickup = self.mission.guidance.pickup
+        pickup.center = (34, 25, 0.44)
+        pickup.transition("DESCEND", self.now)
+        pickup.last_seen = self.now - pickup.settings.loss_timeout - 0.1
+
+        self.run_ticks(2)
+
+        self.assertEqual([message.data for message in self.messages(topics.MISSION_STATE)], ["FAILED"])
+        self.assertEqual([message.data for message in self.messages(topics.COMMAND_SPEED)], [0, 0])
+        self.assertEqual(self.messages(topics.TARGET_POSITION), [position, position])
+        self.assertEqual(self.messages(topics.PACKAGE_ACTION), [])
+        status = json.loads(self.messages(topics.PICKUP_TRIAL_STATUS)[-1].data)
+        self.assertEqual((status["phase"], status["reason"]), ("FAILED", "lost_locked_package"))
 
     def test_position_without_a_timestamp_fails_and_publishes_a_stop(self):
         topics = delivery.ros_topics

@@ -32,6 +32,26 @@ images, tables, tree and Mermaid diagram rendered; the narrow page did not
 overflow horizontally. Link/anchor and diff checks passed. These are
 documentation checks, separate from the physical results below.
 
+## Pickup fix — 2026-12-06
+
+On the working tree based on `d96e8af`, the launcher changed its second detector
+view from 1.5× to 2× padding. The original failed camera image was recognized by
+the live detector at confidence 0.362, above the unchanged 0.25 threshold.
+Failures now publish public `FAILED`; the dashboard prioritizes the mission cause.
+
+Verification passed 79 affected Noetic tests, clean Pyright, shell syntax and
+four dashboard rendering cases. Two fresh, normal Unity Editor trials at the
+observer's 30 FPS target completed real pickup, attached travel and detached,
+settled/contained delivery without reported contact, in 145.00 s and 169.20 s.
+Both used the unchanged scene and 2.0 m/s access/carry configuration. These checks
+do not establish reliability at every Editor timing. Queue-overflow warnings still
+occurred and remain a separate unresolved transport issue.
+
+Local evidence is under
+`ROS1/build/course-delivery-verification/pickup-fix-20261206/` (ignored by Git).
+The user stopped further validation; the third startup was stopped before Unity
+Play and is not counted as a trial. No further tests or demos were run.
+
 ## Checks
 
 Historical Noetic verification on 2026-12-05 passed **394 tests without skips**

@@ -171,6 +171,9 @@ corresponds to Unity `(X,Z,Y)`.
 
 These controls change the view, not drone movement. Dashboard measurements use
 physical displacement; gaps and stale values remain explicit.
+Delivery failures publish `FAILED` on `/drone/mission_state`; the dashboard gives
+the mission failure reason priority over planner diagnostics. The launcher uses
+normal and 2× padded detector views to retain recognition near the gripper.
 [Dashboard details](docs/operations.md#live-course-dashboard).
 
 ## Current status and limitations

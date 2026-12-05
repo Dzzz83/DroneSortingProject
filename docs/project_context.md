@@ -2,7 +2,7 @@
 
 Compact source map for AI agents. Paths are repository-relative unless a table
 states a shorter base directory. Documentation checked against the working tree
-on 2026-12-05; latest recorded ROS/Unity runtime verification is from 2026-12-05.
+on 2026-12-06; latest recorded ROS/Unity runtime verification is from 2026-12-06.
 This is a locator, not a replacement for applicable `AGENTS.md` instructions.
 [README](../README.md) is the illustrated introduction and quick start.
 [Operations](operations.md), [architecture](architecture.md) and
@@ -197,8 +197,9 @@ above. Locate the relevant tests in the component table before broad repository 
   Unity enforces its own segment queue/expiry checks; `control/approved_trajectory.py` and
   `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` are the two sides of this protocol.
 - Public package sequence: `IDLE → GO_TO_PICKUP → WAIT_FOR_PICKUP → GO_TO_DROPOFF
-  → WAIT_FOR_DROP → COMPLETE`; package stages depend on Unity `PICKUP_DONE` or
-  `DROP_DONE`. Internal guidance phases differ from public mission state. Existing
+  → WAIT_FOR_DROP → COMPLETE`, with terminal `FAILED` on error; package stages
+  depend on Unity `PICKUP_DONE` or `DROP_DONE`. Internal guidance phases differ from
+  public mission state. Existing
   ROS dropoff completes after `DROP_DONE` and a settling timer; Unity's separate
   `delivered` observation verifies physical placement and is not a ROS mission
   completion condition for the original demo. The combined profile requires fresh,

@@ -238,7 +238,7 @@ echo "[2/4] Opening $DEMO_SCENE; waiting for editor background work. Wait for RE
 open_unity 8>&- 9>&-
 echo '[3/4] Starting the YOLO detector on the host.'
 CAMERA_DEMO_RUN_DIR="$RUN_DIR" "$DETECTOR_PYTHON" "$PROJECT_ROOT/ROS1/tools/detector.py" \
-    --weights "$DETECTOR_WEIGHTS" --device "$DETECTOR_DEVICE" --confidence 0.25 --image-size 640 --context-scale 1.5 \
+    --weights "$DETECTOR_WEIGHTS" --device "$DETECTOR_DEVICE" --confidence 0.25 --image-size 640 --context-scale 2.0 \
     > "$RUN_DIR/detector.log" 2>&1 8>&- 9>&- &
 DETECTOR_PID=$!
 wait_for_detector

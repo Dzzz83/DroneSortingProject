@@ -121,6 +121,13 @@ imagery remains required; the change avoids waiting until the final close view i
 lost. Original profiles retain 0.03 m grasp tolerance. The combined carry timeout
 is 1800 s after sensing holds exceeded the initial 900 s budget.
 
+The demo launcher keeps normal-view inference and adds a 2× padded RGB view for
+close packages, with the same 0.25 confidence threshold and original camera
+calibration. Missing visual observations still stop descent and eventually fail
+with `lost_locked_package`; neither padding nor grasp tolerance permits blind
+pickup. Failures publish `FAILED` on `/drone/mission_state`, with the reason in
+`/drone/pickup_trial_status`. Restart the demo for a fresh attempt after failure.
+
 The combined profile now configures measured unloaded/carried bounds with at least
 0.25 m margins. Its attached-solid filter and calibrated centre/side depth views
 preserve package occlusion while observing loaded clearance. See

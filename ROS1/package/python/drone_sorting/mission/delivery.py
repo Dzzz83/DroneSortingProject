@@ -284,6 +284,8 @@ class DeliveryMission:
             self.state.publish(String(data="WAIT_FOR_DROP"))
         elif phase == "COMPLETE":
             self.state.publish(String(data="COMPLETE"))
+        elif phase == "FAILED":
+            self.state.publish(String(data="FAILED"))
         self.last_phase = phase
 
     def publish_command(self, command, position, center, now):

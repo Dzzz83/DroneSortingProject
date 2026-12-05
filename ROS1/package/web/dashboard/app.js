@@ -28,7 +28,9 @@ function render(state){
   put('map-state',state.stale?'Waiting for live position':'Live physical position');
   const physical=state.physical;
   put('physical',physical?`${physical.package_attached?'Package attached':'Package detached'} · ${physical.collision_observed?'CONTACT: '+physical.contact:'No reported contact'}`:'Waiting for physical course feedback.');
-  const reason=state.diagnostic?.reason||run?.reason;
+  const reason=run?.stage==='FAILED'
+    ? run.reason||state.diagnostic?.reason
+    : state.diagnostic?.reason||run?.reason;
   put('reason',reason?human(reason):'The dashboard observes flight. View controls do not move the drone.');
   const warnings=[...state.warnings];
   if(state.distance_partial)warnings.push('Distance covers only valid observed movement.');

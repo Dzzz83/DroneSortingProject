@@ -54,6 +54,9 @@ flowchart LR
 
 Runtime node names `camera_pickup` and `package_perception` match the YAML sections.
 They are ROS identities; the readable entry points are `mission.py` and `perception.py`.
+Delivery failures publish terminal `FAILED` on `/drone/mission_state`; the detailed
+guidance JSON supplies the cause. The dashboard prioritizes that cause over
+planner hold diagnostics when the mission has failed.
 
 To read mission control, start at `DeliveryGuidance.update_command()`. It selects
 the active travel, pickup or dropoff handler; those handlers own their internal steps. Initial
