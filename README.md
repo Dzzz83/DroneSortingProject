@@ -15,8 +15,9 @@ original `MainWarehouse` delivery demo unless `--course` or `--course-delivery` 
 separate **A → obstacle course → B navigation-only workflow**, use the
 [navigation command](#navigation-only-a-to-b-demo). The combined demo performs
 travel to the package → physical pickup → obstacle-course navigation → confirmed
-dropoff in B. The separate combined launch passed two full autonomous ROS/Unity
-delivery trials in Editor Play Mode. See
+dropoff in B. The separate combined launch has passed full autonomous ROS/Unity
+delivery trials in Editor Play Mode. An optional [local course dashboard](#live-course-dashboard)
+shows the physical drone position/trail and flight metrics. See
 [current status](#current-status).
 
 ## Run the demo
@@ -31,6 +32,8 @@ from the **repository root**: the folder containing `README.md`, `ROS1/` and `Un
 | Two-warehouse pickup, lift and hold | `bash ROS1/scripts/run_demo.sh --course` |
 | Combined course delivery | `bash ROS1/scripts/run_demo.sh --course-delivery` |
 | A-to-B navigation, no package handling | `bash ROS1/scripts/run_navigation.sh` |
+| Combined delivery with local map/metrics | `bash ROS1/scripts/run_demo.sh --course-delivery --dashboard` |
+| Navigation with local map/metrics | `bash ROS1/scripts/run_navigation.sh dashboard:=true` |
 
 ### First-time setup
 
@@ -177,6 +180,7 @@ mechanics; the later detector-guided autonomous deliveries are recorded under
 | ROS | **Noetic**, native on Ubuntu 20.04 or in Distrobox `ros-noetic` |
 | Python | Host Python **3.11** with `venv`/`pip`, plus host `python3` |
 | Tools | Git + Git LFS, Bash, `flock`, `realpath`, `sha256sum`; OpenCV GL/GLib libraries |
+| Optional dashboard | `python3-aiohttp` in Noetic and a browser; [setup and usage](#live-course-dashboard) |
 
 Unity and the detector run on the host. Noetic is end-of-life; Windows/WSL is not
 supported by these launch scripts. See [Setup and troubleshooting](docs/setup-and-troubleshooting.md)
@@ -295,17 +299,20 @@ press Play. Verify obstacle avoidance, pickup and final placement at the new spe
 | `ROS1/scripts/internal/` | Environment selection, workspace build and ROS supervision |
 | `ROS1/package/config/{demo,course}.yaml` | Original demo and two-warehouse mission/controller/perception settings |
 | `ROS1/package/config/course_delivery{,_depth}.yaml` | Combined delivery mission and measured unloaded/carried depth-planning settings |
+| `ROS1/package/config/dashboard.yaml`, `ROS1/package/config/course_maps/` | Observer bounds and generated course display geometry |
 | `ROS1/package/launch/` | Start ROS nodes and TCP endpoint; load configuration |
 | `ROS1/package/nodes/` | Thin ROS entry points; `monitor.py` prints terminal status |
 | `ROS1/package/python/drone_sorting/` | Mission, control, perception, mapping, navigation and shared interfaces |
+| `ROS1/package/web/dashboard/` | Buildless local SVG course map, trail and HTML metric panel |
 | `ROS1/tools/` | Detector service, depth-map replay, scoped process cleanup and memory check |
 | `ROS1/tests/` | Regression tests; keep these with the source |
 | `ROS1/models/`, `requirements/` | Included checkpoint/provenance and detector dependencies |
 | `Unity/Assets/Scenes/`, `Prefabs/` | Saved warehouse scene, drone and package |
 | `Unity/Assets/Scripts/` | Unity code, grouped by responsibility below |
 | `Unity/Assets/Editor/DemoLauncher.cs` | Opens and validates the saved scene; waits for editor readiness |
+| `Unity/Assets/Editor/CourseMapExporter.cs`, `Unity/Assets/Editor/CourseDashboardVerification.cs` | Display-map export/validation and focused physical telemetry/navigation fixtures |
 | `Unity/Assets/UnityWarehouseSceneHDRP/` | Imported warehouse models, materials, lighting and decorative shelf script |
-| `Unity/Assets/{Settings,Materials,DroneDelivery,TextMesh Pro,Shaders,Resources}/` | Rendering settings/materials, text shaders, depth shader and ROS connection prefab |
+| `Unity/Assets/{Settings,Materials,DroneDelivery,TextMesh Pro,Shaders,Resources}/` | Rendering settings/materials, text/depth shaders, ROS connection prefab and generated course display resource |
 | `Unity/Packages/`, `ProjectSettings/` | Dependency versions and Unity project settings |
 | `ROS1/build/`, `Unity/Library/` | Ignored generated dependencies/workspace/logs and Unity import cache |
 | `docs/` | Project map/handoff, setup, planner/movement details and historical measurements; `plans/team-overview-plan.docx` retains team requirements |
@@ -339,12 +346,16 @@ following generated workspace symlinks back into the package.
 | `mapping/live_mapping.py`, `nodes/depth_mapping.py` | Synchronize forward observations, update the map and publish map/status topics |
 | `interfaces/movement_request.py` | Immutable, validated ROS-only movement instruction |
 | `interfaces/ros_topics.py` | ROS topic names; keep shared topics aligned with Unity's `DroneRosTopics.cs` |
+| `interfaces/run_observation.py` | Producer-owned observational run identity, milestones and frozen wall-clock durations |
+| `dashboard/telemetry.py`, `metrics.py` | Validate dashboard inputs; accumulate physical motion/trail, correlate run feedback and retain delivery confirmation |
+| `dashboard/observer.py`, `server.py`; entry `ROS1/package/nodes/dashboard.py` | Subscribe without command publishers; serve loopback HTTP/WebSocket and bounded recovery snapshots |
 
 | Unity scripts under `Unity/Assets/Scripts/` | Responsibility |
 | --- | --- |
 | `Warehouse/WarehouseBootstrap.cs`, `WarehouseSetup.cs` | On Play, wire ROS/sensors, configure the saved spectator and make the drone kinematic |
 | `Warehouse/SpectatorCamera.cs` | Human viewing camera: follow and free flight |
 | `ROS/DroneCommandSubscriber.cs`, `DroneStatePublisher.cs` | Apply ROS movement commands and report position |
+| `ROS/DroneTelemetryPublisher.cs`, `Warehouse/WarehouseCourse.cs` | Camera-independent stamped physical pose and course/session/reset observations |
 | `ROS/DroneObstacleSensorPublisher.cs` | Seven distances: front, upper-front, lower-front, left, right, up, down; `-1` means clear within range |
 | `Sensors/DroneRgbCamera.cs` | Drone sensor mount and lens |
 | `Sensors/ForwardObstacleCamera.cs`, `PhysicsObstacleDepth.cs` | Opt-in forward RGB and sparse physics-depth sensor with ROS-controlled heading |
@@ -370,6 +381,10 @@ flowchart LR
     Drone -->|Position feedback| Mission
     Mission -->|PICKUP / DROP| Packages[Unity package mechanics]
     Packages -->|PICKUP_DONE / DROP_DONE| Mission
+    Drone -->|Physical telemetry| Observer[Optional ROS dashboard observer]
+    Mission -->|Run observations| Observer
+    Layout[Static course display export] --> Observer
+    Observer --> Browser[Local browser map and metrics]
 ```
 
 | ROS topics | Data / purpose |
@@ -389,6 +404,8 @@ flowchart LR
 | `/drone/forward_camera/view_capture` | `String` JSON: echoed view request, producer capture sequence and acquisition seconds/nanoseconds; joined by exact timestamp with depth/calibration/poses |
 | `/drone/local_map/{occupied,free}` | Separate `sensor_msgs/PointCloud2` voxel centres in ROS `warehouse`; unknown cells are absent |
 | `/drone/local_map/status` | `String` JSON: observation age, processing time, cell counts, reset sequence and wait/rejection reason |
+| `/drone/telemetry` | Camera-independent physical pose, source clocks and session/reset/layout identity; [dashboard contract](#live-course-dashboard) |
+| `/drone/course/observations` | Physical attachment/delivery/contact and package position, with reset/session identity and acquisition time |
 
 Runtime node names `camera_pickup` and `package_perception` match the YAML sections.
 They are ROS identities; the readable entry points are `mission.py` and `perception.py`.
@@ -433,10 +450,29 @@ course identities and command-lead limits are preserved.
 
 ## Verification
 
-Latest recorded verification (2026-12-04): **376 Noetic tests passed, no skips**,
-zero type diagnostics, all 10 Python files changed by the performance task parsed,
-and Unity compilation/focused checks passed. Two full source Editor Play Mode + ROS
-deliveries passed in **243.776 s** and **259.409 s**.
+Latest recorded verification is from **2026-12-05**: the complete Noetic suite
+passed **394 tests, no skips**, before the final dashboard observer review. All
+**19 affected dashboard tests** passed after its three regression fixes; the
+entire expanded suite was not rerun afterward. Pyright reported zero diagnostics.
+Python parsing, shell/JavaScript syntax, Unity compilation/fixtures and two nearby
+physical navigation arrivals/reset also passed. A full ROS/Unity delivery with
+the dashboard passed in **243.090 s** before the final observer-only fixes. See
+[dashboard acceptance and provenance](docs/PLAN.md#acceptance-criteria-and-results)
+for time boundaries, measurements and remaining verification limits.
+
+The later course-atlas UI was checked with recorded data at presentation and
+narrow browser sizes. During the pre-push documentation check, all **19 dashboard
+tests passed on host Python 3.14** after updating the HTTP page-identity assertion
+for the new title. That is a metrics/transport check, not a new Noetic or physical
+mission result. A fresh `run_typecheck.sh` attempt failed before Pyright started:
+Distrobox could not enter Noetic because `newuidmap` reported `Could not set caps`.
+The earlier Noetic results above remain historical; the full suite, Unity compile
+and ROS/Unity mission were not rerun in this documentation check.
+
+Earlier performance-task acceptance on 2026-12-04 passed **376 Noetic tests, no
+skips**, zero type diagnostics, parsing of its 10 changed Python files, Unity
+checks and two full source Editor Play Mode + ROS deliveries in **243.776 s** and
+**259.409 s**.
 [FINDINGS.md](docs/FINDINGS.md#implementation-verification) owns the final
 performance evidence and verification limits.
 
@@ -706,12 +742,142 @@ those navigation-only results do not establish loaded delivery. Current combined
 delivery results are below; dynamic obstacles remain unverified.
 [Detailed verification](docs/depth-motion.md#navigation-only-integration).
 
+## Live course dashboard
+
+The optional local dashboard shows a schematic top view of `TwoWarehouseDelivery`,
+the real drone position/trail, measured speed, travel direction, altitude, motion
+state, mission phase, travelled distance and navigation/delivery timers. It runs
+offline in a browser and observes the existing ROS graph without publishing commands.
+
+Install the optional server dependency in the selected **Noetic environment**:
+
+```bash
+sudo apt-get install python3-aiohttp
+```
+
+The implementation was tested with Ubuntu Focal's `python3-aiohttp`
+`3.6.2-1ubuntu1` and ROS Python 3.8.10. Existing launches do not import this
+dependency unless the dashboard is requested. Use one of these host commands:
+
+```bash
+bash ROS1/scripts/run_demo.sh --course-delivery --dashboard
+bash ROS1/scripts/run_navigation.sh dashboard:=true
+```
+
+These are separate alternatives, not simultaneous workflows. Wait for READY,
+press Play in the course scene, and open [Course Monitor](http://127.0.0.1:10002).
+The service binds loopback; this was verified from the host with the existing
+`ros-noetic` Distrobox. Browser closure does not stop flight. Ctrl+C stops the
+launcher and its observer; a later observer failure does not shut down flight.
+Missing dependencies, an invalid map or an occupied dashboard port fail the
+explicit dashboard startup request before launching the mission.
+
+Port 10002 is the default live service for these launches. The port-10003 page
+used during presentation work was a temporary saved-flight preview, labelled
+Recorded preview; it does not indicate a running Unity simulation. That adapter
+is not included in the repository and is not required to monitor a live demo.
+
+To attach only the observer to an existing supported graph, use a sourced,
+prepared Noetic workspace and `roslaunch drone_sorting dashboard.launch`.
+This launch starts no endpoint, mission or controller. `port:=10003` overrides
+the standalone observer port. Two simultaneous browser viewers are supported.
+
+Map controls include fit-route/whole-course, zoom, drag-to-pan and follow-drone.
+With the map focused, arrow keys pan, `+`/`-` zoom and `0` fits the route.
+ROS +X is right, +Y up and Z altitude; the map never rotates with travel direction.
+Hatched structures are overhead obstacles with height ranges available on hover.
+The map is presentation ground truth, not the sensor map or a clearance approval.
+No obstacle layout is supplied to the navigation planner.
+
+The course-atlas presentation gives the map most of the screen, with labelled
+warehouses/loading yard, distinct pickup/dropoff symbols, a screen-sized drone
+marker and a blue observed trail. Telemetry occupies a secondary rail on desktop
+and follows the map on narrow screens. Source Sans 3 is bundled locally under
+the dashboard's `fonts/` directory, including its open-font license; no font
+service is needed at runtime. The visual system is recorded in [DESIGN.md](DESIGN.md).
+If the browser denies full screen, the footer explains how to open the dashboard
+in a standard browser.
+
+The generated map is exported from the saved scene. After intended layout edits,
+save the scene and select **Drone Delivery > Export Course Dashboard Map** in
+Unity. The exporter does not rebuild the course. It writes identical generated
+data to `ROS1/package/config/course_maps/two_warehouse.json` and
+`Unity/Assets/Resources/CourseMap.json`; keep both and the Unity `.meta` file.
+Once per Play session, an Editor-only check validates the layout revision.
+A stale/unverified layout hides the course background and displays a warning.
+Standalone player layout validation remains outside the accepted workflow.
+
+Measurement rules:
+
+- Speed uses sampled 3D physical displacement and source monotonic wall time,
+  not commanded speed or Rigidbody velocity. Distance accumulates valid 3D
+  increments independently of display smoothing and trail simplification.
+- Travel direction is measured horizontal movement, clockwise from +Y toward
+  +X; stationary/vertical-only motion has no horizontal direction. Altitude
+  and ascending/descending are separate. Body orientation is transported but
+  is not an additional first-release display arrow.
+- Navigation time runs from the producer's navigation-stage start to arrival;
+  in combined delivery this is `TRAVEL_TO_DROPOFF` through entry into `DROPOFF`,
+  including ascent/holds. Delivery time covers accepted mission start through
+  physically confirmed completion. Terminal durations remain frozen.
+- The service retains active metrics across browser refresh/reconnection. Source
+  gaps above 0.5 s, discontinuities and resets are never joined into artificial
+  travel. Missing history is labelled partial; stale speed is unavailable, not
+  zero. Service restart loses accumulated history and is shown as partial.
+- Fresh physical delivery confirmation is retained when feedback arrives, even
+  if no browser is connected. After a source gap, motion shows awaiting motion
+  until fresh consecutive samples provide a measurement.
+- A physical reset creates a new dashboard trial. Navigation can repeat through
+  its existing reset procedure; the combined mission still requires restarting
+  after a mid-mission reset. A new Play session has a separate identity even
+  when its reset count returns to zero.
+
+Additional observational contracts:
+
+| Topic | Payload |
+| --- | --- |
+| `/drone/telemetry` | `std_msgs/String` JSON, version 1: `frame_id=warehouse`, Unity session/reset/sample identity, layout ID/revision, acquisition `stamp_utc_s`, monotonic `session_elapsed_s`, `simulation_time_s`, root `position` and body `orientation`; nominal 20 Hz, no catch-up bursts |
+| `/drone/course/observations` | Existing fields plus `unity_session_id` and acquisition `stamp_utc_s` |
+| `/drone/pickup_trial_status`, `/drone/navigation/status` | Existing fields plus structured `run`: producer/session/reset identity, workflow/stage, final destination, accepted start stamp, wall durations and terminal flag; navigation status also adds `stamp` |
+
+The observer subscribes only to telemetry, structured workflow/course feedback
+and planner status. It does not subscribe to images or voxel clouds. Same-origin
+HTTP serves the map/assets and snapshots; WebSocket updates run at at most 10 Hz
+with bounded snapshot/delta recovery. Display history is limited to 5,000 vertices
+without changing accumulated distance; older omitted history is labelled.
+
+Dashboard verification on 2026-12-05 included a fresh full combined ROS/Unity
+physical pass in **243.09 s** with real attachment, contained/settled detached
+delivery and no reported contact. Its dashboard mission clock was **239.74 s**
+(a different start boundary), carry navigation **204.55 s**, and sampled distance
+**90.72 m**, explicitly partial after a startup telemetry gap. Observed HTTP
+snapshot source-age p95 was **0.111 s**; this is not browser paint latency.
+The complete Noetic suite passed **394 tests with no skips** before the final
+observer review; all **19 affected dashboard tests** passed after its three
+regression fixes. Pyright reported zero diagnostics, and shell/JavaScript syntax
+checks passed. Two nearby physical
+navigation arrivals with a reset and frozen timing also passed.
+Focused Unity checks covered coordinates, camera independence, layout and reset.
+The 15-minute synthetic 20 Hz metrics fixture held at 4,999 display vertices,
+measured 0.019 ms p95 sample processing and produced a 67,526-byte final snapshot.
+These are fixture/observer measurements, not a controlled GPU or mission speedup
+comparison. Final evidence and verification limits are indexed in
+[PLAN.md](docs/PLAN.md#acceptance-criteria-and-results); raw local evidence is under
+ignored `ROS1/build/dashboard-verification/`.
+
+The subsequent presentation redesign was checked in the browser at 1920×1080,
+1280×720 and narrow widths, using the existing recorded delivery preview.
+Map controls and empty/stale/layout-mismatch/long-status fixtures were checked;
+JavaScript syntax passed. Successful browser full-screen entry and a new live
+ROS/Unity flight were not verified by this UI-only work.
+
 ## Current Status
 
 The implemented combined demo performs one ROS-controlled course delivery: travel to the package,
 pick it up, navigate the obstacle course, then release it at the designated position
 in B and confirm physical placement. The launchers expose the existing separate
-workflows plus `--course-delivery`. Its ROS graph and physical confirmation logic
+workflows plus `--course-delivery`, with optional dashboard flags for combined
+delivery and navigation. Its ROS graph and physical confirmation logic
 are implemented, with measured loaded geometry and live loaded route approvals.
 Two pre-performance-fix autonomous ROS/Unity deliveries passed on 2026-12-04, in
 21 min 42 s and 24 min 9 s. Both recorded real pickup, final release inside B,
@@ -729,9 +895,16 @@ READY time was 0.65%/1.05%, and scan p95 was 3.79/3.68 s. Coordinated views,
 batched/bounded map integration, shared evidence grids and capture/planning overlap
 remove the major waits while preserving safety limits. See
 [findings and evidence](docs/FINDINGS.md#implementation-verification),
-[review files/functions](docs/human-review.md) and [completed plan](docs/PLAN.md).
-Final verification passed 376 Noetic tests, zero type diagnostics, Python parsing,
+[review files/functions](docs/human-review.md) and
+[completed plan](docs/plans/completed-delivery-performance.md).
+Performance-task verification on 2026-12-04 passed 376 Noetic tests, zero type diagnostics, Python parsing,
 Unity compilation/focused checks and both physical acceptance runs.
+
+The dashboard is implemented and has a separate file/function review section in
+[the review guide](docs/human-review.md#live-course-dashboard--separate-task-2026-12-05).
+Its 2026-12-05 full physical delivery passed in 243.090 s; that run was not a
+controlled dashboard-on/off overhead comparison. Later observer fixes passed
+targeted tests, as described in [verification](#verification).
 
 The warehouse delivery profiles and navigation-only workflow share one motion
 controller. The course defaults to ROS control; spectator

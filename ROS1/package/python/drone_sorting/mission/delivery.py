@@ -16,6 +16,7 @@ from drone_sorting.mission.delivery_guidance import (
 )
 from drone_sorting.mission.pickup_guidance import PickupSettings
 from drone_sorting.interfaces.movement_request import MovementRequest
+from drone_sorting.interfaces.run_observation import RunObservation
 
 
 def _read_float_parameter(name: str, default: float, *, positive: bool = False) -> float:
@@ -123,6 +124,8 @@ class DeliveryMission:
             delivery_confirmation_timeout=delivery_confirmation_timeout,
         )
         self.navigation = self.guidance.navigation
+        self.run_observation = RunObservation("delivery", (
+            delivery_settings.dropoff_x, delivery_settings.dropoff_y, delivery_settings.carry_height))
         self.course_run_number = None
         self.package_attached = False
         self.package_received_time = None
@@ -190,6 +193,7 @@ class DeliveryMission:
                         self.guidance.fail("course_feedback_unavailable")
                 return
             now = rospy.get_time()
+            self.run_observation.bind(data)
             previous_sequence = self.course_run_number
             self.course_run_number = sequence
             self.course_received_time = now
@@ -310,6 +314,9 @@ class DeliveryMission:
             "target": command["target"],
             "speed": command["speed"],
             "stamp": now,
+            "run": self.run_observation.snapshot(
+                self.guidance.stage,
+                self.mission_started if self.require_delivery_confirmation else True, now),
         }
         self.status.publish(String(data=json.dumps(status, allow_nan=False)))
 

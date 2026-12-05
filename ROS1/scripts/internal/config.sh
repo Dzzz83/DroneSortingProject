@@ -42,6 +42,14 @@ check_ros_python_dependencies() {
         fail 'NumPy is missing from the selected ROS environment. Run sudo apt-get update and sudo apt-get install -y python3-numpy inside that environment (omit sudo if root), then retry.'
 }
 
+check_dashboard_dependencies() {
+    "${ROS_RUNNER[@]}" -c '
+        export PYTHONPATH="$1/ROS1/package/python:${PYTHONPATH:-}"
+        exec /usr/bin/python3 -m drone_sorting.dashboard.server --check
+    ' bash "$PROJECT_ROOT" ||
+        fail 'Dashboard preflight failed. Install python3-aiohttp in Noetic, check port 10002, and export the course map in Unity; see README.'
+}
+
 validate_camera_workspace() {
     WORKSPACE="$(realpath -m "$WORKSPACE")"
     ENDPOINT_SOURCE="$(realpath -m "$ENDPOINT_SOURCE")"

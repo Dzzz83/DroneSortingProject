@@ -2,7 +2,7 @@
 
 Compact source map for AI agents. Paths are repository-relative unless a table
 states a shorter base directory. Documentation checked against the working tree
-on 2026-12-05; latest recorded runtime verification is from 2026-12-04.
+on 2026-12-05; latest recorded ROS/Unity runtime verification is from 2026-12-05.
 This is a locator, not a replacement for applicable `AGENTS.md` instructions.
 [README](../README.md) owns supported operations, detailed architecture and current
 verification status; source and launch/configuration files define current behavior.
@@ -33,11 +33,31 @@ The performance fixes passed two fresh final deliveries in 243.776 s and 259.409
 with zero coverage HOLD and unchanged speed/safety limits. The
 [diagnosis and final evidence](FINDINGS.md#implementation-verification) explain the
 coordinated scans, map optimizations and acquisition/planning overlap.
-[PLAN.md](PLAN.md) is complete; [human-review.md](human-review.md) indexes changes.
+The [performance plan](plans/completed-delivery-performance.md) is complete;
+[human-review.md](human-review.md) indexes changes.
 Raw unloaded/attached bounds and Unity compilation were verified by physical
 fixtures after license recovery. Loaded clearance is configured and exercised;
 both required ROS/Unity acceptance runs passed in Editor Play Mode. A rebuilt
 standalone player remains unverified.
+
+An optional local browser dashboard now shows the course, physical position/trail
+and flight metrics. Add `--dashboard` to combined delivery or `dashboard:=true`
+to navigation; see [README](../README.md#live-course-dashboard) for setup, data
+contracts and limits. [PLAN.md](PLAN.md) records implementation/acceptance progress.
+The observer does not change flight ownership or supply geometry to navigation.
+Its separate review index is in
+[human-review.md](human-review.md#live-course-dashboard--separate-task-2026-12-05).
+The dashboard task's full physical delivery passed in 243.090 s; the full Python
+suite passed 394 tests before its final observer review, followed by 19 affected
+dashboard tests and clean Pyright after the fixes. These checks are separate from
+the older performance-task acceptance above; PLAN records remaining limits.
+
+The later course-atlas presentation is implemented in `web/dashboard/{index.html,
+styles.css,map.js,app.js}` under `ROS1/package/`, with local fonts in `fonts/`.
+It preserves the live observer and uses the same screen for recorded UI previews.
+[The presentation review](human-review.md#course-map-presentation--latest-changes)
+lists the changed functions and browser-only verification; root `PRODUCT.md`,
+`DESIGN.md` and `.impeccable/` design records are scoped to this web interface.
 
 ## Directory map
 
@@ -48,6 +68,7 @@ ROS1/
     python/drone_sorting/       Production Python; component index below
     launch/                    Node composition and ROS parameter overrides
     config/                    YAML profiles and mapping/planning parameters
+    web/dashboard/             Local browser course map and metric presentation
     CMakeLists.txt, setup.py    ROS installation and Python package wiring
   scripts/                     Supported launch/setup/type-check commands
     internal/                  Environment selection, workspace build and ROS supervision
@@ -97,6 +118,7 @@ Test filenames are relative to **`ROS1/tests/`**. Entry-point filenames are unde
 | Depth observation ingestion, voxel evidence, local planning and clearance | `mapping/live_mapping.py`, `depth_map.py`, `local_planner.py`, `local_goals.py`, `clearance.py` (all under `mapping/`); entry `depth_mapping.py` | `test_live_depth_mapping.py`, `test_local_depth_map.py`, `test_live_local_planner.py`, `test_local_planner.py`, `test_local_goals.py`, `test_clearance.py` |
 | Package camera synchronization, localization and grasp selection | `perception/package_perception.py`, `camera_validation.py`, `camera_geometry.py`, `package_localization.py`, `package_grasp.py` (all under `perception/`); entry `perception.py`, runtime name `package_perception` | `test_package_perception.py`, `test_camera_geometry.py`, `test_package_localization.py`, `test_package_grasp.py` |
 | Detector service and startup/process management | `ROS1/tools/detector.py` and `ROS1/scripts/` (repository-relative) | `test_detector.py`, `test_launcher.py`, `test_course_delivery_launch.py`, `test_processes.py` |
+| Read-only course dashboard and metrics | `dashboard/{telemetry,metrics,observer,server}.py`; entry `dashboard.py`; assets `ROS1/package/web/dashboard/`, map `ROS1/package/config/course_maps/two_warehouse.json`; observational producer clocks `interfaces/run_observation.py` | `test_dashboard_metrics.py`, `test_dashboard_server.py`, `test_course_delivery_launch.py` |
 
 ## Unity components
 
@@ -110,13 +132,16 @@ Runtime paths below are relative to **`Unity/Assets/Scripts/`**.
 | Package requests, acknowledgements, attachment and release | `ROS/PackageActionBridge.cs`; `Packages/PackageHandling.cs`, `Packages/GripperController.cs`, `Packages/DeliveryPackage.cs` |
 | MainWarehouse runtime wiring; course reset, contact and delivery evaluation | `Warehouse/WarehouseBootstrap.cs`, `Warehouse/WarehouseSetup.cs`, `Warehouse/WarehouseCourse.cs` |
 | Spectator views; separate offline flight demonstration | `Warehouse/SpectatorCamera.cs`, `Warehouse/WarehouseCourseViews.cs`, `Warehouse/HardcodedWarehouseFlight.cs` |
+| Independent physical telemetry and display layout | `ROS/DroneTelemetryPublisher.cs`, shared coordinate helpers `ROS/DroneCameraMessages.cs`; generated resource at repository path `Unity/Assets/Resources/CourseMap.json` |
 
 Editor code is in **`Unity/Assets/Editor/`**: `DemoLauncher.cs` opens/validates a
 scene; `TwoWarehouseCourseBuilder.cs` prepares the saved course;
 `TwoWarehouseCourseVerification.cs` contains course/executor checks;
 `DepthEnvelopeAudit.cs` measures runtime clearance extents. Scene/prefab references
 and runtime-added components matter alongside the C# source.
-`CourseDeliveryVerification.cs` runs a read-only observer of the real ROS mission
+`CourseMapExporter.cs` exports/validates the saved scene for display;
+`CourseDashboardVerification.cs` checks physical telemetry and bounded nearby ROS
+navigation/reset separately. `CourseDeliveryVerification.cs` runs a read-only observer of the real ROS mission
 in Play Mode, recording physical attachment, contacts, containment and completion.
 `DepthScanCoverageVerification.cs` exports calibrated production depth observations
 with a real attached package at fixed slow-section poses; `ROS1/tools/analyze_depth_coverage.py`
@@ -128,7 +153,8 @@ autonomous delivery. See FINDINGS.md for current implementation/acceptance resul
 | Change or investigate | Start here, then inspect |
 | --- | --- |
 | Movement, drift, stopping or feedback loss | `MotionController._update_command` → `TrajectoryExecution` for trajectory state, or `PositionNavigation` for ordinary steps → `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` |
-| Slow combined delivery | `docs/FINDINGS.md` and `docs/PLAN.md` → measured coverage holds, scan coordination, shared evidence grids and completed acceptance; use the component tables for capture/map/planner/controller/executor ownership |
+| Slow combined delivery | `docs/FINDINGS.md` and `docs/plans/completed-delivery-performance.md` → measured coverage holds, scan coordination, shared evidence grids and completed acceptance; use the component tables for capture/map/planner/controller/executor ownership |
+| Live course dashboard | `README.md#live-course-dashboard`, `docs/PLAN.md` → `dashboard/metrics.py`, observer/server, map exporter and independent telemetry; browser renderer/style and presentation review for UI work; no movement authority |
 | Obstacles, route holds or clearance | `DepthNavigation.update` → `DepthPathFollower.next_step` → `mapping/live_mapping.py` and planner/clearance modules → `config/depth_mapping.yaml` or combined `config/course_delivery_depth.yaml` and launch overrides |
 | Pickup/carry/drop or combined integration | `DeliveryGuidance.update_command` → travel/pickup/dropoff handlers → `MotionController._update_command` → Unity package bridge/handling; combined `config/course_delivery{,_depth}.yaml` and `launch/course_delivery.launch`; pickup-only `config/course.yaml` and `launch/demo.launch` |
 | Destination, heights, speeds or timeouts | Package profiles `config/demo.yaml`, `config/course.yaml`, `config/course_delivery.yaml`; navigation arguments in `launch/navigation_demo.launch`; loaders in mission/settings code |
@@ -146,6 +172,11 @@ above. Locate the relevant tests in the component table before broad repository 
 - Navigation workflow: Unity depth/pose → ROS map/planner → approved path →
   depth follower → controller/trajectory execution → Unity executor → feedback.
   `NavigationGuidance` monitors the destination; it is not the local obstacle planner.
+- Dashboard: Unity physical telemetry and additive ROS run observations → read-only
+  metrics/service → local SVG browser display. Static scene export is presentation
+  ground truth only; it is never consumed by navigation. Session/reset identity,
+  source monotonic durations, bounded history and explicit data gaps keep runs
+  separate. README owns exact fields, commands and measured limits.
 - ROS coordinates are `(Unity x, Unity z, Unity y)` in metres: ROS Z is vertical.
   `current_position` is physical feedback; `target_position` is the mission goal;
   `command_position` is the last commanded position. Ordinary feedback does not

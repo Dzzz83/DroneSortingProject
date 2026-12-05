@@ -28,7 +28,11 @@ Play Mode on 2026-12-04, in 21 min 42 s and 24 min 9 s. Both recorded real picku
 detached/contained/delivered packages, zero final package velocity and no reported
 collision. Those are the pre-performance-fix baseline. Coordinated scans and map
 snapshot optimizations passed two fresh full runs in 4 min 4 s and 4 min 19 s; acceptance results are in
-[findings](../docs/FINDINGS.md) and [PLAN.md](../docs/PLAN.md).
+[findings](../docs/FINDINGS.md) and the
+[completed performance plan](../docs/plans/completed-delivery-performance.md).
+A later dashboard-observed full delivery passed in 243.090 s on 2026-12-05;
+[the dashboard acceptance record](../docs/PLAN.md#acceptance-criteria-and-results)
+keeps that task's checks and limitations separate.
 A rebuilt standalone player remains unverified.
 
 To run full delivery yourself, use `bash ROS1/scripts/run_demo.sh --course-delivery`
@@ -104,6 +108,38 @@ of 0.5 m/s, a 1 m/s controller ceiling, a 1800 s carry timeout and a 0.15 m fina
 grasp tolerance. Its measured envelope and sensor contracts are documented in
 [depth motion](../docs/depth-motion.md#geometry-gate--required-before-allowing-movement).
 
+## Dashboard map and telemetry
+
+The optional browser course dashboard is documented in
+[README](../README.md#live-course-dashboard). `WarehouseSetup` adds
+`DroneTelemetryPublisher` only to a course drone; it samples the physical root
+independently of RGB/depth acquisition. `WarehouseCourse` owns the per-Play
+session ID and existing physical reset count. These observations never select
+movement or change package handling.
+
+After saving intended geometry edits, select **Drone Delivery > Export Course
+Dashboard Map**. `CourseMapExporter` reads active solid colliders under Warehouse
+A/B and Static loading yard, excludes floors/triggers, projects boxes and labels
+other collider bounds as conservative approximations. Identical vertical
+footprints share a height range. Lintels and high structures are hatched overhead;
+the 6 m loading doorways remain distinguishable. Individual cargo and shelf
+colliders are retained, rather than replacing aisles with a single bounding box.
+
+The exporter writes the ROS display JSON and identical `Resources/CourseMap.json`
+metadata without rebuilding or saving the course scene. A deterministic revision
+ties both artifacts to display geometry/landmarks. An Editor-only check runs once
+after scene load; an unverified revision suppresses the browser background and
+does not stop ROS control. No per-frame geometry scans or new render camera are
+used. Exported geometry is never input to the sensor mapper/planner.
+
+`CourseDashboardVerification.Begin` is a bounded offline physical-transform,
+camera independence, layout and reset fixture. `BeginNavigation` is a separate
+real ROS observer fixture: run navigation with destination `[34,51,3]`, speed
+0.5 and `reset_on_start:=false`; it verifies two nearby arrivals with one physical
+reset and frozen terminal duration. Neither fixture establishes a full-course
+autonomous delivery; that uses `CourseDeliveryVerification.Begin` with the real
+combined ROS graph.
+
 ## Observations and reset
 
 Existing position, RGB, metric depth, calibration, pose, transform, seven-distance
@@ -118,9 +154,21 @@ its root, so grouped warehouse obstacles are still sensed.
 `/drone/course/observations` publishes `std_msgs/String` JSON at 10 Hz:
 
 ```json
-{"reset_sequence":0,"package_attached":false,"delivered":false,"collision_observed":false,"contact":"","package_position":{"x":34,"y":55,"z":0.45}}
+{
+  "unity_session_id": "example-play-session",
+  "stamp_utc_s": 1796407609.0,
+  "reset_sequence": 0,
+  "package_attached": false,
+  "delivered": false,
+  "collision_observed": false,
+  "contact": "",
+  "package_position": {"x": 34, "y": 55, "z": 0.45}
+}
 ```
 
+`unity_session_id` changes each Play session; `stamp_utc_s` is source acquisition
+wall time. These are additive dashboard metadata; existing mission safety checks
+still use their established receipt freshness and reset protocol.
 `package_position` uses ROS axes. `collision_observed` latches until reset and
 `contact` identifies the last contacted collider; ROS determines counting and
 failure rules. Drone contacts and non-support package contacts are observed.
@@ -137,7 +185,10 @@ To reset, pause ROS movement and package-action publishers, send the exact strin
 `reset_sequence`. Resume with a fresh ROS mission. The reset restores the drone
 and package poses, zeros package velocities, clears outcome flags, opens the
 gripper, cancels any pending pickup and clears the package bridge's action latch.
-ROS must discard stale mission commands; Unity does not reset ROS nodes or metrics.
+ROS must discard stale mission commands; Unity does not restart ROS nodes. The
+dashboard observes the new reset identity and begins a new trial's metrics.
+Navigation supports its existing reset/repeat procedure; the combined mission
+requires restart after a mid-mission reset.
 
 The legacy position subscriber applies absolute ROS positions directly. Box
 sweeps report collisions crossed between commands; they do not stop or reroute

@@ -15,6 +15,7 @@ ROS_WRAPPER_PID=''
 LOG_TAIL_PID=''
 UNITY_PID=''
 RUN_DIR=''
+DASHBOARD=false
 
 fail() { echo "[FAIL] $*" >&2; exit 1; }
 
@@ -50,13 +51,24 @@ isolate_demo_processes() {
 }
 
 check_dependencies() {
+    local workflow_arguments=()
+    for argument in "$@"; do
+        if [[ "$argument" == --dashboard ]]; then
+            DASHBOARD=true
+        else
+            workflow_arguments+=("$argument")
+        fi
+    done
+    set -- "${workflow_arguments[@]}"
     if [[ $# == 1 && "$1" == --course ]]; then
         DEMO_PROFILE=course
     elif [[ $# == 1 && "$1" == --course-delivery ]]; then
         DEMO_PROFILE=course-delivery
     elif [[ $# != 0 ]]; then
-        fail 'Usage: bash ROS1/scripts/run_demo.sh [--course|--course-delivery] (always restarts the demo)'
+        fail 'Usage: bash ROS1/scripts/run_demo.sh [--course|--course-delivery] [--dashboard] (always restarts the demo)'
     fi
+    [[ "$DASHBOARD" == false || "${DEMO_PROFILE:-warehouse}" == course-delivery ]] ||
+        fail '--dashboard is supported with --course-delivery.'
     configure_demo_profile
     [[ "$(uname -s)" == Linux ]] || fail 'This launcher supports native Linux with ROS Noetic or Distrobox.'
     if grep -qi microsoft /proc/version; then fail 'Use the documented Windows/WSL workflow; this launcher opens host Linux Unity.'; fi
@@ -75,6 +87,7 @@ check_dependencies() {
     validate_camera_workspace
     select_ros_environment
     check_ros_python_dependencies
+    if [[ "$DASHBOARD" == true ]]; then check_dashboard_dependencies; fi
 }
 
 check_available_resources() {
@@ -232,6 +245,7 @@ wait_for_detector
 
 echo '[4/4] Starting ROS camera delivery.'
 "${ROS_RUNNER[@]}" "$RUN_DIR/start_ros.sh" "$PROJECT_ROOT" "$WORKSPACE" "$RUN_DIR" "$DEMO_CONFIG" "$DEMO_LAUNCH" \
+    "$DASHBOARD" \
     > "$RUN_DIR/ros-supervisor.log" 2>&1 8>&- 9>&- &
 ROS_WRAPPER_PID=$!
 wait_for_ros
@@ -239,6 +253,7 @@ wait_for_ros
 flock -u 8
 exec 8>&-
 echo '[READY] Press Play in Unity. Keep this terminal open; Ctrl+C stops ROS and YOLO and leaves Unity open.'
+[[ "$DASHBOARD" == false ]] || echo '[DASHBOARD] http://127.0.0.1:10002'
 tail -n +1 -F "$RUN_DIR/monitor.log" 9>&- &
 LOG_TAIL_PID=$!
 while kill -0 "$ROS_WRAPPER_PID" 2>/dev/null; do

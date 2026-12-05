@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Course Monitor · Drone Sorting</title>
+  <meta name="description" content="Warehouse course map and measured physical drone telemetry for the Unity + ROS project.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/styles.css?v=course-atlas-3">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m11 11 10 10m0-10L11 21"/><circle cx="8" cy="8" r="5"/><circle cx="24" cy="8" r="5"/><circle cx="8" cy="24" r="5"/><circle cx="24" cy="24" r="5"/><path d="m16 12 4 4-4 4-4-4z"/></svg>
+      <div><strong>Drone Sorting<span class="brand-divider">/</span><span class="brand-view">Course Monitor</span></strong><span class="brand-description">Unity + ROS · Two-warehouse delivery</span></div>
+    </div>
+    <div class="connection">
+      <span id="connection" class="badge" role="status">Connecting</span>
+      <span id="trial">No trial</span>
+      <button id="fullscreen" class="quiet" type="button" aria-label="Toggle full screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg><span>Full screen</span></button>
+    </div>
+  </header>
+  <main>
+    <section class="map-panel" aria-labelledby="course-heading">
+      <div class="panel-heading">
+        <div class="map-title"><h1 id="course-heading">Warehouse course</h1><span id="map-state" class="map-state">Awaiting telemetry</span></div>
+        <div class="map-controls" role="group" aria-label="Map controls">
+          <button id="fit" type="button" title="Fit the delivery route (0)">Fit route</button>
+          <button id="whole" type="button">Whole course</button>
+          <span class="control-divider" aria-hidden="true"></span>
+          <button id="zoom-out" class="icon-button" type="button" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button>
+          <button id="zoom-in" class="icon-button" type="button" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"/></svg></button>
+          <button id="follow" type="button" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5"/><path d="M10 2v3m0 10v3M2 10h3m10 0h3"/></svg>Follow drone</button>
+        </div>
+      </div>
+      <div class="map-container" id="map-container">
+        <svg id="course-map" role="img" aria-labelledby="map-title map-description" tabindex="0">
+          <title id="map-title">Warehouse course and observed drone trail</title>
+          <desc id="map-description">Top view in ROS warehouse coordinates. X increases right; Y increases up. Warehouse A contains pickup, Warehouse B contains dropoff. Drag to pan, scroll to zoom, use arrow keys to pan, plus and minus to zoom, or zero to fit the route.</desc>
+          <defs>
+            <pattern id="grid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#d9e2d9" stroke-width=".055"/></pattern>
+            <pattern id="overhead" width=".8" height=".8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" x2="0" y2=".8" stroke="#7c8c80" stroke-width=".14"/></pattern>
+          </defs>
+          <g id="map-background"></g>
+          <g id="map-trail"></g>
+          <g id="map-labels"></g>
+          <g id="map-destination"></g>
+          <g id="map-drone" hidden>
+            <circle r="24" class="drone-halo"/>
+            <g class="drone-body"><path d="m-9-9 18 18m0-18L-9 9"/><circle cx="-9" cy="-9" r="5"/><circle cx="9" cy="-9" r="5"/><circle cx="-9" cy="9" r="5"/><circle cx="9" cy="9" r="5"/><path class="drone-core" d="m0-7 7 7-7 7-7-7z"/></g>
+            <path id="travel-arrow" d="M0-33L-5-24H5Z"/>
+            <text x="32" y="5" class="drone-label">Drone</text>
+          </g>
+        </svg>
+        <div id="map-warning" class="map-warning" role="status" hidden></div>
+        <span class="map-hint">Drag to pan · Scroll to zoom</span>
+      </div>
+      <div class="map-reference"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 26V5l-4 5m4-5 4 5M10 26h18l-5-4m5 4-5 4"/></svg><div><strong>+Y up · +X right</strong><span id="scale">5 m grid</span></div></div>
+      <footer class="legend" aria-label="Map legend">
+        <span><i class="legend-drone"></i>Drone</span><span><i class="legend-trail"></i>Observed trail</span>
+        <span><i class="legend-pickup"></i>Pickup</span><span><i class="legend-dropoff"></i>Dropoff</span>
+        <span><i class="legend-obstacle"></i>Obstacle</span><span><i class="legend-overhead"></i>Overhead</span>
+      </footer>
+    </section>
+    <aside class="telemetry-panel" aria-labelledby="telemetry-heading">
+      <div class="telemetry-title"><h2 id="telemetry-heading">Flight telemetry</h2><span id="source-age">No source</span></div>
+      <div class="flight-status"><span class="status-mark" id="status-mark"></span><div><h3 id="motion">Awaiting drone</h3><p id="phase">Start a supported ROS workflow and press Play.</p></div></div>
+      <div class="timing"><div class="timing-row"><span id="timer-label">Navigation time</span><strong id="navigation-time">—:—</strong></div><p id="delivery-time">Delivery time —</p></div>
+      <div class="metric-grid">
+        <div class="metric"><span>Measured speed</span><div><strong id="speed">—</strong><span class="unit">m/s</span></div><small>3D · wall time</small></div>
+        <div class="metric"><span>Distance travelled</span><div><strong id="distance">—</strong><span class="unit">m</span></div><small id="distance-note">m · sampled 3D path</small></div>
+        <div class="metric"><span>Travel direction</span><div><strong id="direction">—</strong></div><small>from +Y toward +X</small></div>
+        <div class="metric"><span>Altitude</span><div><strong id="altitude">—</strong><span class="unit">m</span></div><small id="vertical">m · drone root</small></div>
+      </div>
+      <div class="detail-section"><div><span>To destination</span><strong id="remaining">—</strong></div><p>Straight-line distance</p><div class="position"><span>Position · metres</span><code id="position">X — &nbsp; Y — &nbsp; Z —</code></div></div>
+      <div class="observation"><h3>Course observations</h3><p id="physical">Waiting for physical course feedback.</p><p id="reason">View controls do not move the drone.</p></div>
+      <div id="warnings" class="warnings" aria-live="polite" hidden></div>
+    </aside>
+  </main>
+  <footer class="page-footer"><span>ROS warehouse frame · X/Y horizontal, Z up</span><span>Display layout · not a clearance approval</span><span id="feed" role="status">Read-only local observer</span></footer>
+  <script type="module" src="/assets/app.js?v=course-atlas-4"></script>
+</body>
+</html>

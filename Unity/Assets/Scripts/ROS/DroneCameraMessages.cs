@@ -56,9 +56,7 @@ public static class DroneCameraMessages
 
         // Swapping world Y/Z reflects handedness. Convert basis vectors, not
         // quaternion components. Body axes: forward=-Unity Z, left=Unity X, up=Y.
-        Quaternion bodyRotation = Quaternion.LookRotation(
-            ToRosWorld(droneRotation * Vector3.up),
-            ToRosWorld(droneRotation * Vector3.right));
+        Quaternion bodyRotation = ToRosBodyRotation(droneRotation);
         // Optical axes: right=Unity X, down=-Unity Y, forward=Unity Z.
         Quaternion opticalRotation = Quaternion.LookRotation(
             ToRosWorld(frame.CameraRotation * Vector3.forward),
@@ -87,6 +85,13 @@ public static class DroneCameraMessages
     public static Vector3 ToRosWorld(Vector3 unityPosition)
     {
         return new Vector3(unityPosition.x, unityPosition.z, unityPosition.y);
+    }
+
+    public static Quaternion ToRosBodyRotation(Quaternion unityRotation)
+    {
+        // ROS body axes: forward=-Unity Z, left=Unity X, up=Unity Y.
+        return Quaternion.LookRotation(ToRosWorld(unityRotation * Vector3.up),
+            ToRosWorld(unityRotation * Vector3.right));
     }
 
     private static CameraInfoMsg Calibration(Camera camera, int width, int height, HeaderMsg header)

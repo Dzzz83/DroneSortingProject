@@ -1,6 +1,7 @@
 """ROS topic names shared by the drone sorting nodes."""
 
 CURRENT_POSITION = "/drone/current_position"
+TELEMETRY = "/drone/telemetry"
 # ROS-only atomic mission/navigation instruction (std_msgs/String JSON).
 MOVEMENT_REQUEST = "/drone/movement_request"
 TARGET_POSITION = "/drone/target_position"

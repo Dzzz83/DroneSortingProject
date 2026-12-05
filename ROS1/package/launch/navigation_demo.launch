@@ -4,6 +4,8 @@
     <arg name="speed" default="2.0" />
     <arg name="reset_on_start" default="true" />
     <arg name="timeout" default="900.0" />
+    <arg name="dashboard" default="false" />
+    <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
     <include file="$(find drone_sorting)/launch/depth_mapping.launch">
         <arg name="volume_scan" value="true" />
         <arg name="allow_vertical" value="true" />

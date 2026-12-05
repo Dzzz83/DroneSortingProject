@@ -12,6 +12,7 @@ setup_args = generate_distutils_setup(
         "drone_sorting.perception",
         "drone_sorting.mapping",
         "drone_sorting.navigation",
+        "drone_sorting.dashboard",
     ],
     package_dir={"": "python"},
 )

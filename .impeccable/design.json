@@ -1,0 +1,383 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T10:33:58.801Z",
+  "title": "Design System: Drone Sorting Course Monitor",
+  "extensions": {
+    "colorMeta": {
+      "forest": {
+        "role": "primary",
+        "displayName": "Deep Forest",
+        "tonalRamp": [
+          "oklch(15% 0.0183 169.96)",
+          "oklch(26% 0.0316 169.96)",
+          "oklch(38% 0.0463 169.96)",
+          "oklch(50% 0.0487 169.96)",
+          "oklch(62% 0.0487 169.96)",
+          "oklch(74% 0.0487 169.96)",
+          "oklch(86% 0.0273 169.96)",
+          "oklch(95% 0.0097 169.96)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Dark Green Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0145 169.02)",
+          "oklch(26% 0.0252 169.02)",
+          "oklch(38% 0.0368 169.02)",
+          "oklch(50% 0.0388 169.02)",
+          "oklch(62% 0.0388 169.02)",
+          "oklch(74% 0.0388 169.02)",
+          "oklch(86% 0.0217 169.02)",
+          "oklch(95% 0.0078 169.02)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Green",
+        "tonalRamp": [
+          "oklch(15% 0.0107 159.81)",
+          "oklch(26% 0.0186 159.81)",
+          "oklch(38% 0.0272 159.81)",
+          "oklch(50% 0.0286 159.81)",
+          "oklch(62% 0.0286 159.81)",
+          "oklch(74% 0.0286 159.81)",
+          "oklch(86% 0.0160 159.81)",
+          "oklch(95% 0.0057 159.81)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "White Paper",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.88)",
+          "oklch(26% 0.0000 89.88)",
+          "oklch(38% 0.0000 89.88)",
+          "oklch(50% 0.0000 89.88)",
+          "oklch(62% 0.0000 89.88)",
+          "oklch(74% 0.0000 89.88)",
+          "oklch(86% 0.0000 89.88)",
+          "oklch(95% 0.0000 89.88)"
+        ]
+      },
+      "canvas": {
+        "role": "primary",
+        "displayName": "Mineral Canvas",
+        "tonalRamp": [
+          "oklch(15% 0.0038 131.36)",
+          "oklch(26% 0.0066 131.36)",
+          "oklch(38% 0.0096 131.36)",
+          "oklch(50% 0.0102 131.36)",
+          "oklch(62% 0.0102 131.36)",
+          "oklch(74% 0.0102 131.36)",
+          "oklch(86% 0.0057 131.36)",
+          "oklch(95% 0.0020 131.36)"
+        ]
+      },
+      "page": {
+        "role": "neutral",
+        "displayName": "Page Green",
+        "tonalRamp": [
+          "oklch(15% 0.0041 149.86)",
+          "oklch(26% 0.0071 149.86)",
+          "oklch(38% 0.0104 149.86)",
+          "oklch(50% 0.0109 149.86)",
+          "oklch(62% 0.0109 149.86)",
+          "oklch(74% 0.0109 149.86)",
+          "oklch(86% 0.0061 149.86)",
+          "oklch(95% 0.0022 149.86)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "tonalRamp": [
+          "oklch(15% 0.0057 151.75)",
+          "oklch(26% 0.0099 151.75)",
+          "oklch(38% 0.0144 151.75)",
+          "oklch(50% 0.0152 151.75)",
+          "oklch(62% 0.0152 151.75)",
+          "oklch(74% 0.0152 151.75)",
+          "oklch(86% 0.0085 151.75)",
+          "oklch(95% 0.0030 151.75)"
+        ]
+      },
+      "panel-border": {
+        "role": "neutral",
+        "displayName": "Panel Border",
+        "tonalRamp": [
+          "oklch(15% 0.0073 152.77)",
+          "oklch(26% 0.0127 152.77)",
+          "oklch(38% 0.0185 152.77)",
+          "oklch(50% 0.0195 152.77)",
+          "oklch(62% 0.0195 152.77)",
+          "oklch(74% 0.0195 152.77)",
+          "oklch(86% 0.0109 152.77)",
+          "oklch(95% 0.0039 152.77)"
+        ]
+      },
+      "trail": {
+        "role": "secondary",
+        "displayName": "Cobalt Trail",
+        "tonalRamp": [
+          "oklch(15% 0.0743 262.78)",
+          "oklch(26% 0.1289 262.78)",
+          "oklch(38% 0.1883 262.78)",
+          "oklch(50% 0.1983 262.78)",
+          "oklch(62% 0.1983 262.78)",
+          "oklch(74% 0.1983 262.78)",
+          "oklch(86% 0.1110 262.78)",
+          "oklch(95% 0.0397 262.78)"
+        ]
+      },
+      "drone": {
+        "role": "secondary",
+        "displayName": "Burnt Orange",
+        "tonalRamp": [
+          "oklch(15% 0.0622 39.19)",
+          "oklch(26% 0.1077 39.19)",
+          "oklch(38% 0.1575 39.19)",
+          "oklch(50% 0.1658 39.19)",
+          "oklch(62% 0.1658 39.19)",
+          "oklch(74% 0.1658 39.19)",
+          "oklch(86% 0.0928 39.19)",
+          "oklch(95% 0.0332 39.19)"
+        ]
+      },
+      "dropoff": {
+        "role": "secondary",
+        "displayName": "Destination Green",
+        "tonalRamp": [
+          "oklch(15% 0.0366 167.46)",
+          "oklch(26% 0.0634 167.46)",
+          "oklch(38% 0.0927 167.46)",
+          "oklch(50% 0.0976 167.46)",
+          "oklch(62% 0.0976 167.46)",
+          "oklch(74% 0.0976 167.46)",
+          "oklch(86% 0.0546 167.46)",
+          "oklch(95% 0.0195 167.46)"
+        ]
+      },
+      "obstacle": {
+        "role": "neutral",
+        "displayName": "Obstacle",
+        "tonalRamp": [
+          "oklch(15% 0.0087 151.57)",
+          "oklch(26% 0.0151 151.57)",
+          "oklch(38% 0.0221 151.57)",
+          "oklch(50% 0.0233 151.57)",
+          "oklch(62% 0.0233 151.57)",
+          "oklch(74% 0.0233 151.57)",
+          "oklch(86% 0.0130 151.57)",
+          "oklch(95% 0.0047 151.57)"
+        ]
+      },
+      "obstacle-border": {
+        "role": "neutral",
+        "displayName": "Obstacle Border",
+        "tonalRamp": [
+          "oklch(15% 0.0105 157.84)",
+          "oklch(26% 0.0181 157.84)",
+          "oklch(38% 0.0265 157.84)",
+          "oklch(50% 0.0279 157.84)",
+          "oklch(62% 0.0279 157.84)",
+          "oklch(74% 0.0279 157.84)",
+          "oklch(86% 0.0156 157.84)",
+          "oklch(95% 0.0056 157.84)"
+        ]
+      },
+      "wall": {
+        "role": "neutral",
+        "displayName": "Wall",
+        "tonalRamp": [
+          "oklch(15% 0.0152 161.14)",
+          "oklch(26% 0.0263 161.14)",
+          "oklch(38% 0.0385 161.14)",
+          "oklch(50% 0.0405 161.14)",
+          "oklch(62% 0.0405 161.14)",
+          "oklch(74% 0.0405 161.14)",
+          "oklch(86% 0.0227 161.14)",
+          "oklch(95% 0.0081 161.14)"
+        ]
+      },
+      "warning-bg": {
+        "role": "neutral",
+        "displayName": "Warning Background",
+        "tonalRamp": [
+          "oklch(15% 0.0113 83.63)",
+          "oklch(26% 0.0195 83.63)",
+          "oklch(38% 0.0285 83.63)",
+          "oklch(50% 0.0300 83.63)",
+          "oklch(62% 0.0300 83.63)",
+          "oklch(74% 0.0300 83.63)",
+          "oklch(86% 0.0168 83.63)",
+          "oklch(95% 0.0060 83.63)"
+        ]
+      },
+      "warning-ink": {
+        "role": "neutral",
+        "displayName": "Warning Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0337 62.86)",
+          "oklch(26% 0.0585 62.86)",
+          "oklch(38% 0.0855 62.86)",
+          "oklch(50% 0.0900 62.86)",
+          "oklch(62% 0.0900 62.86)",
+          "oklch(74% 0.0900 62.86)",
+          "oklch(86% 0.0504 62.86)",
+          "oklch(95% 0.0180 62.86)"
+        ]
+      },
+      "focus": {
+        "role": "secondary",
+        "displayName": "Focus Amber",
+        "tonalRamp": [
+          "oklch(15% 0.0529 61.07)",
+          "oklch(26% 0.0917 61.07)",
+          "oklch(38% 0.1340 61.07)",
+          "oklch(50% 0.1410 61.07)",
+          "oklch(62% 0.1410 61.07)",
+          "oklch(74% 0.1410 61.07)",
+          "oklch(86% 0.0790 61.07)",
+          "oklch(95% 0.0282 61.07)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Map heading and flight status."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Telemetry section heading."
+      },
+      "timer": {
+        "displayName": "Timer",
+        "purpose": "Right-aligned navigation duration."
+      },
+      "measurement": {
+        "displayName": "Measurement",
+        "purpose": "Measured flight values with separate units."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Controls and explanations."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Metric labels and source age."
+      },
+      "coordinate": {
+        "displayName": "Coordinate",
+        "purpose": "Wrapping X/Y/Z position values."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "control-color-transition",
+        "value": "background-color 160ms ease-out, border-color 160ms ease-out",
+        "purpose": "View control hover; disabled by prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1600px"
+      },
+      {
+        "name": "compact-heading",
+        "value": "1100px"
+      },
+      {
+        "name": "stacked",
+        "value": "760px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Map action",
+      "kind": "button",
+      "refersTo": "map-action",
+      "description": "Compact view action with hover and keyboard focus.",
+      "html": "<button class=\"ds-action\">Fit route</button>",
+      "css": ".ds-action { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:7px 11px; border:1px solid #bdcdc1; border-radius:6px; background:white; color:var(--ink, #203c32); font-family:\"Source Sans 3\", \"Segoe UI\", ui-sans-serif, system-ui, sans-serif; font-size:.8125rem; font-weight:600; white-space:nowrap; cursor:pointer; transition:background-color 160ms ease-out,border-color 160ms ease-out; } .ds-action:hover { background:#e8f0e9; border-color:#668976; } .ds-action[aria-pressed=\"true\"] { background:var(--forest, #183e32); border-color:var(--forest, #183e32); color:white; } .ds-action:focus-visible { outline:3px solid #d07c24; outline-offset:3px; } .ds-action svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; } @media(prefers-reduced-motion:reduce) { .ds-action { transition:none; } }"
+    },
+    {
+      "name": "Selected view toggle",
+      "kind": "button",
+      "refersTo": "map-action-selected",
+      "description": "The pressed Follow drone view toggle; it changes the map view only.",
+      "html": "<button class=\"ds-action\" aria-pressed=\"true\"><svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><circle cx=\"10\" cy=\"10\" r=\"5\"/><path d=\"M10 2v3m0 10v3M2 10h3m10 0h3\"/></svg>Follow drone</button>",
+      "css": ".ds-action { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:7px 11px; border:1px solid #bdcdc1; border-radius:6px; background:white; color:var(--ink, #203c32); font-family:\"Source Sans 3\", \"Segoe UI\", ui-sans-serif, system-ui, sans-serif; font-size:.8125rem; font-weight:600; white-space:nowrap; cursor:pointer; transition:background-color 160ms ease-out,border-color 160ms ease-out; } .ds-action:hover { background:#e8f0e9; border-color:#668976; } .ds-action[aria-pressed=\"true\"] { background:var(--forest, #183e32); border-color:var(--forest, #183e32); color:white; } .ds-action:focus-visible { outline:3px solid #d07c24; outline-offset:3px; } .ds-action svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; } @media(prefers-reduced-motion:reduce) { .ds-action { transition:none; } }"
+    },
+    {
+      "name": "Header action",
+      "kind": "button",
+      "refersTo": "header-action",
+      "description": "Transparent action on the forest header, shown in its dark context.",
+      "html": "<div class=\"ds-header-context\"><button class=\"ds-action ds-quiet\">Fullscreen</button></div>",
+      "css": ".ds-action { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:7px 11px; border:1px solid #bdcdc1; border-radius:6px; background:white; color:var(--ink, #203c32); font-family:\"Source Sans 3\", \"Segoe UI\", ui-sans-serif, system-ui, sans-serif; font-size:.8125rem; font-weight:600; white-space:nowrap; cursor:pointer; transition:background-color 160ms ease-out,border-color 160ms ease-out; } .ds-action:hover { background:#e8f0e9; border-color:#668976; } .ds-action[aria-pressed=\"true\"] { background:var(--forest, #183e32); border-color:var(--forest, #183e32); color:white; } .ds-action:focus-visible { outline:3px solid #d07c24; outline-offset:3px; } .ds-action svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; } @media(prefers-reduced-motion:reduce) { .ds-action { transition:none; } } .ds-header-context { padding:16px; background:var(--forest, #183e32); } .ds-quiet { color:#e3eee6; background:transparent; border-color:#6e9380; } .ds-quiet:hover { background:#2e5544; border-color:#c1d9c8; }"
+    },
+    {
+      "name": "Connection badge",
+      "kind": "chip",
+      "refersTo": "connection-badge",
+      "description": "Text and a state dot communicate connection health; this badge is not interactive.",
+      "html": "<div class=\"ds-header-context\"><span class=\"ds-badge ds-live\">Connected</span></div>",
+      "css": ".ds-header-context { padding:16px; background:var(--forest, #183e32); } .ds-badge { display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border:1px solid #759a86; border-radius:5px; color:#e4eee6; white-space:nowrap; font-family:\"Source Sans 3\", \"Segoe UI\", ui-sans-serif, system-ui, sans-serif; font-size:.8125rem; } .ds-badge::before { content:\"\"; width:6px; height:6px; border-radius:50%; background:#b7c9bd; } .ds-badge.ds-live::before { background:#a9e5b3; } .ds-badge.ds-lost { color:#ffe0ad; border-color:#c5975c; } .ds-badge.ds-lost::before { background:#ffcf85; }"
+    },
+    {
+      "name": "Telemetry rail",
+      "kind": "card",
+      "refersTo": "telemetry-panel",
+      "description": "The actual rail grouping: title, source age, flight state, timer and two-column measured values. Values here are illustrative.",
+      "html": "<aside class=\"ds-telemetry\" aria-label=\"Flight telemetry example\"><div class=\"ds-telemetry-title\"><h2>Flight telemetry</h2><span>0.04 s old</span></div><div class=\"ds-flight-status\"><span class=\"ds-status-mark ds-moving\"></span><div><h3>Moving</h3><p>Approaching delivery</p></div></div><div class=\"ds-timing\"><div class=\"ds-timing-row\"><span>Navigation time</span><strong>01:24</strong></div><p>Delivery time 01:31</p></div><div class=\"ds-metric-grid\"><div class=\"ds-metric\"><span>Measured speed</span><div><strong>1.20</strong><span class=\"ds-unit\">m/s</span></div><small>3D · wall time</small></div><div class=\"ds-metric\"><span>Distance travelled</span><div><strong>42.3</strong><span class=\"ds-unit\">m</span></div><small>m · sampled 3D path</small></div></div></aside>",
+      "css": ".ds-telemetry { width:246px; min-width:0; overflow-y:auto; background:white; border:1px solid #cbd8ce; border-radius:var(--radius, 12px); padding:20px; color:var(--ink, #203c32); font-family:\"Source Sans 3\", \"Segoe UI\", ui-sans-serif, system-ui, sans-serif; font-variant-numeric:tabular-nums; scrollbar-width:thin; scrollbar-color:#9eb6a5 #f0f4ee; } .ds-telemetry-title { display:flex; justify-content:space-between; align-items:baseline; gap:8px; } .ds-telemetry-title h2 { margin:0; font-size:.9375rem; font-weight:650; } .ds-telemetry-title>span { font-size:.75rem; color:var(--muted, #586b60); white-space:nowrap; } .ds-flight-status { display:flex; align-items:flex-start; gap:10px; padding:20px 0; } .ds-status-mark { width:8px; height:8px; flex-shrink:0; margin-top:8px; border-radius:50%; background:#8b9d90; } .ds-status-mark.ds-moving { background:#248261; } .ds-flight-status h3 { margin:0; font-size:1.25rem; letter-spacing:-.025em; font-weight:650; line-height:1.3; } .ds-flight-status p { margin:4px 0 0; color:var(--muted, #586b60); font-size:.8125rem; line-height:1.5; } .ds-timing { padding:16px 0; border-top:1px solid var(--line, #d6e0d8); border-bottom:1px solid var(--line, #d6e0d8); } .ds-timing-row { display:flex; align-items:center; justify-content:space-between; gap:12px; } .ds-timing-row>span { font-size:.8125rem; color:var(--muted, #586b60); } .ds-timing-row strong { font-size:2rem; line-height:1.1; letter-spacing:-.025em; font-weight:600; } .ds-timing p { margin:8px 0 0; font-size:.8125rem; color:var(--muted, #586b60); text-align:right; } .ds-metric-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px 12px; padding:22px 0; } .ds-metric { min-width:0; } .ds-metric>span { display:block; font-size:.75rem; color:var(--muted, #586b60); margin-bottom:5px; } .ds-metric>div { display:flex; align-items:baseline; gap:5px; } .ds-metric strong { font-size:1.75rem; line-height:1.2; font-weight:600; letter-spacing:-.025em; } .ds-unit { color:#526c5b; font-size:.8125rem; } .ds-metric small { display:block; margin-top:4px; color:var(--muted, #586b60); font-size:.6875rem; line-height:1.4; } @media(min-width:1600px) { .ds-telemetry { width:270px; padding:24px; } .ds-metric-grid { padding:28px 0; gap:28px 16px; } .ds-metric>span { font-size:.8125rem; } .ds-metric small { font-size:.75rem; } .ds-flight-status { padding:28px 0; } .ds-metric strong { font-size:2rem; } } @media(max-width:760px) { .ds-metric-grid { gap:24px; } .ds-metric small { font-size:.75rem; } }"
+    },
+    {
+      "name": "Map legend",
+      "kind": "custom",
+      "refersTo": "map-legend",
+      "description": "Labelled markers match the course map, including the observed trail and hatched overhead geometry.",
+      "html": "<div class=\"ds-legend\" aria-label=\"Map legend\"><span><i class=\"ds-legend-drone\"></i>Drone</span><span><i class=\"ds-legend-trail\"></i>Observed trail</span><span><i class=\"ds-legend-pickup\"></i>Pickup</span><span><i class=\"ds-legend-dropoff\"></i>Dropoff</span><span><i class=\"ds-legend-obstacle\"></i>Obstacle</span><span><i class=\"ds-legend-overhead\"></i>Overhead</span></div>",
+      "css": ".ds-legend { display:flex; justify-content:center; flex-wrap:wrap; align-items:center; gap:20px; padding:13px 16px; border-top:1px solid var(--line, #d6e0d8); background:white; color:#4e6658; font-family:\"Source Sans 3\", \"Segoe UI\", ui-sans-serif, system-ui, sans-serif; font-size:.8125rem; } .ds-legend span { display:inline-flex; gap:7px; align-items:center; } .ds-legend i { box-sizing:border-box; display:inline-block; width:12px; height:12px; flex-shrink:0; } .ds-legend-drone { border:2px solid var(--drone, #c84e20); border-radius:50%; background:#fff4df; } .ds-legend-trail { height:4px !important; width:18px !important; background:var(--trail, #245dd8); border-radius:2px; } .ds-legend-pickup { background:var(--drone, #c84e20); transform:rotate(45deg); width:9px !important; height:9px !important; margin:0 2px; } .ds-legend-dropoff { background:var(--dropoff, #18795c); border-radius:2px; } .ds-legend-obstacle { background:#bac9bd; border:1px solid #84978b; } .ds-legend-overhead { background:repeating-linear-gradient(45deg,transparent 0 3px,#7c8c80 3px 4px); border:1px solid #8b9b8e; } @media(max-width:1100px) { .ds-legend { gap:12px; font-size:.75rem; } } @media(max-width:760px) { .ds-legend { gap:10px 16px; padding:12px; } }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Course Atlas",
+    "overview": "This system describes the implemented dashboard in `ROS1/package/web/dashboard/`. It does not govern the Unity interface or other project workflows. The reference implementation is the buildless HTML, CSS and SVG dashboard; its surface brief is `.impeccable/surfaces/ros1-package-web-dashboard.md`.\n\nThe map carries the visual weight. A forest header anchors a pale mineral map and a compact white telemetry rail. Plain labels, tabular measurements and geometric markers support an operating screen that must remain readable during a demonstration.",
+    "keyCharacteristics": [
+      "Map-led composition with supporting telemetry.",
+      "Forest and mineral greens with distinct movement and checkpoint colors.",
+      "Flat bordered panels, compact controls and screen-sized map annotations.",
+      "Self-hosted humanist sans typography with tabular numbers and explicit units."
+    ],
+    "rules": [
+      {
+        "name": "The Semantic Map Rule",
+        "body": "Keep cobalt for the observed trail, orange for the drone and pickup, and destination green for dropoff. Pair these roles with visible labels and different shapes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Flat Separation Rule",
+        "body": "Separate dashboard groups through borders, spacing and surface tone.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** retain labelled, shape-distinct markers and the matching legend.",
+      "**Do** preserve units, tabular numbers, source age and explicit missing-data states.",
+      "**Do** keep the map dominant and telemetry grouped by thin dividers.",
+      "**Do** preserve keyboard access, visible focus and reduced-motion behavior."
+    ],
+    "donts": [
+      "**Don't** interchange trail, drone/pickup and dropoff colors.",
+      "**Don't** add decorative shadows or illustrative rasters to these operating surfaces.",
+      "**Don't** imply that view controls move the drone or that recorded data is live.",
+      "**Don't** present incomplete observations or display geometry as verified physical success or clearance."
+    ]
+  }
+}

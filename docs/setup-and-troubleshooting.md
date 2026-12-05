@@ -57,6 +57,13 @@ they use container `ros-noetic`. To override that choice, set `ROS_ENVIRONMENT`
 to `native` or `distrobox`; set `ROS_CONTAINER` to use another container name.
 Use the same values for setup and launch.
 
+If container entry fails with `newuidmap: Could not set caps`, retry from a normal
+host terminal and inspect the host's rootless-container/user-namespace setup.
+The agent environment encountered this before ROS or Pyright could start on
+2026-12-05. It does not establish that the existing ROS installation is missing.
+Do not accept a prompt to create a replacement container as a repair for this
+permission failure.
+
 ROS Noetic is end-of-life. The image tag and operating-system packages are not
 locked snapshots. See [ROS Noetic status](https://discourse.ros.org/t/ros-noetic-end-of-life-may-31-2025/43160).
 
@@ -130,7 +137,7 @@ fresh log. License recovery alone does not verify the ROS/Unity mission.
 The license blocker was resolved before the recorded December 4 acceptance runs.
 The later combined-delivery slowdown was also fixed and passed both final runs;
 see [recorded findings](FINDINGS.md#implementation-verification) and
-[the completed plan](PLAN.md).
+[the completed plan](plans/completed-delivery-performance.md).
 
 ## NVIDIA GPU inference
 
@@ -202,7 +209,15 @@ Acceptance traces are retained separately under ignored
 not remove. Copy needed logs there or another evidence folder before restarting.
 
 If a port is unavailable, identify its owner before stopping it. The demo needs
-ports `11311`, `10000`, and `10001`; it refuses to terminate unrelated services.
+ports `11311`, `10000`, and `10001`; the optional dashboard also checks `10002`.
+It refuses to terminate unrelated services. A manually opened recorded preview
+may use another port; it is not a live ROS source or a supported replay workflow.
+
+For dashboard dependency installation, launch flags, map export and stale/layout
+warnings, see [README's dashboard section](../README.md#live-course-dashboard).
+The optional dependency is installed in Noetic, independently of host detector
+Python. A missing dependency, invalid map or occupied port fails an explicit
+dashboard startup request; an observer failure after startup does not stop flight.
 
 ## Other paths
 

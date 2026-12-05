@@ -1,6 +1,7 @@
 """ROS transport and scene startup for the standalone navigation demo."""
 import json
 import math
+from typing import Any, Dict
 
 import rospy
 from geometry_msgs.msg import Point
@@ -8,6 +9,7 @@ from std_msgs.msg import Bool, String
 from drone_sorting.interfaces import ros_topics as topics
 from drone_sorting.navigation.guidance import NavigationGuidance
 from drone_sorting.interfaces.movement_request import MovementRequest
+from drone_sorting.interfaces.run_observation import RunObservation
 
 
 def _read_float_parameter(name: str, default: float) -> float:
@@ -26,6 +28,7 @@ class NavigationDemo:
             arrival_tolerance=_read_float_parameter('arrival_tolerance', .15),
         )
         reset_on_start = rospy.get_param('~reset_on_start', True)
+        self.run_observation = RunObservation("navigation", self.guidance.destination)
         if not isinstance(reset_on_start, bool):
             raise ValueError("Parameter ~reset_on_start must be true or false")
         self.reset_on_start = reset_on_start
@@ -57,6 +60,7 @@ class NavigationDemo:
         except (ValueError, KeyError, TypeError):
             return
         previous_sequence = self.guidance.reset_sequence
+        self.run_observation.bind(data, allow_reset=previous_sequence != sequence)
         self.guidance.receive_course(sequence, data.get('collision_observed') is True, rospy.get_time())
         if (previous_sequence is not None and previous_sequence != sequence
                 and self.reset_requested_sequence is not None):
@@ -69,7 +73,11 @@ class NavigationDemo:
             self.reset_requested_sequence = self.guidance.reset_sequence
             self.reset_sent_time = now
             self.reset_publisher.publish(String('RESET'))
-        target, status = self.guidance.update(now, waiting_for_reset=self.reset_on_start)
+        target, guidance_status = self.guidance.update(now, waiting_for_reset=self.reset_on_start)
+        status: Dict[str, Any] = dict(guidance_status)
+        status["stamp"] = now
+        status["run"] = self.run_observation.snapshot(
+            status["state"], self.guidance.started_time is not None, now)
         if target is not None:
             self.target_publisher.publish(Point(*target))
         position = self.guidance.position

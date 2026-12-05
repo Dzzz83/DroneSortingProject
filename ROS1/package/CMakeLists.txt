@@ -34,11 +34,12 @@ catkin_install_python(
     nodes/motion_controller.py
     nodes/perception.py
     nodes/mission.py
+    nodes/dashboard.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
 # Install runtime configuration alongside launch files.
 install(
-  DIRECTORY launch config
+  DIRECTORY launch config web
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )

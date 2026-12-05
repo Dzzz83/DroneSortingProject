@@ -2,6 +2,8 @@
     <!-- One package mission/controller and endpoint; ROS X/Y horizontal, Z up. -->
     <arg name="config" default="$(find drone_sorting)/config/course_delivery.yaml" />
     <arg name="depth_config" default="$(find drone_sorting)/config/course_delivery_depth.yaml" />
+    <arg name="dashboard" default="false" />
+    <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
     <include file="$(find drone_sorting)/launch/depth_mapping.launch">
         <arg name="config" value="$(arg depth_config)" />
         <arg name="volume_scan" value="true" />

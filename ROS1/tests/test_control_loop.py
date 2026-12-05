@@ -709,7 +709,7 @@ class ControlLoopTests(unittest.TestCase):
     def test_delivery_publishes_the_existing_public_mission_sequence(self):
         node = self.camera_node()
         node.position_received_time = 100
-        node.guidance = Mock(center=(32.8, 24, 0.3))
+        node.guidance = Mock(center=(32.8, 24, 0.3), stage="PICKUP")
         for phase in ("APPROACH", "WAIT_FOR_PICKUP", "LIFT", "CARRY_ASCEND", "CARRY",
                       "LOWER", "WAIT_FOR_DROP", "SETTLE", "COMPLETE"):
             node.guidance.phase = phase
@@ -734,7 +734,7 @@ class ControlLoopTests(unittest.TestCase):
     def test_access_and_approach_publish_go_to_pickup_once(self):
         node = self.camera_node()
         node.position_received_time = 100
-        node.guidance = Mock(center=None)
+        node.guidance = Mock(center=None, stage="TRAVEL_TO_PICKUP")
         for phase in ("ASCEND_TO_OBSERVATION", "GO_TO_OBSERVATION", "HOVER", "OBSERVE", "APPROACH"):
             node.guidance.phase = phase
             node.guidance.update_command.return_value = {"phase": phase, "target": node.position,

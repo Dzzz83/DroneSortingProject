@@ -228,7 +228,7 @@ preserving acquisition timestamps, physical occlusion, measured envelopes and al
 safety limits. The sequence was to check real loaded coverage in a short fixture,
 profile processing if refresh still exceeded six seconds, then run regression
 checks and two full physical deliveries under the
-[acceptance criteria](PLAN.md#acceptance-criteria-and-results).
+[acceptance criteria](plans/completed-delivery-performance.md#acceptance-criteria-and-results).
 
 The diagnosis identified the dominant operational delay and a reproducible
 scheduling defect. The completed implementation and verification follow below. Exact

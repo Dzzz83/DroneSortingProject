@@ -1,0 +1,39 @@
+# Drone Sorting Project
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+The project presenter and an audience viewing a Unity + ROS warehouse-delivery demonstration. The dashboard should make the course and drone progress understandable at a glance, including on a presentation screen.
+
+## Product Purpose
+
+A local, read-only course monitor showing physical drone position, observed trail and measured telemetry alongside the existing simulation.
+
+## Operating Context
+
+The supported live service runs on port 10002 with combined delivery or navigation-only workflows. The existing port-10003 adapter presents saved physical flight data and must remain clearly labelled as a recorded preview.
+
+## Capabilities and Constraints
+
+- Preserve the buildless HTML/CSS/JavaScript/SVG stack and existing map controls, keyboard access, telemetry, units, data-quality warnings and reconnection behavior.
+- ROS coordinates are metres: X right, Y up, Z altitude. Equal map scale must be retained.
+- ROS owns movement and planning; Unity owns physical execution, sensing and package mechanics. The dashboard has no control authority.
+- The scene export is display geometry, never navigation input. Gaps and partial observations remain explicit.
+- Scope: redesign the existing dashboard, with map visibility and readable warehouse, pickup and dropoff labels ahead of supporting telemetry.
+
+## Evidence on Hand
+
+See README.md and docs/HANDOFF.md for supported behavior and recorded verification. The current preview uses saved delivery data; no new flight or performance outcome may be claimed from viewing it.
+
+## Accessibility & Inclusion
+
+Presentation-screen legibility, sufficient contrast, keyboard-operable controls and responsive layouts are required by this redesign brief. Do not rely on color alone to distinguish key map objects.
+
+## Open Decisions
+
+No standing branding or broader design-workflow preference was supplied. Visual direction for this dashboard was delegated to the implementing agent.

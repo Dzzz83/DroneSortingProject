@@ -17,6 +17,7 @@ public sealed class WarehouseCourse : MonoBehaviour
     public bool CollisionObserved { get; private set; }
     public string ContactName { get; private set; } = "";
     public int ResetSequence { get; private set; }
+    public string UnitySessionId { get; private set; }
     Vector3 droneStart, packageStart;
     Quaternion droneRotation, packageRotation;
     Rigidbody packageBody;
@@ -28,6 +29,8 @@ public sealed class WarehouseCourse : MonoBehaviour
     [Serializable]
     class Observation
     {
+        public string unity_session_id;
+        public double stamp_utc_s;
         public int reset_sequence;
         public bool package_attached, delivered, collision_observed;
         public string contact;
@@ -36,6 +39,7 @@ public sealed class WarehouseCourse : MonoBehaviour
 
     void Awake()
     {
+        UnitySessionId = Guid.NewGuid().ToString("N");
         if (!Application.isEditor)
         {
             // Recorder controls can take focus. The standalone course keeps
@@ -148,6 +152,8 @@ public sealed class WarehouseCourse : MonoBehaviour
         if (ros == null) return;
         Vector3 p = package.transform.position;
         ros.Publish(ObservationTopic, new StringMsg(JsonUtility.ToJson(new Observation {
+            unity_session_id = UnitySessionId,
+            stamp_utc_s = DroneTelemetryPublisher.UtcSeconds(),
             reset_sequence = ResetSequence, package_attached = drone.HeldPackage == package,
             delivered = Delivered, collision_observed = CollisionObserved, contact = ContactName,
             package_position = new Vector3(p.x, p.z, p.y)

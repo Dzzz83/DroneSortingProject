@@ -7,6 +7,7 @@ WORKSPACE="$2"
 RUN_DIR="$3"
 DEMO_CONFIG="${4:-$PROJECT_ROOT/ROS1/package/config/demo.yaml}"
 DEMO_LAUNCH="${5:-demo.launch}"
+DASHBOARD="${6:-false}"
 case "$DEMO_LAUNCH" in
     demo.launch|course_delivery.launch) ;;
     *) echo "[FAIL] Unsupported demo launch: $DEMO_LAUNCH" >&2; exit 1 ;;
@@ -37,7 +38,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 printf '%s\n' "$$" > "$RUN_DIR/ros-supervisor.pid"
 
-roslaunch --screen drone_sorting "$DEMO_LAUNCH" config:="$DEMO_CONFIG" > "$RUN_DIR/ros.log" 2>&1 &
+launch_arguments=(config:="$DEMO_CONFIG")
+if [[ "$DASHBOARD" == true ]]; then launch_arguments+=(dashboard:=true); fi
+roslaunch --screen drone_sorting "$DEMO_LAUNCH" "${launch_arguments[@]}" > "$RUN_DIR/ros.log" 2>&1 &
 LAUNCH_PID=$!
 
 required_nodes=(/unity_endpoint /package_perception /camera_pickup /motion_controller)

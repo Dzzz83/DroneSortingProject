@@ -17,6 +17,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipIf(roslaunch is None, "Requires ROS Noetic launch packages")
 class CourseDeliveryLaunchTests(unittest.TestCase):
+    def test_dashboard_is_optional_nonfatal_and_does_not_change_movement_parameters(self):
+        for launch in ('course_delivery.launch', 'navigation_demo.launch'):
+            with self.subTest(launch=launch):
+                baseline = self.resolve(launch)
+                enabled = self.resolve(launch, ['dashboard:=true'])
+                self.assertCountEqual([node.name for node in enabled.nodes],
+                                      [node.name for node in baseline.nodes] + ['course_dashboard'])
+                dashboard = next(node for node in enabled.nodes if node.name == 'course_dashboard')
+                self.assertFalse(dashboard.required)
+                for name, parameter in baseline.params.items():
+                    self.assertEqual(enabled.params[name].value, parameter.value)
+
+    def test_standalone_dashboard_launch_has_no_flight_nodes(self):
+        self.assertEqual([node.name for node in self.resolve('dashboard.launch').nodes], ['course_dashboard'])
+
     def resolve(self, launch, arguments=None):
         package_paths = [str(ROOT / 'ROS1/package'), str(ROOT / 'ROS1/build/ROS-TCP-Endpoint'),
                          '/opt/ros/noetic/share']
