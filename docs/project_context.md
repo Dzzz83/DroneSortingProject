@@ -21,51 +21,24 @@ separate host YOLO service; ROS calls it over HTTP (default port 10001).
 | --- | --- | --- |
 | Original package delivery | `ROS1/scripts/run_demo.sh` → `ROS1/package/launch/demo.launch`, `ROS1/package/config/demo.yaml` | `Unity/Assets/Scenes/MainWarehouse.unity`: perception, pickup, carry and release |
 | Course package pickup | Same launcher with `--course` → same launch, `ROS1/package/config/course.yaml` | `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`: currently `stop_after_pickup: true`; lift and hold |
-| Combined course delivery | Same launcher with `--course-delivery` → `ROS1/package/launch/course_delivery.launch`, `ROS1/package/config/course_delivery{,_depth}.yaml` | TwoWarehouseDelivery: measured loaded geometry; two full autonomous deliveries passed in Editor Play Mode |
+| Combined course delivery | Same launcher with `--course-delivery` → `ROS1/package/launch/course_delivery.launch`, `ROS1/package/config/course_delivery{,_depth}.yaml` | TwoWarehouseDelivery: measured loaded geometry and physical delivery confirmation |
 | Navigation only | `ROS1/scripts/run_navigation.sh` → `ROS1/package/launch/navigation_demo.launch` → `depth_mapping.launch`, `ROS1/package/config/depth_mapping.yaml` | TwoWarehouseDelivery: unloaded A-to-B depth navigation; no detector or package mission |
 
-Combined pickup → depth navigation → dropoff is implemented in a separate launch
-and passed two fresh full autonomous ROS/Unity deliveries. Measured carried-envelope configuration,
-self-return filtering and complementary calibrated depth views are implemented.
-Experimental `navigate_after_pickup` and `depth_after_pickup` default to false. The experimental
-mission ends in `HOLD_AT_DROPOFF`, without dropoff. Historical navigation successes
-do not establish repeatable collision-free operation after later changes. See
-[current status](../README.md#current-status-and-limitations) and [verification](verification.md#checks).
-The performance fixes passed two fresh final deliveries in 243.776 s and 259.409 s,
-with zero coverage HOLD and unchanged speed/safety limits. The
-[diagnosis and final evidence](FINDINGS.md#implementation-verification) explain the
-coordinated scans, map optimizations and acquisition/planning overlap.
-The [performance plan](plans/completed-delivery-performance.md) is complete;
-[human-review.md](human-review.md) indexes changes.
-Raw unloaded/attached bounds and Unity compilation were verified by physical
-fixtures after license recovery. Loaded clearance is configured and exercised;
-both required ROS/Unity acceptance runs passed in Editor Play Mode. A rebuilt
-standalone player remains unverified.
+The combined profile uses measured unloaded/carried envelopes, calibrated depth
+views and physical delivery confirmation. Access/carry and controller ceiling are
+currently 2.0 m/s; the author reports a successful manual run. Timed physical
+acceptance and test results are in [verification](verification.md), with historical
+performance diagnosis in [FINDINGS.md](FINDINGS.md). They are not pending tasks.
 
-An optional local browser dashboard now shows the course, physical position/trail
-and flight metrics. Add `--dashboard` to combined delivery or `dashboard:=true`
-to navigation; see [operations](operations.md#live-course-dashboard) for setup, data
-contracts and limits. The [completed dashboard plan](plans/completed-course-dashboard.md)
-records implementation and acceptance. [PLAN.md](PLAN.md) now plans the README
-refactor, now implemented with actual Unity and live-dashboard illustrations.
-The observer does not change flight ownership or supply geometry to navigation.
-Its separate review index is in
-[human-review.md](human-review.md#live-course-dashboard--separate-task-2026-12-05).
-The dashboard task's full physical delivery passed in 243.090 s; the full Python
-suite passed 394 tests before its final observer review, followed by 19 affected
-dashboard tests and clean Pyright after the fixes. These checks are separate from
-the older performance-task acceptance above; the completed dashboard plan records
-remaining limits. The author reports a successful manual demo at the current
-2.0 m/s setting; [verification](verification.md#readme-illustrations) separates that
-report from the agent's screenshot attempts and historical timed acceptance.
+The optional dashboard is a read-only observer: add `--dashboard` to combined
+delivery or `dashboard:=true` to navigation. See [operations](operations.md#live-course-dashboard)
+for commands and [architecture](architecture.md#dashboard-telemetry-and-transport)
+for payload/recovery contracts. Its layout never supplies planner geometry.
 
-The later course-atlas presentation is implemented in `web/dashboard/{index.html,
-styles.css,map.js,app.js}` under `ROS1/package/`, with local fonts in `fonts/`.
-It preserves the live observer and uses the same screen for recorded UI previews.
-[The presentation review](human-review.md#course-map-presentation--latest-changes)
-lists the changed functions and browser-only verification; [PRODUCT.md](PRODUCT.md)
-and [DESIGN.md](DESIGN.md) are scoped to this web interface. Local `.impeccable/`
-metadata is ignored by Git.
+Browser presentation lives in `ROS1/package/web/dashboard/`, including local
+fonts. [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md) describe that interface;
+`.impeccable/` contains ignored local metadata. [Human review](human-review.md)
+indexes implemented changes. There is no active implementation plan.
 
 ## Directory map
 
@@ -162,8 +135,7 @@ autonomous delivery. See FINDINGS.md for current implementation/acceptance resul
 | --- | --- |
 | Movement, drift, stopping or feedback loss | `MotionController._update_command` → `TrajectoryExecution` for trajectory state, or `PositionNavigation` for ordinary steps → `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` |
 | Slow combined delivery | `docs/FINDINGS.md` and `docs/plans/completed-delivery-performance.md` → measured coverage holds, scan coordination, shared evidence grids and completed acceptance; use the component tables for capture/map/planner/controller/executor ownership |
-| Live course dashboard | `docs/operations.md#live-course-dashboard`, `docs/plans/completed-course-dashboard.md` → `dashboard/metrics.py`, observer/server, map exporter and independent telemetry; browser renderer/style and presentation review for UI work; no movement authority |
-| README refactor | `README.md`, `docs/PLAN.md` → illustrated quick start; `docs/operations.md`, `docs/architecture.md`, `docs/verification.md` own migrated detail; `docs/images/` contains selected actual captures |
+| Live course dashboard | `docs/operations.md#live-course-dashboard`, `docs/verification.md#dashboard-acceptance` → `dashboard/metrics.py`, observer/server, map exporter and independent telemetry; browser renderer/style and presentation review for UI work; no movement authority |
 | Obstacles, route holds or clearance | `DepthNavigation.update` → `DepthPathFollower.next_step` → `mapping/live_mapping.py` and planner/clearance modules → `config/depth_mapping.yaml` or combined `config/course_delivery_depth.yaml` and launch overrides |
 | Pickup/carry/drop or combined integration | `DeliveryGuidance.update_command` → travel/pickup/dropoff handlers → `MotionController._update_command` → Unity package bridge/handling; combined `config/course_delivery{,_depth}.yaml` and `launch/course_delivery.launch`; pickup-only `config/course.yaml` and `launch/demo.launch` |
 | Destination, heights, speeds or timeouts | Package profiles `config/demo.yaml`, `config/course.yaml`, `config/course_delivery.yaml`; navigation arguments in `launch/navigation_demo.launch`; loaders in mission/settings code |
@@ -246,6 +218,8 @@ above. Locate the relevant tests in the component table before broad repository 
   [architecture](architecture.md): topics, data flow and sensing;
   [verification](verification.md): check commands, dated outcomes and image provenance;
   [setup/troubleshooting](setup-and-troubleshooting.md): environment and startup issues.
+  Its [team handoff](setup-and-troubleshooting.md#team-checkout-and-scene-handoff)
+  covers the shared branch, M1/M2 scene work and M3/M4 code integration.
 - [Depth movement](depth-motion.md), [planner/clearance](depth-planner.md),
   [navigation smoothness](navigation-smoothness.md): implementation details and measured limits.
 - [Course coordinates, controls and historical fixtures](../Unity/TWO_WAREHOUSE.md):

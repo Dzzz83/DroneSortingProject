@@ -103,7 +103,7 @@ Run in a normal host terminal, outside the ROS container and without `sudo`:
 
 ```bash
 git lfs install
-git clone https://github.com/Dzzz83/DroneSortingProject.git
+git clone --branch feat/depth-avoidance https://github.com/Dzzz83/DroneSortingProject.git
 cd DroneSortingProject
 git lfs pull
 bash ROS1/scripts/setup_demo.sh
@@ -112,6 +112,12 @@ bash ROS1/scripts/setup_demo.sh
 For an existing checkout, skip cloning, enter its root and run the last two
 commands. Wait for `[OK] Setup complete`. Setup prepares the detector and ROS
 workspace; it does not install Unity or system packages. No training is needed.
+
+The shared delivery/dashboard baseline is **`feat/depth-avoidance`**; `main`
+currently contains the older demo. Existing checkouts should select the shared
+branch with their own work saved before setup. See
+[team checkout and scene handoff](docs/setup-and-troubleshooting.md#team-checkout-and-scene-handoff)
+for M1/M2 scene work and M3/M4 code work.
 
 ### Run delivery with the live map
 
@@ -168,12 +174,6 @@ physical displacement; gaps and stale values remain explicit.
 [Dashboard details](docs/operations.md#live-course-dashboard).
 
 ## Current status and limitations
-
-The complete pickup → obstacle-course travel → confirmed delivery workflow and
-live dashboard are implemented. The project author reports a successful manual
-demo at the current **2.0 m/s** setting. Earlier recorded physical acceptance runs
-used **0.5 m/s**; see [verification](docs/verification.md) for their evidence and
-the separate README capture-run observations.
 
 A mission performs one delivery. Repeated cycles, automatic failure recovery,
 dynamic obstacles and a rebuilt standalone delivery player remain unverified.

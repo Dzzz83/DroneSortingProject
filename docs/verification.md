@@ -1,14 +1,13 @@
 # Verification and recorded results
 
-This reference preserves dated checks and physical evidence moved from the
-README. Historical results apply to their recorded source/configuration. The
-project author's successful manual 2.0 m/s test is recorded separately below.
-Source paths and shell commands are relative to the repository root.
+Source paths and shell commands are relative to the repository root. Recorded
+results apply to their stated source, scene and speed; fixtures and screenshots
+do not establish autonomous delivery.
 
 ## README illustrations
 
 Captured on 2026-12-05 from the actual project, based on commit `6ff3313` with the
-current working-tree configuration: 2.0 m/s access/carry and controller ceiling.
+2.0 m/s configuration subsequently committed in `8feaa3d`.
 
 | Asset | Source and context |
 | --- | --- |
@@ -28,33 +27,28 @@ are not a synchronized pair or evidence of successful carried travel. A temporar
 Editor helper only focused/maximized Game view, then was removed with its `.meta`.
 The task's launcher was stopped and no production runtime source was changed.
 
+The README refactor was checked in a browser at 1280×900 and 390×844: both
+images, tables, tree and Mermaid diagram rendered; the narrow page did not
+overflow horizontally. Link/anchor and diff checks passed. These are
+documentation checks, separate from the physical results below.
+
 ## Checks
 
-Latest recorded verification is from **2026-12-05**: the complete Noetic suite
-passed **394 tests, no skips**, before the final dashboard observer review. All
-**19 affected dashboard tests** passed after its three regression fixes; the
-entire expanded suite was not rerun afterward. Pyright reported zero diagnostics.
-Python parsing, shell/JavaScript syntax, Unity compilation/fixtures and two nearby
-physical navigation arrivals/reset also passed. A full ROS/Unity delivery with
-the dashboard passed in **243.090 s** before the final observer-only fixes. See
-[dashboard acceptance and provenance](plans/completed-course-dashboard.md#acceptance-criteria-and-results)
-for time boundaries, measurements and remaining verification limits.
+Historical Noetic verification on 2026-12-05 passed **394 tests without skips**
+before the final dashboard observer fixes, then **19 affected dashboard tests**
+and clean Pyright after those fixes. The complete expanded suite was not rerun.
+Unity compilation/telemetry fixtures, shell/JavaScript syntax and two nearby
+physical navigation arrivals/reset also passed at that stage.
 
-The later course-atlas UI was checked with recorded data at presentation and
-narrow browser sizes. During the pre-push documentation check, all **19 dashboard
-tests passed on host Python 3.14** after updating the HTTP page-identity assertion
-for the new title. That is a metrics/transport check, not a new Noetic or physical
-mission result. A fresh `run_typecheck.sh` attempt failed before Pyright started:
-Distrobox could not enter Noetic because `newuidmap` reported `Could not set caps`.
-The earlier Noetic results above remain historical; the full suite, Unity compile
-and ROS/Unity mission were not rerun in this documentation check.
+The later pre-push check passed 19 dashboard tests on host Python 3.14 after
+updating the page-title assertion. A type-check attempt then failed before
+Pyright because container entry reported `newuidmap: Could not set caps`.
+Noetic entry and dependency checks subsequently worked for the README capture
+runs; that does not constitute a fresh full-suite or type-check result.
 
-Earlier performance-task acceptance on 2026-12-04 passed **376 Noetic tests, no
-skips**, zero type diagnostics, parsing of its 10 changed Python files, Unity
-checks and two full source Editor Play Mode + ROS deliveries in **243.776 s** and
-**259.409 s**.
-[FINDINGS.md](FINDINGS.md#implementation-verification) owns the final
-performance evidence and verification limits.
+Earlier performance-task checks passed 376 Noetic tests, clean type checking,
+Python parsing and Unity focused checks. Exact physical evidence and its limits
+remain in [FINDINGS.md](FINDINGS.md#implementation-verification).
 
 Run static type checking after Python changes, alongside the affected tests.
 Install Node.js/npm on the host and `python3.8-venv` in Noetic, then run once:
@@ -99,148 +93,109 @@ PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/tools:$PWD/ROS1/build/ROS-TCP-End
 Host Python skips ROS-dependent checks. For Unity changes, compile in the editor,
 then run ROS and Unity together and inspect physical pickup and placement.
 
+## Teammate checkout readiness
+
+On 2026-12-05, a fresh shallow clone of GitHub's `feat/depth-avoidance` at
+`8feaa3d` downloaded all 900 tracked files, including both saved scenes, the
+detector checkpoint and both LFS-hosted README images. No local build workspace,
+Unity cache or untracked asset was copied into that checkout. The model checksum
+passed; all 699 tracked Unity asset/metadata files were present, each asset had
+its `.meta`, and the Unity/ROS display-map JSON files were identical.
+
+The initial clone warned about 126 imported binaries stored directly in Git
+while `.gitattributes` selected LFS for them; `git lfs fsck` reproduced that
+pointer mismatch. Narrow storage exceptions for the warehouse binary extensions
+and bundled TMP font fixed it without changing asset bytes or rewriting history.
+In the disposable checkout, committing the corrected attributes and forcing a
+full index checkout produced no pointer warnings, `git lfs fsck` passed and Git
+status was clean. The documentation cleanup removes two completed plan files;
+their retained evidence is indexed above and below.
+
+Static asset-reference inspection found three existing unresolved GUIDs: two in
+HDRP's obsolete diffusion-profile list and one in saved `_albedo2` entries in
+imported materials. The project's corresponding shader graphs do not expose
+that property. These references were left unchanged; no missing scene/script
+asset GUID was identified after accounting for restored Unity packages. This is
+a repository/dependency audit, not a new Unity import, compilation or rendering
+test. No new setup installation or ROS/Unity mission was run.
+
+Branch selection, member-specific setup and the later scene/map handoff are in
+[team checkout and scene handoff](setup-and-troubleshooting.md#team-checkout-and-scene-handoff).
+The original documentation consolidation retains all 13 dashboard acceptance
+rows below. Local Markdown file/anchor checks and `git diff --check` passed.
+
 ## Dashboard acceptance
 
-Dashboard verification on 2026-12-05 included a fresh full combined ROS/Unity
-physical pass in **243.09 s** with real attachment, contained/settled detached
-delivery and no reported contact. Its dashboard mission clock was **239.74 s**
-(a different start boundary), carry navigation **204.55 s**, and sampled distance
-**90.72 m**, explicitly partial after a startup telemetry gap. Observed HTTP
-snapshot source-age p95 was **0.111 s**; this is not browser paint latency.
-The complete Noetic suite passed **394 tests with no skips** before the final
-observer review; all **19 affected dashboard tests** passed after its three
-regression fixes. Pyright reported zero diagnostics, and shell/JavaScript syntax
-checks passed. Two nearby physical
-navigation arrivals with a reset and frozen timing also passed.
-Focused Unity checks covered coordinates, camera independence, layout and reset.
-The 15-minute synthetic 20 Hz metrics fixture held at 4,999 display vertices,
-measured 0.019 ms p95 sample processing and produced a 67,526-byte final snapshot.
-These are fixture/observer measurements, not a controlled GPU or mission speedup
-comparison. Final evidence and verification limits are indexed in
-[dashboard acceptance record](plans/completed-course-dashboard.md#acceptance-criteria-and-results); raw local evidence is under
-ignored `ROS1/build/dashboard-verification/`.
+This is the historical 2026-12-05 dashboard acceptance record, consolidated from
+the completed implementation plan. The original targets and measured/unmeasured
+results are preserved. It predates the course-atlas presentation redesign; see
+[UI review](human-review.md#course-map-presentation--latest-changes) for that
+separate work. The physical delivery used 0.5 m/s access/carry.
 
-The subsequent presentation redesign was checked in the browser at 1920×1080,
-1280×720 and narrow widths, using the existing recorded delivery preview.
-Map controls and empty/stale/layout-mismatch/long-status fixtures were checked;
-JavaScript syntax passed. Successful browser full-screen entry and a new live
-ROS/Unity flight were not verified by this UI-only work.
+### Acceptance criteria and results
+
+| Area | Required evidence | Result |
+| --- | --- | --- |
+| Course fidelity | Scene-derived major obstacle footprints, open doors, heights and landmarks audited; layout mismatch visibly handled | 3,138 deterministic footprints; duplicate vertical projections merged, conservative mesh bounds labelled, both 4.5 m lintels classified overhead; matching generated Unity/ROS artifacts checked. Runtime layout validation passed. |
+| Position/trail | Live real-transform marker and correctly aligned segmented trail; reset clears active trial; camera enable/disable has no effect | Unity fixture passed asymmetric coordinates, 0.5 m physical displacement, camera independence and reset. Live combined trail and nearby navigation/reset observed. |
+| Numerical metrics | Analytic fixtures: distance within 0.01 m, unsmoothed speed within 0.01 m/s, nonzero travel heading within 1°; real-transform fixture within one source-sample boundary for timing | Analytic 3D distance/speed/direction and variable intervals passed; real transform and producer-frozen clocks verified. Exact cross-process event-to-sample timing error was not separately quantified. |
+| Workflow timing | Producer-based start/arrival/completion; terminal values freeze; waits included; physical delivery distinguished from arrival; late collection visibly partial | Combined dashboard mission 239.742 s, navigation 204.547 s; physical observer 243.090 s uses a different start. Nearby navigation arrived twice after a reset and held its terminal duration. Startup-hold coverage regression added. |
+| Failure visibility | Source loss shown within 1 s, with stale marker/unavailable speed; gaps and resets never add artificial travel; contacts/failure remain visible | Gap/jump/stale-source and prior-session tests passed; browser showed stale marker/unavailable speed after Unity stopped. Initial full-run gap was labelled partial rather than silently bridged. |
+| Recovery/isolation | Browser refresh/reconnect restores service state; service loss/restart does not stop or command flight; repeated navigation reset and combined reset-failure procedure verified | Live refresh retained active mission/trail; real WebSocket recovery/client-limit/origin checks and launch isolation passed. Two physical navigation arrivals/reset passed. Service crash during active flight and combined mid-mission physical reset were not separately injected; existing mission reset regressions passed. |
+| Readability | Reviewed screenshots at 1280×720 and 1920×1080; visible drone/trail, legible metrics, equal map scale, clear legend and no critical overlap | Both sizes inspected; fit/whole/zoom/follow and responsive layout checked. Labels/marker keep screen-space size; 720p side panel scrolls. No browser console errors observed. |
+| Delivery freshness | Under nominal local load, p95 source-to-browser data age ≤250 ms using correlated host UTC clocks; distinguish source age, ROS receipt and client render time | HTTP snapshot source-age p95 0.1113 s in the full run. Live browser source ages observed; continuous source-to-paint p95 was not measured. |
+| Service/browser cost | After warmup, p95 observer metric-update work <5 ms/sample; browser map rendering <16 ms/update at 720p on the test machine; no synchronous client work in ROS callbacks | Synthetic sample processing p95 0.0185 ms; 720p final navigation DOM/SVG update p95 7.2 ms. Browser measurement excludes GPU paint and is not a full-route render benchmark. |
+| Bounds | 20 Hz source, ≤10 Hz browser delivery, ≤30 map renders/s; ≤5,000 displayed trail vertices with preserved segment breaks, 2 live clients, bounded queues and ≤2 MiB initial snapshot; active memory bounded through a 15-minute fixture/reconnect soak | 18,001-sample synthetic fixture retained ≤4,999 vertices, exact 720 m accumulated distance, final snapshot 67,526 bytes, process peak RSS 21,324 KiB. Client limit/reconnect tested separately; no wall-clock 15-minute browser soak or slow-client saturation run claimed. |
+| Mission overhead | Paired ≥60 s matching loaded-route windows after warmup, dashboard off/on: target ≤5% increase in p95 Unity frame time and scan recurrence, no new stale-approval/HOLD pattern; record CPU/RSS/browser memory and noise | Not measured. Successful 243.09 s physical delivery with dashboard is not a controlled on/off comparison; no 5% GPU/frame-time or scan-recurrence claim. |
+| End-to-end | One fresh full combined ROS + Unity delivery with live dashboard: real pickup/attached carry, detached settled/contained delivery in B, no reported contact; inspect course observations, not COMPLETE alone | Passed: real attachment, detached contained/settled delivery, zero final package velocity, no reported contact. Sampled dashboard distance 90.72 m was explicitly partial. |
+| Compatibility | Existing disabled-dashboard launches/feedback contracts and relevant package, heuristic, mission/navigation regressions preserved; Python/type/C#/shell checks pass or limitations are explicit | Full Noetic suite, Pyright, shell syntax, JavaScript syntax, Unity compile/fixtures and optional launch graph checks run; exact final counts are in the handoff/evidence index. |
+
+The full physical delivery preceded the final freshness/collection-coverage,
+WebSocket slot, lintel display and orientation-helper corrections. Affected tests
+and Unity/navigation fixtures covered those changes. Later observer fixes ensured
+delivery confirmation is retained without a viewer, invalid workflow metadata
+cannot replace accepted state, and motion is measured again after a telemetry
+gap. All 19 affected dashboard tests and Pyright passed afterward; no second full
+delivery or complete expanded suite was run after those final fixes.
+
+Raw dashboard evidence is indexed by
+`ROS1/build/dashboard-verification/EVIDENCE.md`. The directory is ignored and is
+not included in a Git clone. No controlled dashboard-on/off GPU/frame-time or
+mission-overhead claim follows from the successful delivery.
 
 ## Historical runtime results
 
-The implemented combined demo performs one ROS-controlled course delivery: travel to the package,
-pick it up, navigate the obstacle course, then release it at the designated position
-in B and confirm physical placement. The launchers expose the existing separate
-workflows plus `--course-delivery`, with optional dashboard flags for combined
-delivery and navigation. Its ROS graph and physical confirmation logic
-are implemented, with measured loaded geometry and live loaded route approvals.
-Two pre-performance-fix autonomous ROS/Unity deliveries passed on 2026-12-04, in
-21 min 42 s and 24 min 9 s. Both recorded real pickup, final release inside B,
-a detached stationary package and no reported collision. These runs used source
-Editor Play Mode; a rebuilt standalone player has not been verified. See
-[physical evidence](human-review.md#physical-testing-on-2026-12-04).
-The new mission requires Unity's `delivered` feedback; the original demo keeps
-timer-based settling.
+| Workflow / configuration | Recorded outcome | Detailed source |
+| --- | --- | --- |
+| Combined delivery, 0.5 m/s access/carry | Final physical passes in 243.776 s and 259.409 s; real attachment, contained/settled detached delivery, no reported contact | [Findings](FINDINGS.md#final-acceptance-results) and [completed performance record](plans/completed-delivery-performance.md) |
+| Dashboard-observed combined delivery, 0.5 m/s | 243.090 s physical pass; dashboard mission 239.742 s and navigation 204.547 s have different start boundaries; distance 90.72 m was partial | [Dashboard acceptance](#dashboard-acceptance) |
+| Original MainWarehouse delivery, 0.5 m/s carry | Physical pickup, carry, release and settled placement; carry approximately 110 s within its 120 s limit | [Unity historical fixtures](../Unity/TWO_WAREHOUSE.md#repeatable-verification) |
+| Original MainWarehouse resource probe, 1 m/s | One existing delivery completed with GPU inference and a temporary extra camera/inference load; not a depth-avoidance or large-course validation | [Feasibility report](avoidance-feasibility.md) |
 
-**Performance fixes passed acceptance:** two fresh full deliveries now take
-**4 min 4 s** and **4 min 19 s** at the same 0.5 m/s requested speed. Both verified
-real pickup, contained/delivered release in B, a detached stationary package and
-no reported contact. Start-envelope coverage HOLD was zero in both runs; expired
-READY time was 0.65%/1.05%, and scan p95 was 3.79/3.68 s. Coordinated views,
-batched/bounded map integration, shared evidence grids and capture/planning overlap
-remove the major waits while preserving safety limits. See
-[findings and evidence](FINDINGS.md#implementation-verification),
-[review files/functions](human-review.md) and
-[completed plan](plans/completed-delivery-performance.md).
-Performance-task verification on 2026-12-04 passed 376 Noetic tests, zero type diagnostics, Python parsing,
-Unity compilation/focused checks and both physical acceptance runs.
+### Navigation-only recorded results
 
-The dashboard is implemented and has a separate file/function review section in
-[the review guide](human-review.md#live-course-dashboard--separate-task-2026-12-05).
-Its 2026-12-05 full physical delivery passed in 243.090 s; that run was not a
-controlled dashboard-on/off overhead comparison. Later observer fixes passed
-targeted tests, as described in [verification](#checks).
+Two historical unloaded runs at 2 m/s requested speed arrived with zero final
+reported error and no reported contacts in 152.1 s and 151.4 s; earlier 1 m/s
+runs took approximately 187–206 s. [Depth-motion evidence](depth-motion.md#navigation-only-integration)
+records the conditions. The later [smoothness report](navigation-smoothness.md)
+retains its separate 112.5 s result, rendered/headless differences and unresolved
+recording slowdown. These results do not establish loaded delivery or repeatable
+collision-free operation after subsequent changes.
 
-The warehouse delivery profiles and navigation-only workflow share one motion
-controller. The course defaults to ROS control; spectator
-cutaways affect only the viewing camera, preserving sensor geometry and colliders.
-General route planning, repeated deliveries and automatic recovery are unfinished.
-This branch includes the forward depth sensor and a live local-map node.
-The opt-in navigation-only launch uses six-direction physics-depth observations,
-full-envelope clearance and three-dimensional observed-space goal selection.
-Clearance checks cover every change in voxel overlap along a segment, including
-brief diagonal corner crossings; occupied and unknown cells remain blocked.
-Historical A-to-B runs passed with different obstacle detours, accurate final
-arrival and no reported contacts. Those runs excluded package detection,
-pickup and dropoff and preceded the latest controller/mission refactors.
-The [2026-10-28 regression checks](navigation-smoothness.md#review-fixes-verification-2026-10-28)
-include another exact rendered A-to-B arrival and a headless trial stopped by
-a contact near B. The headless contact remains unexplained; these results do not
-establish repeatable collision-free navigation.
-Earlier original MainWarehouse ROS/Unity runs completed physical pickup, carry,
-release and settling inside the destination zone at a carry speed of **0.5 m/s**. Carry took
-about 110 seconds in each run, within the 120-second limit. Those checks cover the
-saved route at that speed.
+Current manual 2.0 m/s delivery success is the author's report documented under
+[README illustrations](#readme-illustrations). Dynamic obstacles, other layouts,
+repeated delivery cycles, automatic failure recovery and a rebuilt standalone
+delivery player remain outside the recorded acceptance.
 
-A later [laptop AI feasibility probe](avoidance-feasibility.md) completed one
-existing delivery at 1 m/s with GPU package inference and a temporary forward
-camera/inference load stage. The package was recorded released and stationary
-inside the destination. This qualifies a lightweight perception prototype in the
-original MainWarehouse scene; it does not validate obstacle avoidance or the later
-larger course. The probe did not change the saved scene or supported demo configuration.
+## Documentation maintenance
 
-The controller retains its command trajectory between feedback updates and waits
-if commands would lead Unity's reported position by more than `maximum_command_lead`.
-
-| Symptom | Check |
-| --- | --- |
-| Missing camera data before Play | Expected; press Play. If it persists, check Game view and Unity Console |
-| Mission fails or holds | Read terminal guidance reason, `monitor.log`, ROS logs and Unity Console; stop Play and restart |
-| Unity/Python missing, occupied ports, slow startup | [Setup and troubleshooting](setup-and-troubleshooting.md) |
-
-Each run prints `ROS1/build/camera-demo-*/`. Logs separate Unity (`unity.log`),
-inference (`detector.log`), mission (`monitor.log`), build (`build.log`) and ROS
-(`ros-logs/`). The next launch removes completed runs, preserves live logs, and
-moves Unity recovery scenes to `Unity/UserSettings/SceneBackups/`. Keep
-`Unity/Library/` to avoid full reimports. Save intentional edits before restarting.
-
-## Navigation-only recorded results
-
-Two historical ROS/Unity runs at **2 m/s requested speed** reached B
-with zero final reported position error and no reported contacts, in **152.1 s**
-and **151.4 s**. Earlier 1 m/s runs took approximately 187–206 s and also verified
-stopping and recovery when mapper approvals expired. Clearance, freshness and
-command-lead limits are unchanged. Actual travel includes sensing holds and
-detours, so requested speed is not the average speed. These results cover the saved static course and unloaded drone;
-those navigation-only results do not establish loaded delivery. Combined delivery
-results are in [historical runtime results](#historical-runtime-results); dynamic
-obstacles remain unverified.
-[Detailed verification](depth-motion.md#navigation-only-integration).
-
-## Navigation demo: smoother ROS-approved motion (opt-in)
-
-Run `bash ROS1/scripts/run_navigation.sh`, then open `TwoWarehouseDelivery` and press Play.
-This supported navigation launcher opts into `/drone/approved_trajectory` (short
-ordered segments, reset identity, expiry and STOP). Unity acknowledges stopped motion and its
-actual ROS position on `/drone/trajectory_status` before each restart. Legacy
-point commands and package actions keep their existing interfaces. Pending STOP
-packets are retried every 0.25 s with the same sequence number until a fresh,
-matching acknowledgement arrives; no movement is issued while waiting.
-The controller can also use the same executor for precise package positioning
-when smooth depth execution is configured; the default package launcher does not
-enable that configuration. The separate combined profile passed two full physical
-deliveries in Editor Play Mode, as recorded in the current status above.
-Navigation pauses the unused package camera through
-`/drone/camera/enabled` (`std_msgs/Bool`) and uses physics-only forward depth,
-with no synthetic RGB;
-Navigation requests approvals at 50 Hz; legacy control remains at 20 Hz.
-Unity reports applied pose after movement, nominally every 0.05 s, retaining
-fractional frame time instead of discarding it. See
-[`docs/navigation-smoothness.md`](navigation-smoothness.md) for safety and verification.
-
-Historical smoothness verification: all 224 Python tests passed, and the user confirmed
-Unity compiled the follow-up changes. That full A-to-B run arrived in 112.5 s with zero
-reported final error and no reported contacts, versus 184 s in the previous review
-run. Later rendered/headless outcomes are recorded in the 2026-10-28 section of
-the linked report. These results do not verify the latest refactor, continuous
-2 m/s or fully smooth rendering.
+The 2026-12-05 documentation audit compared current speed settings, launcher
+composition, observer/server behavior and sensor contracts with the source.
+The completed README plan was removed; dashboard acceptance moved here and its
+unneeded implementation-plan text was deleted. Current commands live in
+[operations](operations.md), contracts in [architecture](architecture.md), and
+source/test lookup in [project_context.md](project_context.md).
+No production code or scene was changed and no new mission or runtime test was
+run for this audit.
+Local Markdown links/anchors and `git diff --check` passed. All 13 original
+dashboard acceptance rows were retained unchanged during the merge.

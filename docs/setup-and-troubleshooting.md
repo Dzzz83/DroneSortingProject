@@ -9,6 +9,68 @@ for drone speed, destination and other mission tuning, use
 Run project commands from the repository root in your host terminal unless a step
 explicitly says to run inside the ROS container.
 
+## Team checkout and scene handoff
+
+All members start from **`feat/depth-avoidance`**, which contains the current
+two-warehouse scene, both avoidance implementations and live dashboard. `main`
+currently contains the older demo. Use the branch-specific clone command in
+[README setup](../README.md#first-time-setup), then create individual work branches
+from that baseline and open pull requests against it. Keep the current scene
+available for code development and the presenter's runs until the revised scene
+is ready for integration.
+
+| Members | Starting point | Local requirements |
+| --- | --- | --- |
+| M1 and M2: scene and obstacle-course improvements | Open the repository's `Unity/` folder, then `Assets/Scenes/TwoWarehouseDelivery.unity`. Use the saved scene rather than rebuilding it. | Git with Git LFS, activated Unity **6000.6.0f1**, graphics and internet for the first package import. ROS and detector setup are needed for a ROS-driven flight, not ordinary scene editing. |
+| M3 and M4: code and feature development | `ROS1/package/`, `ROS1/tests/` and, for the Unity bridge/sensors, `Unity/Assets/Scripts/`. Use the current saved scene first. | The complete Linux/Noetic/Python setup below and [README prerequisites](../README.md#prerequisites). Full-demo launchers require host Linux; Windows/WSL launchers are not provided. |
+
+The repository includes both warehouse scenes, drone/package prefabs, imported
+models/textures/materials and their `.meta` files; Unity package manifest/lock and
+project settings; ROS source/configuration/launchers/tests; the detector checkpoint
+and checksum; and dashboard HTML/CSS/JavaScript, local fonts and display map.
+Unity restores its declared packages, including the pinned ROS-TCP-Connector.
+`setup_demo.sh` fetches the pinned ROS-TCP-Endpoint and creates the detector
+environment and Catkin workspace. No separate training dataset or copied local
+workspace is required to run the included detector. Build outputs, Unity
+`Library/`, local environments and ignored historical run recordings are not
+distributed. First import/build may therefore take longer than a cached start.
+
+For scene work and the later handoff:
+
+1. Preserve existing `.meta` files and commit new assets with their generated
+   `.meta` files. Submit the scene and every changed/added prefab, material,
+   texture, script and required setting together through Git; a lone `.unity`
+   file does not carry its dependencies. Avoid overlapping edits to the same
+   scene file between M1 and M2.
+2. Keep the drone, package, gripper, cameras, ROS components and `WarehouseCourse`
+   references wired. Keep `HardcodedWarehouseFlight` disabled for ROS operation.
+   Obstacles need solid colliders matching their intended physical bounds;
+   spectator cutaways must not remove sensor-visible or physical obstacles.
+3. Coordinate changes to start/pickup/delivery positions, delivery volume and
+   support colliders with M3/M4. Mission targets/heights and perception bounds
+   live in `ROS1/package/config/course_delivery.yaml`; clearance envelopes live
+   in `course_delivery_depth.yaml`. ROS `(X,Y,Z)` is Unity `(X,Z,Y)`, in metres.
+   Drone/package geometry changes require new clearance measurements.
+4. Preserve the `Warehouse A`, `Warehouse B` and `Static loading yard` roots and
+   the [course landmarks](../Unity/TWO_WAREHOUSE.md#scene-and-controls), or
+   coordinate updates to `CourseMapExporter.cs`. Save the revised scene, then select
+   **Drone Delivery > Export Course Dashboard Map** and commit both
+   `ROS1/package/config/course_maps/two_warehouse.json` and
+   `Unity/Assets/Resources/CourseMap.json`, preserving the Unity `.meta` file.
+   The display export never supplies planner geometry.
+5. M3/M4 integrate the reviewed scene/assets into their code branch. Retain
+   `Assets/Scenes/TwoWarehouseDelivery.unity` as the supported scene path, or
+   update launcher/editor/exporter references together if a new path is agreed.
+   Allow import/compilation to finish, inspect missing references, and run the
+   relevant [checks](verification.md#checks) followed by ROS/Unity physical
+   pickup, carry and settled delivery checks. Repeat heuristic/depth evaluation
+   on the revised layout; results on the old scene do not validate the new one.
+
+Depth delivery at 2.0 m/s has a successful manual run reported by the author.
+The presenter's heuristic run and the two-system comparison remain separate
+upcoming work. The dashboard currently supplies live per-run measurements;
+an automated saved-run comparison is not an existing supported workflow.
+
 ## Additional prerequisites
 
 Install system packages using your distribution's package manager. Setup installs
@@ -59,8 +121,7 @@ Use the same values for setup and launch.
 
 If container entry fails with `newuidmap: Could not set caps`, retry from a normal
 host terminal and inspect the host's rootless-container/user-namespace setup.
-The agent environment encountered this before ROS or Pyright could start on
-2026-12-05. It does not establish that the existing ROS installation is missing.
+This permission error does not establish that ROS is missing.
 Do not accept a prompt to create a replacement container as a repair for this
 permission failure.
 
@@ -100,44 +161,12 @@ demo or `TwoWarehouseDelivery` for `--course` / `--course-delivery`, and configu
 the terminal, then press Play. Manual mode does not check editor readiness.
 
 If the Editor exits with code 198 and `No valid Unity Editor license found`,
-inspect `~/.config/unity3d/Unity/Unity.Licensing.Client.log` as well as `unity.log`.
-On 2026-12-03, the local Unity Personal license file was readable but its offline
-validity had ended on November 28. The client reported
-`LicenseGroupOfflineValidityPeriodIsExpired`; the Hub also reported no saved login
-tokens. The missing `com.unity.editor.headless` entitlement in the Editor log was
-a consequence of rejecting that expired license; the installed license file
-contained the entitlement.
-
-The installed Hub 3.21.0 then failed to persist the user's renewed session with
-`Provided value cannot be bound to SQLite parameter 4`. Its account-directory
-write binds primary-organization metadata at that position. Opening the current
-official portable **Hub 4.0.2** resolved renewal: the local license update deadline
-advanced to January 2, 2027, and the same source-backed Unity fixture compiled and
-exited 0 with all 38 assertions passing. The system-installed Hub remains 3.21.0.
-
-The portable recovery copy is ignored build output at
-`ROS1/build/unityhub-recovery/UnityHub-x86_64.AppImage`. This host denied FUSE mounts,
-so it was launched with Unity's supported extraction mode:
-
-```bash
-ROS1/build/unityhub-recovery/UnityHub-x86_64.AppImage --appimage-extract-and-run
-```
-
-For a maintained installation, use the current official Hub package or AppImage
-from [Unity's Linux installation instructions](https://docs.unity.com/en-us/hub/install-hub-linux).
-No installed Hub binary, account database or license contents were manually patched.
-
-Open Unity Hub, sign in, then use **Settings → Licenses → Refresh**. If no Personal
-license activates, use **Add license → Get a free personal license**, reviewing
-the displayed terms yourself. Unity Personal activation uses the Hub; see
-[Unity's license management instructions](https://docs.unity.com/en-us/hub/manage-license).
-After the Hub shows an active license, rerun the original command and inspect its
-fresh log. License recovery alone does not verify the ROS/Unity mission.
-
-The license blocker was resolved before the recorded December 4 acceptance runs.
-The later combined-delivery slowdown was also fixed and passed both final runs;
-see [recorded findings](FINDINGS.md#implementation-verification) and
-[the completed plan](plans/completed-delivery-performance.md).
+inspect `unity.log` and `~/.config/unity3d/Unity/Unity.Licensing.Client.log`.
+Renew or activate the license through Unity Hub, then retry the original command
+and inspect its fresh log. If Hub itself fails to sign in or save the session,
+use the official [Linux Hub installation](https://docs.unity.com/en-us/hub/install-hub-linux)
+and [license management](https://docs.unity.com/en-us/hub/manage-license)
+instructions. License recovery does not establish ROS/Unity mission success.
 
 ## NVIDIA GPU inference
 
@@ -200,10 +229,7 @@ Before Play, `IDLE` and `missing_synchronized_camera_data` are expected. During
 Play, look for repeated `DETECTIONS` or `NO_DETECTIONS`. If data remains missing,
 open **Window → General → Game**, confirm Play is active, and check Unity's Console.
 
-The final combined-demo acceptance runs took 4 min 4 s and 4 min 19 s, with real
-pickup, settled delivery in B and no reported contact. The earlier 21–24 minute
-runs are the pre-performance-fix baseline. See [FINDINGS.md](FINDINGS.md) for scan
-coverage and timing evidence; the long mission timeout alone is not a speed fix.
+For mission timing and scan-coverage diagnosis, use [FINDINGS.md](FINDINGS.md).
 Acceptance traces are retained separately under ignored
 `ROS1/build/course-delivery-verification/`, which the run-directory cleanup does
 not remove. Copy needed logs there or another evidence folder before restarting.

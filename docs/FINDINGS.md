@@ -276,7 +276,7 @@ physical-delivery pass. Short-run analyses end at the last physical feedback,
 excluding ROS messages produced after Unity exits. The final shared-grid short capture and both fresh full runs subsequently passed
 all acceptance criteria, as recorded below.
 
-Current checks: 376 Noetic tests passed, zero type diagnostics. Reference geometry
+Performance-task checks: 376 Noetic tests passed, zero type diagnostics. Reference geometry
 tests cover surface margins, self returns, occupied priority, expiry, bounds and
 outside-origin ray traversal. Request tests cover all 24 views, duplicates,
 independent header counters, out-of-order timestamps, wrong poses/grids, resets,

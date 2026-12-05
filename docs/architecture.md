@@ -19,6 +19,8 @@ flowchart LR
     Perception <--> Detector[YOLO detector service]
     Perception --> Mission[ROS mission]
     Mission --> Controller[ROS motion controller]
+    Depth[Unity physics depth and acquisition poses] --> Mapper[ROS local map and planner]
+    Mapper -->|Approved paths| Controller
     Controller --> Drone[Unity drone]
     Drone -->|Position and obstacle feedback| Controller
     Drone -->|Position feedback| Mission
@@ -138,46 +140,8 @@ mode it requests the next acquisition after integration, overlapping capture wit
 planning while retaining only the newest matching bundle and enforcing the original
 freshness limits. Heading-only mapping retains its separate compatible path.
 
-Mapping diagnostics report wall and worker CPU integration/snapshot times. For a
-bounded diagnostic run, `DEPTH_MAPPING_PROFILE=/absolute/path/to/output.pstats`
-enables a worker CPU profile written on orderly ROS shutdown. Profiling adds
-overhead; its elapsed times are not performance acceptance measurements.
-
-Replay existing project forward-camera recordings from the repository root
-(`python3` needs NumPy; choose a new output directory for every run):
-
-```bash
-PYTHONPATH="$PWD/ROS1/package/python:$PYTHONPATH" \
-  python3 ROS1/tools/replay_depth_map.py \
-  --input /path/to/forward-recordings --output ROS1/build/depth-map-replay
-```
-
-The reader supports the project's live `frame-*.npz` recordings and Unity
-`.json`/`.depth.f32` capture pairs. It exports `cells.csv` and `summary.json`;
-missing/expired cells are unknown. It does not load Unity obstacle geometry.
-The replay tool runs offline. For live observations, use the separate mapping-only
-launch below. Replay mode has no planner. The live mapping node also exposes a *passive*
-local planner that publishes only proposed paths and hold reasons, not movement
-commands. The standalone mapping configuration supplies an unloaded envelope with
-provisional margins. The combined profile supplies measured unloaded/carried bounds
-with at least 0.25 m margins. Missing required envelope configuration blocks planning.
-
-After normal project setup, open a Noetic terminal (`distrobox enter ros-noetic`
-when using the container). From the repository root:
-
-```bash
-source /opt/ros/noetic/setup.bash
-cd ROS1/build/linux-camera-workspace
-catkin_make -j2 -l2
-source devel/setup.bash
-roslaunch drone_sorting depth_mapping.launch
-```
-
-Open `Unity/Assets/Scenes/TwoWarehouseDelivery.unity` in Unity and press Play.
-Use this launch instead of `run_demo.sh` for mapping-only work: it starts just the
-ROS-TCP endpoint and map node, without detector, mission or controller nodes.
-Stop Play, then use Ctrl+C in the launch terminal to stop ROS. The node releases
-its camera-enable request on shutdown.
+For mapping-only launch, offline replay and profiling commands, see
+[mapping tools](operations.md#mapping-only-and-offline-replay).
 
 Edit `ROS1/package/config/depth_mapping.yaml` for resolution, horizontal/vertical
 window radii, history age, uncertainty margin, pixel stride, accepted observation
@@ -204,26 +168,56 @@ supply reset identity and attachment state. Attachment selects the unloaded or
 carried planner envelope; package positions and course obstacle geometry are not
 perception inputs for mapping or route selection.
 
-A stationary live integration check accepted 27 observations with no rejected
-frames, produced occupied/free clouds and emptied both after input stopped.
-The separate position subscriber received no samples, so that run did not verify
-zero drift. Nineteen focused map/adapter tests and the catkin build passed.
-That initial passive check did not verify movement. Subsequent navigation-only
-flight results are recorded in [verification](verification.md#navigation-only-recorded-results).
+## Dashboard telemetry and transport
 
-## Depth movement prototype
+The observer subscribes to physical telemetry, structured workflow/course feedback
+and planner status, not images or voxel clouds. It never publishes commands.
 
-Milestone 2 adds an **opt-in** depth-only controller experiment. The default
-workflow still uses heuristic avoidance. It holds when front and both sides are
-blocked and rechecks a selected bypass side before moving. Before moving, measure
-and configure the full drone envelope and read [depth-motion instructions](depth-motion.md).
-The navigation-only workflow below has now verified obstacle detours on the saved
-static course. Planner status includes a compact `start_clearance` voxel breakdown
-to diagnose initial HOLDs. Historical yaw-only tests found vertical blind spots;
-the navigation launch now uses six-direction sensing. See the
-[clearance diagnosis](depth-planner.md#diagnosing-initial-clearance).
-The ROS freshness delay has been corrected without increasing freshness limits;
-[timing measurements and verification](depth-motion.md#freshness-timing-and-the-ros-queue-fix)
-record the result. The separate path-following oscillation and final-arrival reset
-were also corrected; [short-flight verification](depth-motion.md#path-continuity-and-arrival-fix)
-covers repeated nearby arrivals and approval-expiry stopping.
+| Payload | Current contract |
+| --- | --- |
+| `/drone/telemetry` (`std_msgs/String`) | Version 1 JSON; `frame_id=warehouse`; Unity session/reset/sample identity; layout ID/revision; UTC acquisition `stamp_utc_s`; monotonic `session_elapsed_s`; `simulation_time_s`; physical root `position` and body `orientation` in the ROS basis. |
+| `/drone/course/observations` | Physical package/contact/delivery observations with `unity_session_id`, `reset_sequence` and acquisition `stamp_utc_s`. |
+| `/drone/pickup_trial_status`, `/drone/navigation/status` | Existing diagnostics plus structured `run`: producer/session/reset identity, workflow/stage, final destination, accepted-start stamp, monotonic wall durations and terminal flag. Navigation also supplies `stamp`. |
+
+Unity nominally publishes telemetry every 0.05 s using unscaled time, with one
+current sample per frame and no catch-up burst after a stall. New Play sessions
+and physical resets have separate identities. Validation rejects unsupported
+versions, nonfinite values, invalid orientation, duplicate/out-of-order samples,
+old sessions/resets and regressing source clocks. Reconnection alone is not a
+new physical trial.
+
+ROS producers record start, navigation-stage and terminal milestones when their
+existing state machines change, independently of browser polling. Terminal
+durations freeze; late subscribers can recover milestones, but not unobserved
+distance. Matching physical delivery confirmation is retained even without a
+viewer. A dashboard reset does not restart a failed combined mission.
+
+The same-origin loopback server exposes `/`, `/assets/`, `/api/course`,
+`/api/snapshot` and `/ws`, with no command/reset API. It accepts at most two
+WebSocket clients, validates supplied origins, sends at most 10 updates/s and
+limits encoded snapshots to 2 MiB. A send exceeding one second disconnects that
+client without blocking ROS callbacks.
+
+Each socket begins with a full snapshot at revision 0. Later messages carry
+consecutive per-connection revisions, service/trial/layout identities and either
+a full trail or an append delta with segment/offset checks. Trial changes or
+non-appendable history send a replacement trail. The browser reconnects after
+missing revisions, a changed service or an invalid delta and receives fresh
+state. Active metrics live in the service, not the browser; restarting the
+service loses accumulated history and marks distance partial. Only the active
+trial and one previous summary are retained.
+
+Distance accumulates accepted consecutive 3D physical displacements. Speed is
+the displacement sum over up to 12 recent source intervals; smoothing and trail
+simplification never change distance. Intervals above 0.5 s or jumps above
+`maximum_physical_speed × interval + 0.02 m` start a new segment and mark history
+partial. The configured 10 m/s plausibility bound is not a movement command or
+controller ceiling. After a gap, motion waits for a new measurement.
+
+Motion becomes moving above 0.05 m/s, or stationary after 0.3 s below 0.02 m/s.
+Horizontal direction is clockwise from +Y toward +X and is unavailable below
+0.02 m/s horizontal motion. Altitude is root ROS Z. Stale physical telemetry
+(after 0.5 s) dims the marker and makes derived motion unavailable. Display trail
+history is bounded to 5,000 vertices with segment breaks and omitted-history
+warnings. See [measurement rules](operations.md#live-course-dashboard) for
+navigation/delivery timer boundaries and operator-visible warnings.

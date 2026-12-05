@@ -1,4 +1,4 @@
-# Two-warehouse Unity handoff
+# Two-warehouse course guide
 
 Use [the project context map](../docs/project_context.md) for component ownership
 and [the review guide](../docs/human-review.md) for changed files/functions and
@@ -14,26 +14,12 @@ Use `bash ROS1/scripts/run_demo.sh --course` from the repository root to select 
 scene and `ROS1/package/config/course.yaml` together. Wait for `[READY]`, then press
 Play. This course profile currently performs pickup, lift and hold, not full
 delivery. The original command still selects MainWarehouse and demo.yaml.
-Two historical navigation-only A-to-B runs
-completed without reported contacts before the latest mission/controller refactor;
-later checks also recorded a headless contact and unresolved feedback failures.
-The navigation-only workflow
-(no pickup, dropoff or YOLO) uses `bash ROS1/scripts/run_navigation.sh`; see the
+Navigation-only starts no package mission or detector; see the
 [navigation guide](../docs/operations.md#navigation-only-a-to-b-demo).
-
-The separate `run_demo.sh --course-delivery` composes the full ROS delivery graph
-and requires physical delivery confirmation. Its measured loaded envelope is
-configured, and two fresh autonomous ROS/Unity deliveries passed in source Editor
-Play Mode on 2026-12-04, in 21 min 42 s and 24 min 9 s. Both recorded real pickup,
-detached/contained/delivered packages, zero final package velocity and no reported
-collision. Those are the pre-performance-fix baseline. Coordinated scans and map
-snapshot optimizations passed two fresh full runs in 4 min 4 s and 4 min 19 s; acceptance results are in
-[findings](../docs/FINDINGS.md) and the
-[completed performance plan](../docs/plans/completed-delivery-performance.md).
-A later dashboard-observed full delivery passed in 243.090 s on 2026-12-05;
-[the dashboard acceptance record](../docs/plans/completed-course-dashboard.md#acceptance-criteria-and-results)
-keeps that task's checks and limitations separate.
-A rebuilt standalone player remains unverified.
+The separate combined profile uses depth travel, measured loaded clearance and
+physical delivery confirmation. Recorded run conditions, outcomes and limitations
+are consolidated in [verification](../docs/verification.md#historical-runtime-results)
+and [performance findings](../docs/FINDINGS.md#final-acceptance-results).
 
 To run full delivery yourself, use `bash ROS1/scripts/run_demo.sh --course-delivery`
 in a host terminal from the repository root. Wait for `[READY]`, then press Play.
@@ -104,7 +90,7 @@ The destination settings are retained for integration; `stop_after_pickup: true`
 prevents this profile from beginning delivery travel.
 
 The separate combined profile uses the same target heights, access/carry speeds
-of 0.5 m/s, a 1 m/s controller ceiling, a 1800 s carry timeout and a 0.15 m final
+of 2.0 m/s, a 2.0 m/s controller ceiling, a 1800 s carry timeout and a 0.15 m final
 grasp tolerance. Its measured envelope and sensor contracts are documented in
 [depth motion](../docs/depth-motion.md#geometry-gate--required-before-allowing-movement).
 

@@ -21,31 +21,10 @@ from the **repository root**: the folder containing `README.md`, `ROS1/` and `Un
 
 ### First-time setup
 
-Install the [requirements](../README.md#prerequisites) first. The
-[Setup and troubleshooting guide](setup-and-troubleshooting.md) covers ROS/Distrobox
-installation, custom Unity/Python paths, optional GPU inference and startup problems.
-
-For a new checkout:
-
-```bash
-git lfs install
-git clone https://github.com/Dzzz83/DroneSortingProject.git
-cd DroneSortingProject
-git lfs pull
-bash ROS1/scripts/setup_demo.sh
-```
-
-For an existing checkout, enter its root and run `git lfs pull`, then
-`bash ROS1/scripts/setup_demo.sh`.
-
-Setup creates the detector environment, verifies the included model, and builds
-the ROS workspace. It checks NumPy in ROS's `/usr/bin/python3` separately from the
-host detector environment. The run commands also check it before starting the
-demo. Install `python3-numpy` inside the selected ROS environment if requested;
-see [ROS dependency installation](setup-and-troubleshooting.md#ros-environment).
-Setup does not install Unity or system packages.
-Wait for `[OK] Setup complete`.
-Rerun setup after dependencies change, with the demo stopped. No training is needed.
+Use [README setup](../README.md#first-time-setup) for Git LFS and
+`setup_demo.sh`. Environment/package installation and executable overrides are
+in [setup and troubleshooting](setup-and-troubleshooting.md). Wait for
+`[OK] Setup complete`; no training or manual detector-venv activation is needed.
 
 ### Run or restart
 
@@ -270,12 +249,10 @@ and press Play. Verify avoidance, pickup and final placement after tuning.
 
 ## Navigation-only A-to-B demo
 
-For teammates with the existing Linux/Noetic setup, pull the latest
-`feat/depth-avoidance` branch in the same checkout. Open the Unity project with
-Editor **6000.6.0f1**, let imports and compilation finish, then follow the command
-below. No detector setup is needed for navigation. The existing prepared ROS
-workspace must still be present; the launcher rebuilds it against the updated
-sources. If Unity reports missing Git LFS assets, run `git lfs pull` first.
+Use the prepared Linux/Noetic workspace and Unity Editor **6000.6.0f1**. Let
+imports and compilation finish before Play. No detector is needed for navigation;
+the launcher rebuilds the existing ROS workspace against the current sources.
+If Unity reports missing Git LFS assets, run `git lfs pull` first.
 
 Open `Unity/Assets/Scenes/TwoWarehouseDelivery.unity` in Unity, then run:
 
@@ -329,9 +306,6 @@ their existing range and finite-value checks still apply.
 Controller flags `enable_dynamic_speed`, `enable_obstacle_avoidance`,
 `depth_smooth_trajectory_enabled`, `use_movement_requests` and `depth_after_pickup`
 require actual booleans.
-The controller refactor tightens previously permissive flag loading: strings such
-as `"false"` and integers are rejected, including flags for inactive modes. Existing
-YAML booleans, parameter names, defaults and valid mode combinations are unchanged.
 
 For a short diagnostic run, for example:
 
@@ -391,14 +365,8 @@ Hatched structures are overhead obstacles with height ranges available on hover.
 The map is presentation ground truth, not the sensor map or a clearance approval.
 No obstacle layout is supplied to the navigation planner.
 
-The course-atlas presentation gives the map most of the screen, with labelled
-warehouses/loading yard, distinct pickup/dropoff symbols, a screen-sized drone
-marker and a blue observed trail. Telemetry occupies a secondary rail on desktop
-and follows the map on narrow screens. Source Sans 3 is bundled locally under
-the dashboard's `fonts/` directory, including its open-font license; no font
-service is needed at runtime. The visual system is recorded in [DESIGN.md](DESIGN.md).
-If the browser denies full screen, the footer explains how to open the dashboard
-in a standard browser.
+The visual system and locally bundled fonts are documented in [DESIGN.md](DESIGN.md).
+If full screen is denied, open the dashboard in a standard browser.
 
 The generated map is exported from the saved scene. After intended layout edits,
 save the scene and select **Drone Delivery > Export Course Dashboard Map** in
@@ -434,19 +402,51 @@ Measurement rules:
   after a mid-mission reset. A new Play session has a separate identity even
   when its reset count returns to zero.
 
-Additional observational contracts:
+For payload fields, transport bounds and recovery behavior, see
+[dashboard telemetry and transport](architecture.md#dashboard-telemetry-and-transport).
 
-| Topic | Payload |
-| --- | --- |
-| `/drone/telemetry` | `std_msgs/String` JSON, version 1: `frame_id=warehouse`, Unity session/reset/sample identity, layout ID/revision, acquisition `stamp_utc_s`, monotonic `session_elapsed_s`, `simulation_time_s`, root `position` and body `orientation`; nominal 20 Hz, no catch-up bursts |
-| `/drone/course/observations` | Existing fields plus `unity_session_id` and acquisition `stamp_utc_s` |
-| `/drone/pickup_trial_status`, `/drone/navigation/status` | Existing fields plus structured `run`: producer/session/reset identity, workflow/stage, final destination, accepted start stamp, wall durations and terminal flag; navigation status also adds `stamp` |
+## Mapping-only and offline replay
 
-The observer subscribes only to telemetry, structured workflow/course feedback
-and planner status. It does not subscribe to images or voxel clouds. Same-origin
-HTTP serves the map/assets and snapshots; WebSocket updates run at at most 10 Hz
-with bounded snapshot/delta recovery. Display history is limited to 5,000 vertices
-without changing accumulated distance; older omitted history is labelled.
+Mapping diagnostics report wall and worker CPU integration/snapshot times. For a
+bounded diagnostic run, `DEPTH_MAPPING_PROFILE=/absolute/path/to/output.pstats`
+enables a worker CPU profile written on orderly ROS shutdown. Profiling adds
+overhead; its elapsed times are not performance acceptance measurements.
+
+Replay existing project forward-camera recordings from the repository root
+(`python3` needs NumPy; choose a new output directory for every run):
+
+```bash
+PYTHONPATH="$PWD/ROS1/package/python:$PYTHONPATH" \
+  python3 ROS1/tools/replay_depth_map.py \
+  --input /path/to/forward-recordings --output ROS1/build/depth-map-replay
+```
+
+The reader supports the project's live `frame-*.npz` recordings and Unity
+`.json`/`.depth.f32` capture pairs. It exports `cells.csv` and `summary.json`;
+missing/expired cells are unknown. It does not load Unity obstacle geometry.
+The replay tool runs offline. For live observations, use the separate mapping-only
+launch below. Replay mode has no planner. The live mapping node also exposes a *passive*
+local planner that publishes only proposed paths and hold reasons, not movement
+commands. The standalone mapping configuration supplies an unloaded envelope with
+provisional margins. The combined profile supplies measured unloaded/carried bounds
+with at least 0.25 m margins. Missing required envelope configuration blocks planning.
+
+After normal project setup, open a Noetic terminal (`distrobox enter ros-noetic`
+when using the container). From the repository root:
+
+```bash
+source /opt/ros/noetic/setup.bash
+cd ROS1/build/linux-camera-workspace
+catkin_make -j2 -l2
+source devel/setup.bash
+roslaunch drone_sorting depth_mapping.launch
+```
+
+Open `Unity/Assets/Scenes/TwoWarehouseDelivery.unity` in Unity and press Play.
+Use this launch instead of `run_demo.sh` for mapping-only work: it starts just the
+ROS-TCP endpoint and map node, without detector, mission or controller nodes.
+Stop Play, then use Ctrl+C in the launch terminal to stop ROS. The node releases
+its camera-enable request on shutdown.
 
 ## Standalone recording test workflow (recording slowdown unresolved)
 
@@ -478,10 +478,6 @@ including during Play, and recommends a standalone player when background
 execution is needed. `Application.runInBackground` addresses player focus loss;
 it does not remove that Editor limitation.
 
-**Recording slowdown remains unresolved.** The final matched 10 m trial took
-17.9 s without recording and 32.3 s with `wf-recorder` capped at 30 FPS using
-NVIDIA H.264 encoding. Both arrived with zero reported error and no reported
-contacts, but recording still increased travel time substantially. No full-course
-recording success is claimed. The user's Super+Shift+R script was inspected but
-left unchanged; the hardware recorder settings were tested as separate commands.
-See `docs/navigation-smoothness.md` for the complete comparison.
+**Recording slowdown remains unresolved.** The measured comparisons and their
+limits are retained in [navigation smoothness](navigation-smoothness.md#recording-investigation-result-not-fully-fixed).
+No full-course recording success is claimed.

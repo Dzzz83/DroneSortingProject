@@ -15,12 +15,11 @@ The tables identify source files, functions and concrete behavior to inspect.
 README provides the quick start; operations, architecture and verification own
 details. Completed plans and FINDINGS retain historical evidence.
 
-The review base is `ddc59ee` (`optimize the time required to complete the demo.`).
-The feature being committed includes the dashboard implementation and its later
-presentation redesign. The combined-delivery/performance section below is
-historical context for behavior already in that base, rather than a second list
-of files changed by this commit. Local skills, ignored evidence and the unrelated
-generated HDRP settings edits are excluded.
+The committed dashboard/presentation is `6ff3313`; speed tuning and README refactor
+are `8feaa3d`. Documentation consolidation is a separate follow-up. The older
+runtime review used `ddc59ee` as its base; its delivery/performance section is
+historical context. Local skills, ignored evidence and unrelated generated HDRP
+settings edits are excluded.
 
 ## README refactor
 
@@ -68,8 +67,9 @@ zoom, follow, keyboard pan/reset, drag and wheel controls; and disposable
 empty/stale/layout-mismatch/long-status fixtures. Mobile fit and whole views were
 checked after annotation fixes, and Source Sans 3 loaded locally. The finish
 review scored all three fixes resolved. JavaScript syntax and DOM bindings passed.
-Full-screen denial was handled visibly; successful full-screen entry, new live
-ROS/Unity acceptance and controlled rendering/mission overhead remain unverified.
+Full-screen denial was handled visibly. That UI-only task did not verify successful
+full-screen entry, a new live mission or controlled rendering/mission overhead;
+later manual/capture observations are recorded separately in verification.
 
 The pre-push documentation check reproduced the obsolete HTTP header assertion
 and updated it to the page title. The new check results and Noetic environment
@@ -237,7 +237,7 @@ The existing saved course layout was not changed.
 Start with the metric/identity rules, then follow their producers, transport and
 browser consumers. Review launch/install wiring last. Details and supported
 commands are in [operations](operations.md#live-course-dashboard); acceptance/provenance
-is in [the dashboard acceptance record](plans/completed-course-dashboard.md#acceptance-criteria-and-results).
+is in [the dashboard acceptance record](verification.md#acceptance-criteria-and-results).
 
 ### Metrics and observational run state
 
@@ -310,7 +310,7 @@ start boundaries. Real attachment and contained/settled detached delivery were
 observed, with zero final package velocity and no reported contact. Sampled
 distance **90.72 m** was explicitly partial after a startup telemetry gap. Two
 nearby navigation arrivals/reset also passed. Later observer/display fixes were
-checked separately; [the dashboard acceptance record](plans/completed-course-dashboard.md#acceptance-criteria-and-results) gives provenance.
+checked separately; [the dashboard acceptance record](verification.md#acceptance-criteria-and-results) gives provenance.
 
 Evidence is local and ignored under `ROS1/build/dashboard-verification/`, indexed
 by `EVIDENCE.md`; it is not included in a Git clone. Performance/fault-injection

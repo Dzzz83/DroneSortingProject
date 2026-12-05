@@ -16,7 +16,7 @@ A local, read-only course monitor showing physical drone position, observed trai
 
 ## Operating Context
 
-The supported live service runs on port 10002 with combined delivery or navigation-only workflows. The existing port-10003 adapter presents saved physical flight data and must remain clearly labelled as a recorded preview.
+The supported live service runs on port 10002 with combined delivery or navigation-only workflows. Port 10003 was used for a temporary saved-flight preview during the redesign; that adapter is not part of the repository or the supported launch workflow. Recorded data must remain labelled as recorded.
 
 ## Capabilities and Constraints
 
@@ -24,11 +24,11 @@ The supported live service runs on port 10002 with combined delivery or navigati
 - ROS coordinates are metres: X right, Y up, Z altitude. Equal map scale must be retained.
 - ROS owns movement and planning; Unity owns physical execution, sensing and package mechanics. The dashboard has no control authority.
 - The scene export is display geometry, never navigation input. Gaps and partial observations remain explicit.
-- Scope: redesign the existing dashboard, with map visibility and readable warehouse, pickup and dropoff labels ahead of supporting telemetry.
+- Scope: the course dashboard, with map visibility and readable warehouse, pickup and dropoff labels ahead of supporting telemetry.
 
 ## Evidence on Hand
 
-See [README.md](../README.md) and [HANDOFF.md](HANDOFF.md) for supported behavior and recorded verification. The current preview uses saved delivery data; no new flight or performance outcome may be claimed from viewing it.
+See [operations](operations.md#live-course-dashboard) for supported behavior and [verification](verification.md) for recorded results and image provenance. Screenshots and recorded previews do not establish a new flight or performance outcome.
 
 ## Accessibility & Inclusion
 
