@@ -1,10 +1,10 @@
 # Setup and troubleshooting
 
 Use this guide to prepare another Linux machine, configure custom executable paths,
-or diagnose startup problems. Check the [requirements](../README.md#installation)
-first. For everyday commands, use [Run the demo](../README.md#run-the-demo);
+or diagnose startup problems. Check the [requirements](../README.md#prerequisites)
+first. For everyday commands, use [Setup and commands](../README.md#setup-and-commands);
 for drone speed, destination and other mission tuning, use
-[Demo settings](../README.md#demo-settings).
+[Demo settings](operations.md#demo-settings).
 
 Run project commands from the repository root in your host terminal unless a step
 explicitly says to run inside the ROS container.
@@ -214,7 +214,7 @@ It refuses to terminate unrelated services. A manually opened recorded preview
 may use another port; it is not a live ROS source or a supported replay workflow.
 
 For dashboard dependency installation, launch flags, map export and stale/layout
-warnings, see [README's dashboard section](../README.md#live-course-dashboard).
+warnings, see [dashboard operations](operations.md#live-course-dashboard).
 The optional dependency is installed in Noetic, independently of host detector
 Python. A missing dependency, invalid map or occupied port fails an explicit
 dashboard startup request; an observer failure after startup does not stop flight.

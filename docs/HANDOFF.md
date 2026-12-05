@@ -1,21 +1,35 @@
 # Handoff for a fresh chat
 
-Updated 2026-12-05. **Ready for human review.** The course dashboard and its
+Updated 2026-12-05. **README refactor implemented and checked.**
+The root README is now a concise illustrated guide; detailed operations,
+architecture and verification are in their own documents. [PLAN.md](PLAN.md)
+records implementation. Actual Unity and live-dashboard images are in
+`docs/images/`; [capture provenance](verification.md#readme-illustrations) explains
+their different moments and the capture attempts. The author reports a successful
+manual demo at 2.0 m/s. The course dashboard and its
 presentation redesign are implemented; the earlier combined-delivery performance
-task is complete. Start with [the latest review targets](human-review.md#course-map-presentation--latest-changes).
-No new simulation task is assigned. Do not start new work,
-repeat long acceptance runs or treat the verification limits below as a work queue.
+task is complete. Start dashboard review with [the latest review targets](human-review.md#course-map-presentation--latest-changes).
+Two screenshot attempts were made; no runtime issue was investigated or fixed.
+Do not treat the historical verification limits below as additional runtime work.
+README rendering passed at desktop/narrow sizes, including its images, tables
+and Mermaid diagram. Local links/anchors passed across 20 Markdown documents;
+`git diff --check` passed. The task's launcher and preview server were stopped,
+and disposable capture helpers were removed.
 
 ## Read first
 
 1. Apply global/project `AGENTS.md`; inspect Git status and stay on the current branch.
 2. Read [project_context.md](project_context.md) for source locations, ownership and contracts.
-3. Use [README](../README.md) for supported setup/commands, architecture and current status.
+3. Use [README](../README.md) for the introduction and quick start;
+   [operations](operations.md), [architecture](architecture.md) and
+   [verification](verification.md) own the detailed references.
 4. For review, start with [course map presentation](human-review.md#course-map-presentation--latest-changes),
    then use the separate [dashboard section](human-review.md#live-course-dashboard--separate-task-2026-12-05)
    or [previous delivery/performance section](human-review.md#combined-delivery-and-performance--previous-task)
    in `human-review.md`. Both list files, functions and concrete review points.
-5. [PLAN.md](PLAN.md) is the dashboard implementation/acceptance record.
+5. [PLAN.md](PLAN.md) is the active README refactor plan; the
+   [completed dashboard plan](plans/completed-course-dashboard.md) preserves its
+   implementation and acceptance record.
    [FINDINGS.md](FINDINGS.md#implementation-verification) and the
    [archived performance plan](plans/completed-delivery-performance.md) own the earlier task's evidence.
 
@@ -74,7 +88,7 @@ then Ctrl+C in the launcher. Omit the dashboard flag for the established workflo
 
 The dashboard requires `python3-aiohttp` in the selected Noetic environment;
 Focal package 3.6.2-1ubuntu1 was used with Python 3.8.10/ROS NumPy 1.17.4.
-The host detector environment is separate. See [dashboard operations](../README.md#live-course-dashboard)
+The host detector environment is separate. See [dashboard operations](operations.md#live-course-dashboard)
 and [setup/troubleshooting](setup-and-troubleshooting.md). Regenerate both map JSON
 copies through Unity's **Drone Delivery > Export Course Dashboard Map** after
 intended saved-layout edits; keep Unity `.meta` files with new assets.
@@ -115,7 +129,7 @@ results and distinguish fixture evidence from physical autonomous acceptance.
 
 The later presentation-only dashboard redesign uses a course-atlas layout,
 screen-sized labelled markers, a secondary telemetry rail and locally bundled
-Source Sans 3. `PRODUCT.md`, `DESIGN.md` and `.impeccable/surfaces/` record its
+Source Sans 3. [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) record its
 context/system; `ROS1/package/web/dashboard/` owns the implementation. Browser
 checks covered 1080p, 720p and narrow layouts, map controls and disposable
 empty/stale/layout-mismatch/long-status fixtures. The finish review scored its
@@ -139,8 +153,8 @@ check remains unverified; the existing container was not replaced.
   `Unity/Assets/Settings/HDRP High Fidelity.asset` and
   `Unity/Assets/Settings/HDRPDefaultResources/HDRenderPipelineGlobalSettings.asset`.
   The ignored `.agents/` directory contains user-added local skills; do not
-  remove it or fold it into runtime work. Local design captures/mocks are also
-  ignored; shared PRODUCT/DESIGN and surface records are retained. No saved
+  remove it or fold it into runtime work. The entire `.impeccable/` directory is
+  ignored and kept locally; shared PRODUCT/DESIGN documents are in `docs/`. No saved
   course layout change was made.
 - The supported live service is port 10002. A temporary saved-frame preview was
   used at port 10003, via `/tmp/drone-dashboard-preview.py`; it is not a tracked

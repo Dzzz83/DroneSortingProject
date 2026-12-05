@@ -1,464 +1,254 @@
-# Live course map and flight dashboard implementation plan
+# README refactor plan
 
-Updated 2026-12-05. **Status: implemented; functional verification passed.**
-The selected approach is a local browser dashboard with a simplified 2D course
-map, live drone marker/trail and measured flight metrics. This document defines
-the implementation and acceptance record. The dashboard is available through the
-optional launch flags documented in README. Controlled dashboard-on/off GPU and
-mission overhead comparison remains unmeasured; the acceptance table states this
-limit explicitly rather than treating all original performance targets as passed.
+Updated 2026-12-05. **Status: implemented; capture limitations recorded.**
+The README is now an illustrated guide of about 900 words outside code blocks.
+Detailed operations, architecture and verification moved into linked references.
+Actual Unity and live-dashboard images are included; their capture contexts
+differ from the planned synchronized live pair, as recorded below.
+The previous dashboard implementation and acceptance record is preserved in
+[completed-course-dashboard.md](plans/completed-course-dashboard.md).
 
-The previous performance task remains complete. Its plan is preserved in
-[completed-delivery-performance.md](plans/completed-delivery-performance.md);
-[FINDINGS.md](FINDINGS.md#final-acceptance-results) retains the measured results.
-Do not restart that investigation or repeat its long baselines for this feature.
+## Goal and audience
 
-The later browser presentation redesign is also implemented. Its current visual
-system is in [DESIGN.md](../DESIGN.md); review targets and separate UI verification
-are in [human-review.md](human-review.md#course-map-presentation--latest-changes).
-The physical/timing results below belong to the earlier dashboard acceptance;
-they were not rerun or remeasured for the redesign.
+Make the root README a concise, illustrated introduction and operating guide for
+people viewing, presenting or running the Unity + ROS project. Readers should
+quickly understand the demo, how its main parts work together, where the source
+lives and which command starts the current demo with its live map.
 
-## Goal and baseline
+Target roughly 800–1,200 words, excluding command blocks and the directory tree.
+Use about six main sections, short paragraphs and compact tables. Treat this as
+a readability budget, not a reason to remove essential setup or limitations.
+Keep protocols, test histories, diagnosis and advanced configuration in linked
+documentation instead of reproducing them in the README.
 
-Make the drone's progress through `TwoWarehouseDelivery` understandable at a
-glance, including for an audience unfamiliar with ROS or the warehouse scene.
-Show the whole course from above, the physical drone's current position and
-travel direction, its actual trail, elapsed time, measured speed, motion status,
-mission phase and distance travelled. Keep the display readable at presentation
-size and inexpensive enough to run alongside Unity, ROS and the detector.
+## Planning baseline and constraints
 
-Pre-implementation baseline, checked against source on 2026-12-05:
+- The current README combines an introduction with extensive topic catalogs,
+  planner internals, historical verification, tuning and troubleshooting.
+- Primary run instructions currently lead with `MainWarehouse`. Lead the revised
+  README with combined delivery in `TwoWarehouseDelivery` and its live dashboard,
+  while preserving the original delivery, pickup/hold and navigation workflows.
+- Current combined-delivery access/carry requests and controller ceiling are
+  **2.0 m/s**. Slower package handling remains separately configured. Full loaded
+  delivery at this speed has not been verified by the agent; historical physical
+  acceptance used **0.5 m/s** and must remain labelled accordingly.
+- The live dashboard defaults to `http://127.0.0.1:10002/`. The temporary
+  port-10003 saved-flight preview cannot establish a new live run.
+- ROS owns mission decisions and movement commands; Unity owns execution,
+  sensing and package mechanics. The dashboard observes without commanding.
+  Exported display geometry is not a planner input.
+- Preserve the existing stack, coordinates, units, launch behavior and safety
+  contracts. This task covers documentation and screenshots, not flight tuning,
+  UI redesign or runtime refactoring.
+- Preserve current working-tree changes, including speed tuning, moved design
+  documents, ignored Impeccable metadata and unrelated Unity settings. Commit or
+  push only if separately requested.
 
-- `WarehouseCourseViews.cs` supplies perspective overview/follow/yard cameras,
-  but no schematic course map or accumulated flight trail.
-- `DroneStatePublisher.cs` publishes `/drone/current_position` as an unstamped
-  `geometry_msgs/Point`; the saved course uses a 0.05 s interval. This is physical
-  position feedback, not a commanded target.
-- `/drone/current_pose` is tied to package-camera acquisition in
-  `DroneCameraPublisher.cs`, so it is not a reliable independent dashboard feed.
-- The drone is kinematic and moves through applied transforms. Rigidbody velocity
-  and requested `/drone/command_speed` must not be used as measured flight speed.
-- Existing mission, navigation, planner, executor and course observations provide
-  phases/reasons, destination, attachment, contact, physical delivery and reset
-  information. Navigation status already includes elapsed time and straight-line
-  distance, but no frozen terminal duration or accumulated travelled distance.
-- The depth mapper publishes local, expiring sensor evidence, not a complete
-  static course layout. Point-cloud publication also adds work when subscribed.
-- The accepted combined deliveries took 243.776 s and 259.409 s. Those historical
-  runs are context, not a controlled dashboard-on/off performance baseline.
+## Proposed README structure
 
-## Scope and design decisions
+| Section | Reader's question | Planned content |
+| --- | --- | --- |
+| 1. Overview | What is this project? | Brief warehouse-delivery purpose, Unity/ROS ownership, live monitor and one-delivery scope. Place actual demo illustrations here. |
+| 2. Project structure and components | Where is the code, and how does it work? | Compact directory tree, component table with source links and one small data-flow diagram. Explain responsibilities rather than enumerate classes or topics. |
+| 3. Setup and commands | How do I run the latest demo? | Prerequisites summary, first-time setup, prominent combined-delivery-with-dashboard command, READY/Play/browser sequence, stop/restart and an alternatives table. |
+| 4. Configuration and controls | What can I adjust or operate? | Correct workflow YAML, travel speed versus controller ceiling, restart requirements, map and spectator controls. Link detailed tuning instructions. |
+| 5. Current status and limitations | What has actually been demonstrated? | Distinguish implemented behavior, historical physical acceptance and current-speed verification. Mention single-delivery scope and relevant remaining limits. |
+| 6. Further documentation | Where are the details? | Labelled links to setup, operations/configuration, component index, Unity course guide, technical contracts and verification evidence. |
 
-### First release
+### Structure tree and component explanations
 
-- Support the saved `TwoWarehouseDelivery` course with navigation-only and
-  combined-delivery workflows. Preserve original delivery and pickup/hold behavior;
-  dashboard support for their other scenes is not required.
-- Serve a local, offline-capable page: HTML/CSS, browser JavaScript modules and
-  SVG map geometry. No frontend framework or build pipeline is needed initially.
-- Run one optional ROS observer/service in the configured Noetic environment.
-  Serve static files, map data and a read-only WebSocket from the same origin.
-- Export simplified static course geometry through a Unity Editor tool. Load it
-  once per layout; stream only compact telemetry/status and trail updates.
-- Keep metrics and run history in the service so a browser refresh/reconnection
-  does not restart timers or erase already collected movement.
-- Provide fit-course, zoom/pan, optional follow-drone, full-screen-friendly layout,
-  a legend and a concise end-of-run result. Default to the stable delivery-route
-  view; offer whole-course fit separately.
+Use real paths and approximately 20–30 useful tree entries. Show ROS package
+configuration, launch files, node entry points, Python modules and web dashboard;
+scripts, tools, models and tests; Unity scenes, prefabs, runtime scripts and
+Editor tools; and `docs/`. Explain generated build/cache directories in a short
+note rather than expanding them.
 
-### Deferred work
+The component table should explain these responsibilities and their connections:
 
-Saved-run replay/export, databases, cloud hosting, LAN viewers, user accounts,
-video streaming, point-cloud overlays, algorithm comparisons, dynamic-layout
-editing, standalone Unity player acceptance and a separate native desktop app
-are outside the first release. Keep module boundaries suitable for later replay
-without building a generic visualization platform now.
+- **Mission:** sequence travel, pickup, transport and confirmed dropoff.
+- **Perception and host detector:** combine RGB/depth observations and YOLO
+  detections to locate and select a package.
+- **Mapping and navigation:** integrate local sensor evidence, check clearance
+  and choose approved paths or intermediate goals; unknown space stays blocked.
+- **Movement controller:** sole movement publisher, applying feedback,
+  freshness, STOP/reset and command-lead checks.
+- **Unity simulation:** warehouse, drone execution, sensors, gripper and physical
+  attachment/release.
+- **ROS–Unity transport:** existing sensor, command and feedback exchange through
+  the TCP endpoint and connector.
+- **Live dashboard:** observe physical telemetry and mission status; display
+  course geometry, observed trail, measured motion and timers.
 
-### Preserved constraints
+Use one compact Mermaid diagram covering sensing, perception, mission, planning,
+controller and Unity feedback, with a separate observational dashboard branch.
+Keep command authority clear; do not connect the display map to the planner.
+Include a brief prose explanation so the relationship remains understandable
+when a Markdown viewer does not render Mermaid.
 
-- The dashboard never publishes movement, targets, package actions, camera/view
-  requests or physical resets. Closing it must not affect flight.
-- ROS remains the sole movement authority; Unity retains physical execution,
-  sensors and package mechanics. Keep one existing mission/controller/endpoint.
-- Scene geometry is presentation ground truth only. Neither the planner nor
-  perception may consume the exported layout or dashboard-derived information.
-- Preserve coordinates, topic/message contracts, calibrated sensing, package
-  acknowledgements, envelopes, unknown/occupied blocking, speed limits,
-  observation/plan expiry, command lead, STOP and reset behavior.
-- Additive observational metadata must not become a prerequisite for existing
-  mission/controller startup or alter their state transitions.
+## Real screenshot capture plan
 
-## Architecture and ownership
+### Required images
 
-```text
-Saved Unity scene --Editor export--> course layout JSON -----------+
-                                                                 |
-Unity physical transform --independent telemetry--> ROS observer  |
-Existing ROS mission/navigation/planner status ----> adapters     |
-                                                   |             |
-                                      validated run metrics      |
-                                                   |             |
-                                      local HTTP/WebSocket service
-                                                   |
-                                      browser SVG map + HTML metrics
+| Planned asset | Capture target | Required content |
+| --- | --- | --- |
+| `docs/images/warehouse-delivery.png` | Actual Unity `TwoWarehouseDelivery` Game view during a live ROS-controlled run | Visible drone and recognizable warehouse/route context; preferably an attached-package carrying phase. |
+| `docs/images/course-monitor.jpg` | Actual port-10002 dashboard observing the same run | Legible warehouse/pickup/dropoff labels, physical marker, observed trail, legend and current telemetry. |
+
+The table records the planned capture targets. Use genuine screen captures,
+not generated artwork, mockups, synthetic telemetry or a recorded-preview page.
+Prefer 1920×1080 or 1280×720 capture sizes, then check readability when GitHub
+scales images down. Embed with ordinary relative Markdown paths, descriptive alt
+text and short captions. Avoid a wide side-by-side layout that shrinks labels.
+
+### Capture procedure
+
+1. Inspect current services and repository changes. Save intentional Unity edits
+   before a launcher reopens this project's Editor. Preserve unrelated services
+   and do not silently interrupt a user-owned running demo.
+2. Check Noetic, the Unity Editor/license, detector and dashboard dependency. If
+   startup fails, record the concrete error; do not replace the environment or
+   present old evidence as a fresh run.
+3. Start combined delivery with the dashboard, wait for `[READY]`, then press Play
+   in `TwoWarehouseDelivery`. Keep `HardcodedWarehouseFlight` disabled.
+4. Open port 10002 and confirm fresh changing physical telemetry corresponds to
+   Unity. Check for layout mismatch, stale data or recorded-preview warnings.
+5. Frame the spectator camera to show drone, package when attached and warehouse
+   context. Use dashboard fit/follow controls for legible landmarks and trail.
+   Adjust only presentation controls.
+6. Capture both interfaces during the same run, preferably during carried travel.
+   Record capture order, phase, speed configuration and source revision in the
+   existing handoff/review evidence notes. Do not imply simultaneous captures
+   when they were taken at different moments.
+7. If the full run completes, inspect physical attachment, detached settled
+   placement inside the destination and reported contacts. Movement screenshots
+   and `COMPLETE` alone do not verify a successful 2.0 m/s delivery. Record failed
+   or incomplete outcomes honestly; do not tune the mission or repeat long runs
+   solely to obtain a more favorable picture.
+8. Stop Play and the launcher after the run when started for this task. Track
+   only selected images; keep raw logs and additional evidence in existing
+   ignored build/evidence locations.
+
+If live rendering or capture is unavailable, report the blocker and leave the
+image requirement pending. Do not substitute a preview and call the task complete.
+Cropping window borders and lossless image optimization are acceptable; changing
+scene contents, measurements or status badges is not.
+
+## Content migration and ownership
+
+Before rewriting, map each substantial README section to a destination. Preserve
+unique supported instructions and evidence. Remove prose only when confirmed
+duplicated or obsolete, and prefer updating existing documents over creating
+parallel explanations.
+
+| Current material | Destination and treatment |
+| --- | --- |
+| Introduction and workflow | Rewrite briefly around the current combined demo; preserve separate workflow identities. |
+| Installation, containers, executable overrides, GPU and memory issues | Keep concise prerequisites/setup in README; consolidate details in [setup-and-troubleshooting.md](setup-and-troubleshooting.md). |
+| Launch variants, tuning, coordinate examples, topics and transport | Preserve unique material in a linked operations reference under `docs/` if no current document owns it. Choose its filename after inventory; link existing contracts rather than duplicate them. |
+| Detailed ROS/Unity file tables | Keep a role-based summary in README; use [project_context.md](project_context.md) for the source/test index. |
+| Dashboard setup, metrics, lifecycle, quality warnings and export | Keep command, URL, basic controls and read-only role in README; retain details in the operations reference, [Unity course guide](../Unity/TWO_WAREHOUSE.md) and [dashboard acceptance record](plans/completed-course-dashboard.md), as appropriate. |
+| Planner, depth geometry and movement internals | Use [depth-motion.md](depth-motion.md), [depth-planner.md](depth-planner.md) and [navigation-smoothness.md](navigation-smoothness.md); move only unique missing material. |
+| Check commands, dated counts, results and performance history | Keep a qualified status summary in README. Preserve reproducible check commands in a linked verification reference if needed, and results/provenance in existing review, findings and completed plans. |
+| Standalone recording and unresolved slowdown | Preserve instructions and limitations in a linked operations/troubleshooting reference; do not promote it as the primary verified delivery workflow. |
+| Design/product context | Keep [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md) in `docs/`; do not restore ignored Impeccable metadata to Git. |
+
+Repair inbound links and heading anchors when sections move, especially in
+`docs/HANDOFF.md`, `docs/project_context.md`, `docs/human-review.md` and
+`Unity/TWO_WAREHOUSE.md`. Do not leave links pointing at removed README headings
+or discard historical evidence to shorten the entry page.
+
+## Commands and behavior to verify
+
+Feature this command prominently, after checking it against the current scripts:
+
+```bash
+bash ROS1/scripts/run_demo.sh --course-delivery --dashboard
 ```
 
-The Unity publisher samples the physical transform and source clocks. ROS
-adapters validate topic data and normalize workflow milestones; pure metric
-logic accumulates valid movement. The server owns client delivery and bounded
-history. The browser owns presentation and interactions, not authoritative metrics.
-ROS callbacks must never wait for network clients or browser rendering.
+Explain that commands run from the repository root in a normal host terminal,
+outside the ROS container and without `sudo`. Startup is `[READY]` → Unity Play
+→ `http://127.0.0.1:10002/`. Stop Play → Ctrl+C, and save edits before restart.
+Closing the browser does not stop flight. Dependency commands must identify when
+they run inside Noetic rather than the host detector environment.
 
-The service uses Focal's `python3-aiohttp` 3.6.2-1ubuntu1, installed and tested in
-the existing Noetic Python 3.8.10 container. README documents optional setup. No
-ROS interpreter upgrade, detector-environment reuse or handwritten WebSocket
-protocol was needed.
+Keep Git LFS and first-time setup instructions. Provide a compact alternatives
+table for original delivery, course pickup/hold, combined delivery without the
+dashboard and navigation-only with the dashboard. Verify exact flags/scenes;
+dashboard flags are not interchangeable across all launchers.
 
-### Implemented files and integration points
+Point tuning guidance to `course_delivery.yaml` for the featured demo. Explain
+requested mission speeds versus `motion_controller.speed` and restart after
+YAML edits. Retain metres and ROS `(X,Y,Z)` ↔ Unity `(X,Z,Y)` in a short note or
+immediately linked configuration reference.
 
-Paths are repository-relative; these components are now implemented.
+## Execution steps and deliverables
 
-| Location | Responsibility |
-| --- | --- |
-| `Unity/Assets/Scripts/ROS/DroneTelemetryPublisher.cs` | Camera-independent physical pose, source clocks and run identity; no scene scans or rendering |
-| `Unity/Assets/Scripts/Warehouse/WarehouseCourse.cs` | Per-Play session identity, reset identity and additive observation metadata |
-| `Unity/Assets/Scripts/ROS/DroneCameraMessages.cs` | Reuse/extract existing coordinate and body-orientation conversion without acquiring images |
-| `Unity/Assets/Editor/CourseMapExporter.cs` | Read-only scene inspection, geometry classification, deterministic JSON export and validation report |
-| `ROS1/package/config/course_maps/two_warehouse.json` | Versioned, tracked display geometry, height ranges, landmarks and layout identity |
-| `ROS1/package/python/drone_sorting/dashboard/telemetry.py` | Schema validation and normalized immutable observations |
-| `ROS1/package/python/drone_sorting/dashboard/metrics.py` | Run lifecycle, timing, distance, speed, direction and data-quality rules |
-| `ROS1/package/python/drone_sorting/dashboard/observer.py` | ROS subscriptions, workflow adapters and bounded state updates |
-| `ROS1/package/python/drone_sorting/dashboard/server.py` | Static/map endpoints, WebSocket snapshots/deltas, client limits and shutdown |
-| `ROS1/package/nodes/dashboard.py` | Thin executable composition/entry point |
-| `ROS1/package/web/dashboard/` | `index.html`, `styles.css`, `app.js`, `map.js` and `connection.js` |
-| `ROS1/package/config/dashboard.yaml`, `launch/dashboard.launch` | Display/transport limits and standalone observer launch, without a mission or endpoint |
-| `ROS1/tests/test_dashboard_*.py` | Meaningful protocol, metric, lifecycle and transport regression tests |
-| `Unity/Assets/Editor/CourseDashboardVerification.cs` | Focused real-transform, session/reset, coordinate and export checks |
-
-Also update topic constants on both sides, Unity runtime wiring and required
-`.meta` files; `setup.py`, `CMakeLists.txt` and dependency declarations/install
-steps; existing launchers and their tests; and affected documentation. Keep
-modules small and purpose-driven; consolidate files if a proposed split adds
-indirection without clarifying ownership.
-
-## Data contracts
-
-### Independent Unity telemetry
-
-`/drone/telemetry` uses `std_msgs/String` containing versioned JSON to reuse
-the existing endpoint/message generation. Define matching ROS and Unity constants.
-Existing feedback topics remain intact.
-
-| Field | Meaning |
-| --- | --- |
-| `schema_version`, `frame_id` | Initial schema version and ROS `warehouse` frame |
-| `unity_session_id`, `reset_sequence`, `sample_sequence` | New identity each Play/session; physical reset count; increasing sample identity within the session |
-| `layout_id`, `layout_revision` | Scene/layout identity matching the exported map manifest |
-| `stamp_utc_s` | Acquisition wall-clock timestamp for correlation with ROS observations |
-| `session_elapsed_s`, `simulation_time_s` | Source monotonic elapsed time and scaled simulation time, explicitly distinguished |
-| `position`, `orientation` | Physical root position in metres and body quaternion in the existing ROS convention |
-
-Sample at 20 Hz using unscaled cadence; publish one current sample after a slow
-frame, without catch-up duplicates. Do not derive pose from commands, acquisition
-cameras or Rigidbody velocity. Share a per-Play session identity with course
-observations; include source timestamps/session metadata there additively.
-Copy identity, pose and clock fields coherently on Unity's main thread.
-
-Bound and validate payload sizes, versions, finite numbers, quaternion validity,
-sequence order and clock progress. Reject old-session/reset data and duplicates.
-Handle a new Play session even when its reset count returns to zero. A transport
-reconnection within the same session is not itself a new run.
-
-### Workflow timing and status
-
-Extend the existing structured `pickup_trial_status` and `navigation/status`
-outputs additively with observational run/session identity and stable lifecycle
-milestones. Record milestones where the existing producer actually changes
-state, not when the browser first notices a phase. Keep metadata collection
-independent of movement selection and existing timeout clocks.
-
-- Combined mission: accepted mission start after existing clean-start checks;
-  start of `TRAVEL_TO_DROPOFF`; transition into `DROPOFF`; and terminal result.
-- Navigation only: existing navigation start and confirmed `ARRIVED`/`FAILED`.
-- Include producer identity, source event timestamps and durations from a
-  producer-owned observational stopwatch using a monotonic clock. Freeze terminal
-  durations. Repeated status publications carry the same milestones, allowing
-  late subscribers to recover.
-- Associate metadata with the originating run, not a newly observed reset.
-  Unidentified legacy status may be shown as uncorrelated diagnostics, never
-  used to complete or fail the current dashboard run.
-- Planner/executor diagnostics must be fresh and reset-matched; add identity
-  metadata only where needed for trustworthy correlation. Do not infer a current
-  failure or HOLD from a stale previous-run message.
-
-The dashboard consumes these lifecycle observations; it does not create a second
-arrival/delivery state machine. A session/reset change starts a fresh dashboard
-trial but must not imply that the combined mission automatically restarts. That
-workflow still requires its existing restart procedure after a mid-mission reset.
-
-### Browser protocol and recovery
-
-- Same-origin endpoints: `GET /`, static assets, `GET /api/course`,
-  `GET /api/snapshot` and WebSocket `/ws`. No command/reset API.
-- Version messages and identify every snapshot/update with service instance,
-  trial identity, monotonically increasing revision and layout revision.
-- Subscribe atomically: send a bounded snapshot with a revision boundary, then
-  newer deltas. Detect missing revisions and resynchronize; never silently omit
-  trail segments or mix snapshot/delta data across resets.
-- A snapshot includes current metrics, source ages, recent diagnostic state,
-  simplified segmented trail and terminal summary if available. Late subscribers
-  are told when collection began and whether distance/history is partial.
-- Coalesce current-state updates, bound trail/event queues and disconnect a slow
-  client with a reason if it cannot keep up. Reconnection requests a fresh snapshot.
-- Keep only the active trial plus one previous summary in memory. Service restart
-  is visible: recover producer milestones if available, but label lost accumulated
-  distance/history as partial. Do not pretend in-memory data survived a restart.
-- Bind loopback by default, with configurable port 10002 after a conflict check.
-  Validate WebSocket origins and serve only the fixed asset/map directories.
-  Report missing dependencies, invalid maps and occupied ports clearly.
-
-## Metric definitions and edge cases
-
-All displayed values include units. Keep measurement, mission state and diagnostic
-reasons separate; requested speed is optional secondary information.
-
-| Metric | Definition and display behavior |
-| --- | --- |
-| Trial distance | Sum accepted consecutive 3D physical-position increments since the trial's collection start; includes ascent/descent; label partial coverage explicitly |
-| Measured speed | 3D increment divided by the source monotonic wall-time interval; short time-window smoothing for display only |
-| Travel direction | Actual horizontal displacement over a short window; angle from ROS +Y toward +X, with axis-labelled arrow and degrees |
-| Body orientation | Optional distinct outline/arrow using converted body axes; never confuse it with travel direction or sensor heading |
-| Altitude/vertical motion | Physical root ROS Z; separate ascending/descending indicator, including pure vertical movement |
-| Motion status | Moving/stationary from measured speed with hysteresis; initially propose moving above 0.05 m/s and stationary below 0.02 m/s for 0.3 s; tune with captured production poses |
-| Mission phase | Fresh producer state, such as approaching pickup, picking up, carrying, lowering, complete or failed |
-| Hold reason | Fresh planner/executor reason with age/source; do not equate all stationary periods with obstacle avoidance |
-| Navigation time | Navigation-only: accepted navigation start to producer-confirmed arrival; combined: `TRAVEL_TO_DROPOFF` start to transition into `DROPOFF`, including carry ascent and holds |
-| Delivery time | Combined accepted mission start to confirmed terminal completion, including pickup, travel, lowering/release and settling |
-| Distance to destination | Straight-line 3D distance to the workflow's delivery/navigation destination; label it as straight-line, not remaining route length |
-
-Further rules:
-
-- Use monotonic wall durations for measured speed and elapsed timers; retain UTC
-  timestamps for cross-component correlation. Do not change ROS or simulation
-  clock configuration. Keep simulation time as labelled diagnostic data initially.
-- Arrival is not physical package delivery. In the combined profile, show
-  completion only from its existing physical-confirmation path with matching
-  fresh same-run course evidence. Conflicting/stale evidence means unverified,
-  not a green success. Contacts stay visible even after a terminal event.
-- Freeze completed/failed durations at the producer event; failed runs retain a
-  failure label rather than an arrival time. Holds count toward elapsed time.
-- Start collection from the first valid sample of a trial. A dashboard attached
-  mid-run may recover elapsed milestones but cannot recover unobserved distance.
-- Initial maximum usable sample interval: 0.5 s. Do not bridge larger gaps,
-  resets, clock regressions or implausible jumps with a straight line or distance
-  increment. Start a new trail segment and retain a data-quality warning.
-- Derive the jump allowance from configured physical speed limits and sample
-  intervals with a documented numerical tolerance; reject/reset differences
-  before applying that check. Do not hide real movement with arbitrary clipping.
-- Stale after 0.5 s without a valid physical sample: mute the marker, show its age,
-  and display speed/direction as unavailable. Never substitute zero speed.
-- Browser-only disconnection preserves server collection; source loss creates
-  an explicit data gap. Known active timers may continue with an unavailable-data
-  label; never infer paused simulation or successful arrival from silence.
-- When horizontal motion is negligible, travel direction is unavailable; an
-  optional faded last-direction arrow must be labelled as historical.
-- Calculate distance from accepted source samples, independently of display
-  smoothing and trail simplification. It remains a sampled path estimate, not an
-  exact integral of motion between samples.
-
-## Map export and presentation
-
-### Course geometry
-
-1. Export from the actual saved scene with world transforms applied; never run
-   the course builder to regenerate/overwrite the course for this feature.
-2. Use an explicit selection/classification manifest for walls, obstacle groups,
-   floor boundaries, doorways, low objects and overhead structures. Do not project
-   every renderer/collider indiscriminately: floors, roofs, triggers, the drone,
-   packages, duplicate collision proxies and decorative seams need exclusions
-   or separate landmark semantics.
-3. Export simplified footprints, stable object IDs, readable labels and vertical
-   extents in ROS metres. Use transformed box corners where appropriate; audit
-   compound/mesh objects individually and label conservative approximations.
-   World-axis bounding rectangles alone can obscure rotated objects and openings.
-4. Preserve visible 6 m loading openings and distinguish lintels/overhead geometry
-   with hatching and height labels. A footprint must not imply an obstacle is
-   impassable at every altitude. The display is not a collision-clearance approval.
-5. Export A/B outlines, yard, start, pickup, delivery volume and delivery/navigation
-   landmarks. Destination comes from the selected workflow configuration; a
-   current intermediate target must not replace the final destination label.
-6. Produce deterministic JSON with schema version, frame, bounds, source scene,
-   layout ID and a revision hash over display-relevant geometry/metadata. Validate
-   missing/duplicate objects and invalid geometry with a readable export report.
-7. Validate the generated export against the saved scene before acceptance. Make
-   live telemetry identify the validated layout revision; editor checks must catch
-   geometry edits without regeneration. A mismatch disables the course background
-   and shows an explicit warning rather than presenting stale geometry as current.
-   No per-frame scene traversal or geometry hashing.
-
-### Visual layout
-
-- Main panel: neutral floor, dark walls, muted obstacle fills, clearly open
-  doorways, labelled A/yard/B regions, bright drone marker and contrasting trail.
-  Separate start/pickup/destination symbols; never rely on color alone.
-- Side panel: elapsed navigation/delivery time, measured speed, trial distance,
-  altitude, direction, motion state, mission phase and concise hold/failure reason.
-  Keep numerical precision restrained: typically 0.01 m/s and 0.1 m.
-- ROS +X points right and +Y points up, independent of camera orientation; invert
-  browser screen Y explicitly. Preserve equal scale on both axes and a constant
-  screen-size marker. The implemented map includes a subtle 5 m grid, axes and
-  legend; it does not draw a separate scale bar.
-- Default fit bounds include the route corridor and landmarks. Offer whole-scene
-  fit when needed, keep margins, and avoid shrinking the drone into an unreadable
-  point because of irrelevant distant scene geometry.
-- Keep static geometry/labels stable. Append trail points without rebuilding the
-  whole DOM; cap display complexity. Mark gaps with separate polylines. Accumulate
-  metrics online rather than retaining every raw sample. Simplify display history
-  incrementally; if the history budget requires dropping old segments, label the
-  omitted portion without changing accumulated distance or joining across gaps.
-- Fit, zoom/pan and follow mode are view controls only. Keyboard-accessible
-  controls, readable text/contrast and labelled connection state are required.
-- Verify a 1280×720 presentation view and 1920×1080 view. On narrower windows,
-  stack metrics without distorting map scale; no overlapping critical labels.
-
-## Implementation sequence
-
-Steps 1–7 are implemented. Functional integration in step 8 passed; its controlled
-overhead comparison is not claimed. Step 9's focused self-review corrected source
-freshness validation, startup-hold coverage classification, concurrent client
-reservation and lintel display classification. No movement decision or safety
-limit was changed. The shared body-orientation conversion was extracted without
-changing its calculation. See the acceptance results for the remaining limits.
-
-| Step | Work | Exit evidence |
+| Step | Work | Completion condition |
 | --- | --- | --- |
-| 1. Lock contracts and environment | Confirm scene wiring, lifecycle boundaries and source clocks; specify JSON examples/validation; probe a Python 3.8-compatible HTTP/WebSocket dependency and host access from Noetic/Distrobox; settle port and installation path | Minimal connection/schema spike, dependency/version recorded, no mission/control changes |
-| 2. Export readable course geometry | Implement read-only exporter and explicit selection; generate validated map JSON and runtime revision metadata; verify major obstacles, transformed coordinates, openings and heights | Deterministic repeated export, Unity geometry checks and readable static SVG preview |
-| 3. Add reliable observations | Implement independent telemetry and shared per-Play identity; extend course/status metadata and frozen milestones additively; preserve existing feedback/camera behavior | Unity compile, cadence/conversion/session/reset checks and existing producer regressions |
-| 4. Implement run metrics | Build pure validation/metrics logic and ROS adapters; handle stale data, terminal freezing, gaps, reset and late attachment | Focused unit tests for numerical boundaries, failure paths and lifecycle correlation |
-| 5. Serve the dashboard | Implement bounded HTTP/WebSocket service, snapshots/deltas, origin checks, reconnect and graceful shutdown; install assets/node/config through Catkin | Real local transport smoke test, slow-client/resync tests and Noetic type checks |
-| 6. Build the live presentation | Render SVG course/trail/marker; HTML metric panel and status; implement view controls, data-quality labels and terminal summary | Fixture-driven browser checks, screenshots at required sizes and coordinate inspection |
-| 7. Wire supported launches and docs | Add opt-in integration for navigation-only and combined delivery; print URL and validate optional dependencies/port; document setup, commands, topics and limitations | Launcher regressions; enabled/disabled startup and cleanup verified in native/container setup as available |
-| 8. Accept physical behavior and cost | Run bounded failure/reset/disconnect checks, paired overhead capture and one full ROS/Unity combined delivery with dashboard | Acceptance table below completed with measurements, logs, screenshots and honest limits |
-| 9. Review and hand off | Same-agent focused self-review, inspect fixes and rerun invalidated checks; remove disposable artifacts; update status/handoff | Reviewed diff, no unintended scene/settings changes, evidence index and remaining limitations |
+| 1. Inventory | Check README sections, inbound links and source/configuration; assign owners for detailed content. | Migration map with no unique supported instructions or evidence lost. |
+| 2. Verify and capture | Run current ROS + Unity demo with live dashboard; capture both interfaces and record configuration/outcome. | Two genuine readable images under `docs/images/` and qualified evidence notes, or an explicit blocker. |
+| 3. Rewrite | Build six-section README, tree, component explanations, diagram, setup and latest commands. | Concise illustrated entry page following the requested order. |
+| 4. Consolidate | Move details to their owners and repair links/anchors and context-map descriptions. | Accessible details without duplicate manuals or dead references. |
+| 5. Inspect and review | Render Markdown; check images, links and commands; perform focused same-agent review and fix concrete issues. | Verified documentation and no disposable tracked artifacts or unrelated edits. |
+| 6. Report | Update this plan and relevant handoff/review notes with actual progress/checks. | Accurate completed/pending status and no unsupported runtime claims. |
 
-### Supported launch behavior
+## Verification and acceptance criteria
 
-- Default dashboard setting is disabled so existing commands preserve behavior.
-- Supported combined command: `bash ROS1/scripts/run_demo.sh --course-delivery --dashboard`.
-  Current strict argument parsing, supervisor argument propagation and
-  port checking were extended for the optional observer.
-- Supported navigation command: `bash ROS1/scripts/run_navigation.sh dashboard:=true`.
-  The optional include adds no duplicate endpoint or movement controller.
-- `dashboard.launch` also attaches to an already running supported graph;
-  it starts only the observer/service and requires the matching course map.
-- An explicit dashboard launch request with missing dependency, port conflict or
-  invalid map fails clearly before flight startup. A later dashboard node failure
-  is nonfatal to ROS flight: do not make it a required movement node or include
-  it in supervisor checks that terminate the mission.
-- Print the URL; do not force a browser window or close Unity. Verify loopback
-  reachability from the host under the documented Distrobox configuration.
-- Dashboard shutdown joins its own workers/sockets only. Browser closure sends no
-  ROS commands, and the feature must not add broad process cleanup.
+- A new reader can understand the purpose, see the real demo, locate components
+  and copy the main launch command without reading implementation history.
+- Overview, structure/component explanations and commands appear in that order,
+  followed by concise configuration, status and further references.
+- Both images render from tracked relative paths and remain readable in a
+  GitHub-style desktop preview and narrow reading view. Captions identify the
+  real interfaces and never describe recorded data as live.
+- Tree entries and linked paths exist. Component roles, data flow, configuration
+  and coordinates agree with executable code and saved settings.
+- Check local links, image targets and heading anchors across README, changed
+  references and known inbound links. Inspect tree, tables, code and Mermaid
+  formatting in a rendered preview.
+- Separate historical measurements from the capture run. Preserve the current
+  speed verification limit unless fresh physical evidence resolves it.
+- Run `git diff --check`, inspect new/moved documents and image sizes, and perform
+  one same-agent review for correctness, readability, duplication and scope.
+- Documentation changes do not require a full Python suite, Pyright or Unity
+  compile. Live capture does require actual ROS + Unity operation. Any necessary
+  runtime-code change needs separate justification and its applicable checks.
+- Keep `.impeccable/`, build outputs, unselected captures and disposable logs out
+  of Git. Preserve user changes and reusable tests. Complete only after the rewrite,
+  real illustrations and checks, or explicitly report outstanding blockers.
 
-## Verification and acceptance
+## Progress
 
-### Focused correctness checks
+- [x] Inspect current README headings, commands and documentation owners.
+- [x] Preserve the completed dashboard plan and repair its references.
+- [x] Record this detailed README refactor plan.
+- [x] Inventory all content and inbound anchors before rewriting.
+- [x] Capture an actual Unity overview and live dashboard; record the difference from the planned image pair.
+- [x] Rewrite README and consolidate detailed references.
+- [x] Verify rendering, links, commands and evidence; perform focused self-review.
+- [x] Update completion notes with actual outcomes and limitations.
 
-- Coordinates: known Unity `(x, y, z)` becomes ROS `(x, z, y)` and the correct SVG
-  location; test asymmetric landmarks and cardinal/diagonal body/travel directions.
-- Metrics: known 3D path, vertical-only movement, known speed with unequal sample
-  spacing, stops and slow motion; display smoothing never changes total distance.
-- Protocol/lifecycle: invalid/missing/nonfinite fields, bad orientation, duplicate
-  and out-of-order samples, old sessions/resets, Play restarting at reset zero,
-  regressing clocks, excessive gaps/jumps, and source loss/recovery.
-- Timing/results: holds count; arrival and delivery remain distinct; terminal
-  durations freeze; mid-run attachment and observer restart are marked partial;
-  stale/previous-run COMPLETE/contact/diagnostic messages do not contaminate a run.
-- Transport: real WebSocket handshake and bounded updates, atomic snapshot/delta
-  boundary, browser refresh/reconnect, missing revisions, slow/closed client,
-  invalid origin, port conflict and graceful shutdown.
-- Geometry/UI: deterministic export, rotated obstacles, heights/openings, layout
-  mismatch, map resizing/zoom alignment, segmented trails, readable labels and
-  status displays. Use fake telemetry only as fixture evidence, never physical
-  flight or package-placement evidence.
-- Run ROS and Unity together for a bounded navigation-only fixture with a nearby
-  configured destination. Confirm real movement, producer-confirmed arrival and
-  frozen timing; this need not repeat the full default navigation course.
+## Implementation results
 
-After Python changes, parse affected files, run affected buffered unittest tests
-in sourced Noetic using `/usr/bin/python3`, and run
-`bash ROS1/scripts/run_typecheck.sh`. Install/resolve the chosen server dependency
-in the actual runtime and type-check environments. Use README's configured paths
-and verify ROS system NumPy. Run relevant existing mission/navigation/launch
-regressions, then the project suite once before final integration acceptance.
-After shell changes run `bash -n`; compile C# with Unity 6000.6.0f1 and inspect
-compiler logs plus changed scene/prefab references. Run checks as standalone tool
-commands with the working directory set explicitly, following `AGENTS.md`.
-
-### Acceptance criteria and results
-
-The required column retains the original targets. Results below distinguish
-completed checks, measurements, targeted later fixes and unmeasured targets.
-This table predates the course-atlas presentation redesign; see its separate
-[UI verification](human-review.md#course-map-presentation--latest-changes).
-
-| Area | Required evidence | Result |
-| --- | --- | --- |
-| Course fidelity | Scene-derived major obstacle footprints, open doors, heights and landmarks audited; layout mismatch visibly handled | 3,138 deterministic footprints; duplicate vertical projections merged, conservative mesh bounds labelled, both 4.5 m lintels classified overhead; matching generated Unity/ROS artifacts checked. Runtime layout validation passed. |
-| Position/trail | Live real-transform marker and correctly aligned segmented trail; reset clears active trial; camera enable/disable has no effect | Unity fixture passed asymmetric coordinates, 0.5 m physical displacement, camera independence and reset. Live combined trail and nearby navigation/reset observed. |
-| Numerical metrics | Analytic fixtures: distance within 0.01 m, unsmoothed speed within 0.01 m/s, nonzero travel heading within 1°; real-transform fixture within one source-sample boundary for timing | Analytic 3D distance/speed/direction and variable intervals passed; real transform and producer-frozen clocks verified. Exact cross-process event-to-sample timing error was not separately quantified. |
-| Workflow timing | Producer-based start/arrival/completion; terminal values freeze; waits included; physical delivery distinguished from arrival; late collection visibly partial | Combined dashboard mission 239.742 s, navigation 204.547 s; physical observer 243.090 s uses a different start. Nearby navigation arrived twice after a reset and held its terminal duration. Startup-hold coverage regression added. |
-| Failure visibility | Source loss shown within 1 s, with stale marker/unavailable speed; gaps and resets never add artificial travel; contacts/failure remain visible | Gap/jump/stale-source and prior-session tests passed; browser showed stale marker/unavailable speed after Unity stopped. Initial full-run gap was labelled partial rather than silently bridged. |
-| Recovery/isolation | Browser refresh/reconnect restores service state; service loss/restart does not stop or command flight; repeated navigation reset and combined reset-failure procedure verified | Live refresh retained active mission/trail; real WebSocket recovery/client-limit/origin checks and launch isolation passed. Two physical navigation arrivals/reset passed. Service crash during active flight and combined mid-mission physical reset were not separately injected; existing mission reset regressions passed. |
-| Readability | Reviewed screenshots at 1280×720 and 1920×1080; visible drone/trail, legible metrics, equal map scale, clear legend and no critical overlap | Both sizes inspected; fit/whole/zoom/follow and responsive layout checked. Labels/marker keep screen-space size; 720p side panel scrolls. No browser console errors observed. |
-| Delivery freshness | Under nominal local load, p95 source-to-browser data age ≤250 ms using correlated host UTC clocks; distinguish source age, ROS receipt and client render time | HTTP snapshot source-age p95 0.1113 s in the full run. Live browser source ages observed; continuous source-to-paint p95 was not measured. |
-| Service/browser cost | After warmup, p95 observer metric-update work <5 ms/sample; browser map rendering <16 ms/update at 720p on the test machine; no synchronous client work in ROS callbacks | Synthetic sample processing p95 0.0185 ms; 720p final navigation DOM/SVG update p95 7.2 ms. Browser measurement excludes GPU paint and is not a full-route render benchmark. |
-| Bounds | 20 Hz source, ≤10 Hz browser delivery, ≤30 map renders/s; ≤5,000 displayed trail vertices with preserved segment breaks, 2 live clients, bounded queues and ≤2 MiB initial snapshot; active memory bounded through a 15-minute fixture/reconnect soak | 18,001-sample synthetic fixture retained ≤4,999 vertices, exact 720 m accumulated distance, final snapshot 67,526 bytes, process peak RSS 21,324 KiB. Client limit/reconnect tested separately; no wall-clock 15-minute browser soak or slow-client saturation run claimed. |
-| Mission overhead | Paired ≥60 s matching loaded-route windows after warmup, dashboard off/on: target ≤5% increase in p95 Unity frame time and scan recurrence, no new stale-approval/HOLD pattern; record CPU/RSS/browser memory and noise | Not measured. Successful 243.09 s physical delivery with dashboard is not a controlled on/off comparison; no 5% GPU/frame-time or scan-recurrence claim. |
-| End-to-end | One fresh full combined ROS + Unity delivery with live dashboard: real pickup/attached carry, detached settled/contained delivery in B, no reported contact; inspect course observations, not COMPLETE alone | Passed: real attachment, detached contained/settled delivery, zero final package velocity, no reported contact. Sampled dashboard distance 90.72 m was explicitly partial. |
-| Compatibility | Existing disabled-dashboard launches/feedback contracts and relevant package, heuristic, mission/navigation regressions preserved; Python/type/C#/shell checks pass or limitations are explicit | Full Noetic suite, Pyright, shell syntax, JavaScript syntax, Unity compile/fixtures and optional launch graph checks run; exact final counts are in the handoff/evidence index. |
-
-The full physical run preceded the final conservative dashboard freshness/
-collection-coverage fixes, WebSocket slot reservation fix, lintel display
-classification and equivalent orientation-helper extraction. Those later changes
-were checked with affected tests and Unity/nav fixtures as applicable; no second
-full delivery was run because flight control, geometry and safety behavior were
-unchanged. The collection-start coverage correction after the navigation fixture
-has a dedicated stationary-start regression test. A subsequent focused observer
-review reproduced and fixed three additional cases: confirmation must be recorded
-without a viewer, invalid workflow metadata must not replace accepted state, and
-motion must be measured again after a gap. All 19 affected dashboard tests and
-Pyright passed after those fixes; the earlier complete-suite result was 394 tests
-with no skips. No flight-control/C# source changed in that review, and the full
-physical run was not repeated. Standalone player, dynamic obstacles and general
-reliability remain outside this acceptance.
-
-Measure cost on the same machine/configuration and record hardware, browser,
-source revision, scene/map revision, FPS/VSync, workflow, other load and capture
-method. A short comparison is an overhead check, not proof of general reliability.
-If natural run variation prevents a meaningful 5% comparison, report uncertainty
-and use a bounded controlled fixture before considering further full runs.
-Do not promise total browser RAM or frame-rate improvements without measurement.
-
-Keep fixture recordings, screenshots, measurements and logs under ignored
-`ROS1/build/dashboard-verification/` with a small evidence index. Retain reusable
-tests and the canonical map; remove disposable scripts/logs from tracked paths.
-Do not run a second full acceptance delivery unless a failure, changed code or
-specific unresolved measurement justifies it.
-
-## Documentation and completion
-
-During implementation, update existing README setup/workflow/topics/verification
-sections with supported commands and measured limitations. Add the new component
-locations and observer ownership to `project_context.md`; update
-`Unity/TWO_WAREHOUSE.md` for exporter/wiring details and `HANDOFF.md` for actual
-progress. Keep historical performance evidence in its existing documents.
-
-Before completion, review names, module responsibilities, source-clock/run
-correlation, atomic snapshot recovery, no-control isolation, bounded memory and
-UI clarity. Inspect final diffs for unintended Unity serialization/settings,
-temporary files or changes to safety behavior. Record which acceptance rows
-passed, failed or could not run. Mark this plan complete only after required
-implementation and verification are finished.
+- README contains the six planned main sections, a real directory tree, seven
+  component explanations, a rendered Mermaid diagram and the current delivery
+  command with the dashboard. Detailed content moved to `operations.md`,
+  `architecture.md` and `verification.md`; the existing context index retains
+  detailed file/test lookup. Inbound links and anchors were repaired.
+- `docs/images/warehouse-delivery.png` is a genuine Unity Game-view overview
+  captured after stopping Play, cropped to the rendered scene (1903×902).
+  `docs/images/course-monitor.jpg` is a genuine live port-10002 capture
+  (1920×1080). These illustrate the interfaces at different moments; a paired
+  carried-travel image set was not obtained. No data or scene content was altered.
+- The user confirmed a successful manual demo at 2.0 m/s. The agent's capture
+  attempts separately ended at pickup with camera sequence mismatches. Following
+  the user's direction, work stayed on the documentation; no runtime diagnosis,
+  tuning or production-source fix was performed. [Verification](verification.md#readme-illustrations)
+  records provenance without treating either result as the other.
+- Browser preview at 1280×900 and 390×844 rendered both images, all three tables,
+  the tree, code blocks and Mermaid SVG. The narrow preview had no page-level
+  horizontal overflow. Local links, image targets and heading anchors passed
+  across 20 Markdown files. `git diff --check` passed.
+- A same-agent review checked content migration, ownership, commands, evidence
+  wording and links. Temporary capture/preview helpers were removed. No Python
+  suite or new timed delivery acceptance was required for the documentation.

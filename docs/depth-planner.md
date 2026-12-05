@@ -5,7 +5,7 @@ Standalone `depth_mapping.launch` is passive; the navigation launch connects its
 paths to the shared motion controller. This document retains the initial passive
 milestone and clearance diagnosis. Later navigation results are in
 [depth motion](depth-motion.md#navigation-only-integration); current integration
-gaps are in [README current status](../README.md#current-status).
+gaps are in [current status](../README.md#current-status-and-limitations).
 
 ## Algorithm
 
@@ -13,7 +13,7 @@ gaps are in [README current status](../README.md#current-status).
   `PointCloud2` visualization data.
 - By default, A* on a fixed-height, four-connected XY grid at the map's voxel
   resolution. The opt-in navigation-only launch enables six-connected 3D search
-  and reachable local-goal selection; see the [README](../README.md#navigation-only-a-to-b-demo).
+  and reachable local-goal selection; see [navigation operations](operations.md#navigation-only-a-to-b-demo).
 - Every candidate cell and traversed segment is accepted only when **all voxels
   intersecting the full configured bounding envelope are currently `free`**.
   Segment checks cover each interval between envelope-face crossings of voxel
@@ -180,4 +180,4 @@ changes, path-only ROS publication, stale map and reset invalidation.
 quality, collision-free flight, planner latency under full sensor load, package
 handling during navigation, or repeated A-to-B missions.
 Later navigation-only checks do not establish loaded delivery or verify the latest
-mission/controller refactor; use the README verification section for that boundary.
+mission/controller refactor; use [verification](verification.md) for that boundary.

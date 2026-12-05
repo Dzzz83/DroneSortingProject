@@ -6,7 +6,7 @@
 This report retains the October implementation and measured runs. The later combined
 ROS/Unity performance fixes passed two final source Editor Play Mode deliveries
 on 2026-12-04 in 4 min 4 s and 4 min 19 s. The older timings below are not a matched
-baseline for that loaded workflow. See [README verification](../README.md#verification)
+baseline for that loaded workflow. See [verification](verification.md#checks)
 and [recorded slowdown findings](FINDINGS.md).
 
 ## User workflow
@@ -95,7 +95,7 @@ key-triggered view switches and manual input remain immediate.
 In the sourced Noetic environment, run the focused test:
 `PYTHONPATH=ROS1/package/python /usr/bin/python3 -m unittest discover -s ROS1/tests -p 'test_approved_trajectory.py' -b`.
 For the full regression command and required type check, use
-[README verification](../README.md#verification).
+[verification](verification.md#checks).
 In Unity, verify the scene compiles, physical ray sensing observes collision
 proxies, sensor calibration/stamps remain aligned, and reset/contact/expiry
 cancel pending motion. Perform **one** 2 m/s full-course run, if runtime is

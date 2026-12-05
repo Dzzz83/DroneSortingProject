@@ -28,7 +28,7 @@ The supported live service runs on port 10002 with combined delivery or navigati
 
 ## Evidence on Hand
 
-See README.md and docs/HANDOFF.md for supported behavior and recorded verification. The current preview uses saved delivery data; no new flight or performance outcome may be claimed from viewing it.
+See [README.md](../README.md) and [HANDOFF.md](HANDOFF.md) for supported behavior and recorded verification. The current preview uses saved delivery data; no new flight or performance outcome may be claimed from viewing it.
 
 ## Accessibility & Inclusion
 

@@ -13,7 +13,7 @@ The depth navigator publishes local goals and scan requests to the mapping node.
 
 The manual `depth_motion.launch` experiment defaults to fixed-altitude,
 short-range following and HOLDs on altitude changes. The opt-in
-[navigation-only launch](../README.md#navigation-only-a-to-b-demo) enables
+[navigation-only launch](operations.md#navigation-only-a-to-b-demo) enables
 three-dimensional search and observed-space intermediate goals, and has completed
 the static A-to-B course. Package pickup, delivery phases and carried-package
 geometry are outside that workflow.
@@ -21,7 +21,7 @@ geometry are outside that workflow.
 The measurements below are historical navigation evidence, preceding the latest
 mission/controller refactor. Two later full combined deliveries passed in Editor
 Play Mode, but initially took 21–24 minutes. Current performance-fix results and
-remaining limits are in [README current status](../README.md#current-status).
+remaining limits are in [current status](../README.md#current-status-and-limitations).
 
 ## Geometry gate — required before allowing movement
 
@@ -175,7 +175,7 @@ the next capture overlaps planning; a bounded inbox keeps the newest matching
 acquisition and its original timestamp. Header sequence counters remain transport
 specific. Planning uses a fresh read-only evidence grid shared with clearance;
 independent free/occupied ages and unknown blocking are unchanged. Full protocol
-details are in [README](../README.md#depth-based-sensor-and-local-map).
+details are in [architecture](architecture.md#depth-based-sensor-and-local-map).
 
 Camera callbacks now use a separate, short inbox lock, so they can replace pending
 frames while the worker updates the map and plans. Planning reads current evidence
@@ -244,7 +244,7 @@ The complete sourced ROS Noetic suite passed all 186 tests after the fix.
 ### Navigation-only integration
 
 The navigation-only command and parameters are documented in the
-[README](../README.md#navigation-only-a-to-b-demo). It adds a destination coordinator
+[operations](operations.md#navigation-only-a-to-b-demo). It adds a destination coordinator
 and opts into observed-space goal selection; the original manual-target and
 heuristic workflows remain separate. A summed-volume table checks full-envelope
 clearance with the same voxel-boundary rule as the diagnostic enumeration.

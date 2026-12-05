@@ -2,6 +2,8 @@
 
 Updated 2026-12-05. Review the tasks separately:
 
+- [README refactor](#readme-refactor): the illustrated entry page and relocated
+  operations, architecture and verification references.
 - [Course map presentation](#course-map-presentation--latest-changes): the
   redesigned browser interface and its focused verification.
 - [Live course dashboard](#live-course-dashboard--separate-task-2026-12-05): the
@@ -10,7 +12,8 @@ Updated 2026-12-05. Review the tasks separately:
   the earlier mission/integration/performance work and its historical acceptance.
 
 The tables identify source files, functions and concrete behavior to inspect.
-README owns supported operations; PLAN and FINDINGS own their respective evidence.
+README provides the quick start; operations, architecture and verification own
+details. Completed plans and FINDINGS retain historical evidence.
 
 The review base is `ddc59ee` (`optimize the time required to complete the demo.`).
 The feature being committed includes the dashboard implementation and its later
@@ -18,6 +21,25 @@ presentation redesign. The combined-delivery/performance section below is
 historical context for behavior already in that base, rather than a second list
 of files changed by this commit. Local skills, ignored evidence and the unrelated
 generated HDRP settings edits are excluded.
+
+## README refactor
+
+The root README is about 900 words outside code blocks, with six main sections:
+overview, structure/components, setup/commands, configuration/controls, status
+and further documentation. Review the tree, component responsibilities, primary
+`--course-delivery --dashboard` command and workflow-specific configuration links.
+
+Detailed material moved to [operations](operations.md), [architecture](architecture.md)
+and [verification](verification.md). The file/test index remains in
+[project_context.md](project_context.md). Check repaired inbound anchors and
+confirm unique commands, contracts and historical results remain accessible.
+
+Images in `docs/images/` are genuine Unity and live port-10002 browser captures;
+[provenance](verification.md#readme-illustrations) qualifies their contexts.
+The author reports a successful manual 2.0 m/s demo. This task's capture attempts
+are separate observations, not a speed regression diagnosis or timed acceptance.
+No production ROS/Unity/dashboard source was changed. A disposable Editor helper
+for Game-view framing was removed with its `.meta` file.
 
 ## Course map presentation — latest changes
 
@@ -36,7 +58,7 @@ the observer, ROS/Unity movement and scene layout are unchanged by this later st
 | [app.js](../ROS1/package/web/dashboard/app.js) | Full-screen handler and versioned map import; existing rendering | Await/catch denied or missing full-screen APIs and show a footer recovery message. Preserve measured units, missing values, clocks and partial-observation warnings. |
 | [fonts/](../ROS1/package/web/dashboard/fonts/) | Source Sans 3 variable Latin/Latin Extended WOFF2, `OFL.txt` | Fonts are served locally, including through Catkin's recursive web install; no runtime font-service dependency. |
 | [test_dashboard_server.py](../ROS1/tests/test_dashboard_server.py) | HTTP page-identity assertion | Verify the actual page title instead of the retired all-caps header; retain the existing origin, two-client, snapshot/delta and reconnect assertions. |
-| [PRODUCT.md](../PRODUCT.md), [DESIGN.md](../DESIGN.md), [.impeccable/design.json](../.impeccable/design.json), [surface brief](../.impeccable/surfaces/ros1-package-web-dashboard.md) | Dashboard context, implemented tokens/components and surface contract | These describe the web dashboard, not Unity's visual system. Review/mocks and local skill files are not shipping assets. |
+| [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) | Dashboard context and implemented tokens/components | These describe the web dashboard, not Unity's visual system. Local Impeccable metadata, review/mocks and skill files are not shipping assets. |
 
 Browser verification used the saved physical delivery preview at port 10003,
 not a new simulation. The supported live dashboard remains port 10002 with
@@ -51,7 +73,7 @@ ROS/Unity acceptance and controlled rendering/mission overhead remain unverified
 
 The pre-push documentation check reproduced the obsolete HTTP header assertion
 and updated it to the page title. The new check results and Noetic environment
-limit are recorded in [README verification](../README.md#verification); they do
+limit are recorded in [verification](verification.md#checks); they do
 not replace the historical Noetic/physical evidence below.
 
 ## Combined delivery and performance — previous task
@@ -92,8 +114,10 @@ One mission publishes coherent movement requests; one controller publishes movem
 The standalone navigation mission is absent. Six-direction mapping/planning and
 package perception share one endpoint, with the package camera kept enabled.
 
-Initial speeds are 0.5 m/s for access/carry, with a 1 m/s controller ceiling and
-50 Hz execution. ROS X/Y are horizontal, Z is up; heights refer to the drone root.
+Access/carry speeds are now 2 m/s, with a 2 m/s controller ceiling and
+50 Hz execution. Recorded physical acceptance used 0.5 m/s; the author reports a
+successful manual demo at 2 m/s. ROS X/Y are horizontal, Z is up; heights refer to the
+drone root.
 The existing command-lead, freshness, expiry, STOP and unknown-space limits remain.
 
 ### Files and functions, in reading order
@@ -177,7 +201,7 @@ partial-frame handling changed as listed above.
 - Performance-task full Noetic suite (2026-12-04): **376 tests passed**, no skips (20.195 s); required
   type checking reported zero diagnostics. All **10** Python files changed by the
   performance task parsed in Noetic's Python 3.8. Commands are in
-  [README verification](../README.md#verification).
+  [verification](verification.md#checks).
 - Source-linked Catkin workspace rebuilt successfully with the existing helper.
   `/usr/bin/python3` inside Noetic reported NumPy 1.17.4.
 - Launch resolution and shell syntax checks passed during implementation.
@@ -212,8 +236,8 @@ The existing saved course layout was not changed.
 
 Start with the metric/identity rules, then follow their producers, transport and
 browser consumers. Review launch/install wiring last. Details and supported
-commands are in [README](../README.md#live-course-dashboard); acceptance/provenance
-is in [PLAN](PLAN.md#acceptance-criteria-and-results).
+commands are in [operations](operations.md#live-course-dashboard); acceptance/provenance
+is in [the dashboard acceptance record](plans/completed-course-dashboard.md#acceptance-criteria-and-results).
 
 ### Metrics and observational run state
 
@@ -286,7 +310,7 @@ start boundaries. Real attachment and contained/settled detached delivery were
 observed, with zero final package velocity and no reported contact. Sampled
 distance **90.72 m** was explicitly partial after a startup telemetry gap. Two
 nearby navigation arrivals/reset also passed. Later observer/display fixes were
-checked separately; [PLAN](PLAN.md#acceptance-criteria-and-results) gives provenance.
+checked separately; [the dashboard acceptance record](plans/completed-course-dashboard.md#acceptance-criteria-and-results) gives provenance.
 
 Evidence is local and ignored under `ROS1/build/dashboard-verification/`, indexed
 by `EVIDENCE.md`; it is not included in a Git clone. Performance/fault-injection

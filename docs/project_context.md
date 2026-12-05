@@ -4,8 +4,10 @@ Compact source map for AI agents. Paths are repository-relative unless a table
 states a shorter base directory. Documentation checked against the working tree
 on 2026-12-05; latest recorded ROS/Unity runtime verification is from 2026-12-05.
 This is a locator, not a replacement for applicable `AGENTS.md` instructions.
-[README](../README.md) owns supported operations, detailed architecture and current
-verification status; source and launch/configuration files define current behavior.
+[README](../README.md) is the illustrated introduction and quick start.
+[Operations](operations.md), [architecture](architecture.md) and
+[verification](verification.md) own detailed instructions, contracts and evidence;
+source and launch/configuration files define current behavior.
 
 ## Overview and workflow entry points
 
@@ -28,7 +30,7 @@ self-return filtering and complementary calibrated depth views are implemented.
 Experimental `navigate_after_pickup` and `depth_after_pickup` default to false. The experimental
 mission ends in `HOLD_AT_DROPOFF`, without dropoff. Historical navigation successes
 do not establish repeatable collision-free operation after later changes. See
-[current status](../README.md#current-status) and [verification](../README.md#verification).
+[current status](../README.md#current-status-and-limitations) and [verification](verification.md#checks).
 The performance fixes passed two fresh final deliveries in 243.776 s and 259.409 s,
 with zero coverage HOLD and unchanged speed/safety limits. The
 [diagnosis and final evidence](FINDINGS.md#implementation-verification) explain the
@@ -42,22 +44,28 @@ standalone player remains unverified.
 
 An optional local browser dashboard now shows the course, physical position/trail
 and flight metrics. Add `--dashboard` to combined delivery or `dashboard:=true`
-to navigation; see [README](../README.md#live-course-dashboard) for setup, data
-contracts and limits. [PLAN.md](PLAN.md) records implementation/acceptance progress.
+to navigation; see [operations](operations.md#live-course-dashboard) for setup, data
+contracts and limits. The [completed dashboard plan](plans/completed-course-dashboard.md)
+records implementation and acceptance. [PLAN.md](PLAN.md) now plans the README
+refactor, now implemented with actual Unity and live-dashboard illustrations.
 The observer does not change flight ownership or supply geometry to navigation.
 Its separate review index is in
 [human-review.md](human-review.md#live-course-dashboard--separate-task-2026-12-05).
 The dashboard task's full physical delivery passed in 243.090 s; the full Python
 suite passed 394 tests before its final observer review, followed by 19 affected
 dashboard tests and clean Pyright after the fixes. These checks are separate from
-the older performance-task acceptance above; PLAN records remaining limits.
+the older performance-task acceptance above; the completed dashboard plan records
+remaining limits. The author reports a successful manual demo at the current
+2.0 m/s setting; [verification](verification.md#readme-illustrations) separates that
+report from the agent's screenshot attempts and historical timed acceptance.
 
 The later course-atlas presentation is implemented in `web/dashboard/{index.html,
 styles.css,map.js,app.js}` under `ROS1/package/`, with local fonts in `fonts/`.
 It preserves the live observer and uses the same screen for recorded UI previews.
 [The presentation review](human-review.md#course-map-presentation--latest-changes)
-lists the changed functions and browser-only verification; root `PRODUCT.md`,
-`DESIGN.md` and `.impeccable/` design records are scoped to this web interface.
+lists the changed functions and browser-only verification; [PRODUCT.md](PRODUCT.md)
+and [DESIGN.md](DESIGN.md) are scoped to this web interface. Local `.impeccable/`
+metadata is ignored by Git.
 
 ## Directory map
 
@@ -154,7 +162,8 @@ autonomous delivery. See FINDINGS.md for current implementation/acceptance resul
 | --- | --- |
 | Movement, drift, stopping or feedback loss | `MotionController._update_command` → `TrajectoryExecution` for trajectory state, or `PositionNavigation` for ordinary steps → `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` |
 | Slow combined delivery | `docs/FINDINGS.md` and `docs/plans/completed-delivery-performance.md` → measured coverage holds, scan coordination, shared evidence grids and completed acceptance; use the component tables for capture/map/planner/controller/executor ownership |
-| Live course dashboard | `README.md#live-course-dashboard`, `docs/PLAN.md` → `dashboard/metrics.py`, observer/server, map exporter and independent telemetry; browser renderer/style and presentation review for UI work; no movement authority |
+| Live course dashboard | `docs/operations.md#live-course-dashboard`, `docs/plans/completed-course-dashboard.md` → `dashboard/metrics.py`, observer/server, map exporter and independent telemetry; browser renderer/style and presentation review for UI work; no movement authority |
+| README refactor | `README.md`, `docs/PLAN.md` → illustrated quick start; `docs/operations.md`, `docs/architecture.md`, `docs/verification.md` own migrated detail; `docs/images/` contains selected actual captures |
 | Obstacles, route holds or clearance | `DepthNavigation.update` → `DepthPathFollower.next_step` → `mapping/live_mapping.py` and planner/clearance modules → `config/depth_mapping.yaml` or combined `config/course_delivery_depth.yaml` and launch overrides |
 | Pickup/carry/drop or combined integration | `DeliveryGuidance.update_command` → travel/pickup/dropoff handlers → `MotionController._update_command` → Unity package bridge/handling; combined `config/course_delivery{,_depth}.yaml` and `launch/course_delivery.launch`; pickup-only `config/course.yaml` and `launch/demo.launch` |
 | Destination, heights, speeds or timeouts | Package profiles `config/demo.yaml`, `config/course.yaml`, `config/course_delivery.yaml`; navigation arguments in `launch/navigation_demo.launch`; loaders in mission/settings code |
@@ -176,7 +185,8 @@ above. Locate the relevant tests in the component table before broad repository 
   metrics/service → local SVG browser display. Static scene export is presentation
   ground truth only; it is never consumed by navigation. Session/reset identity,
   source monotonic durations, bounded history and explicit data gaps keep runs
-  separate. README owns exact fields, commands and measured limits.
+  separate. Operations, architecture and verification own exact fields, commands
+  and measured limits.
 - ROS coordinates are `(Unity x, Unity z, Unity y)` in metres: ROS Z is vertical.
   `current_position` is physical feedback; `target_position` is the mission goal;
   `command_position` is the last commanded position. Ordinary feedback does not
@@ -193,7 +203,7 @@ above. Locate the relevant tests in the component table before broad repository 
   independent of transport header counters. The mapper advances only after valid
   integration; the next capture can overlap planning, but retains its original
   acquisition timestamp and all existing age limits. Legacy heading-only sensing
-  remains separate. Exact topics and payload fields are in README.
+  remains separate. Exact topics and payload fields are in `architecture.md`.
 - `DeliveryGuidance` alone selects mission phases. Travel uses configured avoidance;
   pickup/dropoff use precise positioning. Diagnostic pickup phases never select
   movement in the controller. `/drone/movement_request` (`String` JSON, ROS-only)
@@ -231,7 +241,10 @@ above. Locate the relevant tests in the component table before broad repository 
 
 ## Detailed references
 
-- [README](../README.md): supported commands, configuration, architecture and verification;
+- [README](../README.md): illustrated overview, component summary and quick start.
+- [Operations](operations.md): workflows, tuning, dashboard and recording;
+  [architecture](architecture.md): topics, data flow and sensing;
+  [verification](verification.md): check commands, dated outcomes and image provenance;
   [setup/troubleshooting](setup-and-troubleshooting.md): environment and startup issues.
 - [Depth movement](depth-motion.md), [planner/clearance](depth-planner.md),
   [navigation smoothness](navigation-smoothness.md): implementation details and measured limits.
@@ -241,7 +254,7 @@ above. Locate the relevant tests in the component table before broad repository 
   heuristic/AI comparison requirements and evaluation criteria. Obstacle-label
   inference and algorithm comparison remain separate from the current depth demo.
 - Python checks: `ROS1/scripts/run_typecheck.sh` and `ROS1/tests/` in Noetic;
-  exact setup/test commands are in [README verification](../README.md#verification).
+  exact setup/test commands are in [verification](verification.md#checks).
   Python checks do not establish physical pickup, placement or collision-free arrival.
 
 Update this map when files move, component ownership changes or workflows change;

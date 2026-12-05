@@ -36,11 +36,8 @@ Thumbs.db
 /AGENTS.md
 /.agents/
 
-# Local design runtime artifacts; keep the shared design system and surface briefs.
-/.impeccable/review/
-/.impeccable/questions/
-/.impeccable/mocks/
-/.impeccable/config.local.json
+# Local design metadata and runtime artifacts
+/.impeccable/
 
 # Unity crash reports
 mono_crash.*

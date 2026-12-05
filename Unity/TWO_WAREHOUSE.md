@@ -3,7 +3,7 @@
 Use [the project context map](../docs/project_context.md) for component ownership
 and [the review guide](../docs/human-review.md) for changed files/functions and
 verification. Current project status is maintained in
-[README current status](../README.md#current-status).
+[current status](../README.md#current-status-and-limitations).
 
 Open this folder (`Unity/`) with Unity **6000.6.0f1**, then open
 `Assets/Scenes/TwoWarehouseDelivery.unity`. The original `MainWarehouse` scene
@@ -19,7 +19,7 @@ completed without reported contacts before the latest mission/controller refacto
 later checks also recorded a headless contact and unresolved feedback failures.
 The navigation-only workflow
 (no pickup, dropoff or YOLO) uses `bash ROS1/scripts/run_navigation.sh`; see the
-[README navigation section](../README.md#navigation-only-a-to-b-demo).
+[navigation guide](../docs/operations.md#navigation-only-a-to-b-demo).
 
 The separate `run_demo.sh --course-delivery` composes the full ROS delivery graph
 and requires physical delivery confirmation. Its measured loaded envelope is
@@ -31,7 +31,7 @@ snapshot optimizations passed two fresh full runs in 4 min 4 s and 4 min 19 s; a
 [findings](../docs/FINDINGS.md) and the
 [completed performance plan](../docs/plans/completed-delivery-performance.md).
 A later dashboard-observed full delivery passed in 243.090 s on 2026-12-05;
-[the dashboard acceptance record](../docs/PLAN.md#acceptance-criteria-and-results)
+[the dashboard acceptance record](../docs/plans/completed-course-dashboard.md#acceptance-criteria-and-results)
 keeps that task's checks and limitations separate.
 A rebuilt standalone player remains unverified.
 
@@ -111,7 +111,7 @@ grasp tolerance. Its measured envelope and sensor contracts are documented in
 ## Dashboard map and telemetry
 
 The optional browser course dashboard is documented in
-[README](../README.md#live-course-dashboard). `WarehouseSetup` adds
+[dashboard operations](../docs/operations.md#live-course-dashboard). `WarehouseSetup` adds
 `DroneTelemetryPublisher` only to a course drone; it samples the physical root
 independently of RGB/depth acquisition. `WarehouseCourse` owns the per-Play
 session ID and existing physical reset count. These observations never select

@@ -106,7 +106,7 @@ components:
 
 **Creative North Star: "Course Atlas"**
 
-This system describes the implemented dashboard in `ROS1/package/web/dashboard/`. It does not govern the Unity interface or other project workflows. The reference implementation is the buildless HTML, CSS and SVG dashboard; its surface brief is `.impeccable/surfaces/ros1-package-web-dashboard.md`.
+This system describes the implemented dashboard in `ROS1/package/web/dashboard/` (paths are relative to the repository root). It does not govern the Unity interface or other project workflows. The reference implementation is the buildless HTML, CSS and SVG dashboard. Local Impeccable metadata is kept in the ignored `.impeccable/` directory.
 
 The map carries the visual weight. A forest header anchors a pale mineral map and a compact white telemetry rail. Plain labels, tabular measurements and geometric markers support an operating screen that must remain readable during a demonstration.
 

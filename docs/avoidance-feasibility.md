@@ -3,7 +3,7 @@
 Historical resource experiment in MainWarehouse. Measurements and recommendations
 below describe that date, before the later depth planner and two-warehouse
 navigation work. They are not the current implementation plan; see
-[README current status](../README.md#current-status). This report is retained for
+[current status](../README.md#current-status-and-limitations). This report is retained for
 its measured CPU/GPU results and limitations.
 
 ## Purpose and scope

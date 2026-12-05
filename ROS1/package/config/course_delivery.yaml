@@ -10,7 +10,7 @@ camera_pickup:
   observation_x: 34.0
   observation_y: 55.0
   observation_height: 3.0
-  access_speed: 0.5
+  access_speed: 2.0
   access_timeout: 120.0
   hover_time: 1.0
 
@@ -19,7 +19,7 @@ camera_pickup:
   dropoff_y: 119.5
   carry_height: 3.0
   release_height: 1.6
-  carry_speed: 0.5
+  carry_speed: 2.0
   lowering_speed: 0.2
   # Loaded sensing holds exceeded the initial 900 s budget on the Noetic host.
   travel_timeout: 1800.0
@@ -55,7 +55,7 @@ motion_controller:
   # Maximum distance (metres) a command may lead reported Unity position.
   maximum_command_lead: 0.25
   enable_obstacle_avoidance: true
-  speed: 1.0
+  speed: 2.0
   enable_dynamic_speed: true
   position_timeout: 0.5
   target_timeout: 0.5
