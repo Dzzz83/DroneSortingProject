@@ -128,6 +128,19 @@ repository root:
 bash ROS1/scripts/run_demo.sh --course-delivery --dashboard
 ```
 
+Depth avoidance remains the default. To select heuristic avoidance for the same
+full delivery mission, add `--avoidance heuristic`:
+
+```bash
+bash ROS1/scripts/run_demo.sh --course-delivery --avoidance heuristic --dashboard
+```
+
+Explicit `--avoidance depth` is also accepted. One observed heuristic delivery
+with 30-second preference recovery completed on this course; see
+[verification](docs/verification.md#heuristic-recovery-physical-trial--2026-12-06).
+Start a fresh run and
+Unity Play session when switching systems; do not switch during a mission.
+
 1. Wait for **`[READY]`**, then press **Play** in `TwoWarehouseDelivery`.
 2. Keep `HardcodedWarehouseFlight` disabled and leave the terminal open.
 3. Open **[Course Monitor](http://127.0.0.1:10002/)** in your browser.

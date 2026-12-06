@@ -1,6 +1,9 @@
 # Human review guide
 
-Updated 2026-12-05. Review the tasks separately:
+Updated 2026-12-06. Review the tasks separately:
+
+- [Heuristic delivery and recovery](#heuristic-delivery-and-recovery): selectable
+  full delivery, physical-progress recovery and the observed successful run.
 
 - [README refactor](#readme-refactor): the illustrated entry page and relocated
   operations, architecture and verification references.
@@ -20,6 +23,23 @@ are `8feaa3d`. Documentation consolidation is a separate follow-up. The older
 runtime review used `ddc59ee` as its base; its delivery/performance section is
 historical context. Local skills, ignored evidence and unrelated generated HDRP
 settings edits are excluded.
+
+## Heuristic delivery and recovery
+
+| Responsibility | Files and behavior to inspect |
+| --- | --- |
+| Select and start one graph | `ROS1/scripts/run_demo.sh`, `internal/start_ros.sh`, `package/launch/{course_delivery,demo}.launch`: validate depth/heuristic selection, retain depth default, one endpoint/controller and mapper readiness only for depth. |
+| Detect stalled travel | `control/motion_controller.py` → `PositionNavigation.observe_progress()` → `HeuristicAvoidance.observe_progress()`: fresh physical pose and monotonic time, 0.5 m credited progress, 30 s eligible timeout and bidirectional preference switches. Command lead is still enforced. |
+| Preserve clearance and state | `HeuristicAvoidance.clear_bypass()` versus `reset()`: retain recovery history through ordinary bypass transitions; clear it for a new leg. Newly preferred blocked side plus blocked front holds. Invalid/inactive intervals pause timing; valid clearance holds count. |
+| Identify measured runs | `mission/delivery.py`, `interfaces/run_observation.py`, `dashboard/metrics.py`, `web/dashboard/app.js`: optional avoidance metadata, validated snapshots, visible mode and depth-diagnostic suppression for heuristic runs. |
+| Regression coverage | `test_heuristic_avoidance.py`, `test_position_navigation.py`, `test_control_loop.py`, `test_course_delivery_launch.py`, `test_launcher.py`, `test_dashboard_metrics.py`, `test_dashboard_render.mjs`: thresholds, oscillation, stale feedback, resets, blocked sides, graph compatibility and display behavior. |
+
+Control/module paths are under `ROS1/package/python/drone_sorting/`; test paths
+are under `ROS1/tests/`. Latest focused checks and the successful 105.20 s physical
+trial are in [verification](verification.md#heuristic-recovery-physical-trial--2026-12-06).
+Sampled distance is partial. This is one successful recovery, not a matched
+comparison or a general clearance/reliability guarantee. Unity scene and unrelated
+render settings are excluded from this change.
 
 ## README refactor
 

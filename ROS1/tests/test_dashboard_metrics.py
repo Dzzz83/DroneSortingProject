@@ -156,6 +156,33 @@ class DashboardMetricsTests(unittest.TestCase):
         self.assertEqual(result["stage"],"NAVIGATING")
         json.dumps(result,allow_nan=False)
 
+    def test_avoidance_metadata_and_delivery_metrics_do_not_require_depth_diagnostics(self):
+        for mode in ('depth', 'heuristic', None):
+            with self.subTest(mode=mode):
+                self.setUp()
+                self.metrics.accept(sample())
+                run = RunObservation('delivery', (34, 119.5, 3), clock=lambda: self.now,
+                                     avoidance_mode=mode)
+                run.bind(dict(unity_session_id='session', reset_sequence=0))
+                status = run.snapshot('TRAVEL_TO_DROPOFF', True, 100.)
+                self.metrics.accept_workflow(dict(stamp=100., run=status))
+                invalid = dict(status, avoidance_mode='unknown')
+                with self.assertRaises(ValueError):
+                    self.metrics.accept_workflow(dict(stamp=100., run=invalid))
+                self.now = .2
+                self.metrics.accept(sample(1, .2, (34., 50.2, 3.)))
+                self.metrics.accept_workflow(dict(stamp=100.2, run=run.snapshot('COMPLETE', True, 100.2)))
+                self.metrics.accept_course(dict(unity_session_id='session', reset_sequence=0,
+                    stamp_utc_s=100.2, delivered=True, package_attached=False,
+                    collision_observed=False, contact=''))
+                result = self.metrics.snapshot()
+                self.assertEqual(result['workflow']['avoidance_mode'], mode)
+                self.assertTrue(result['workflow']['delivery_confirmed'])
+                self.assertAlmostEqual(result['workflow']['elapsed_wall_s'], .2)
+                self.assertAlmostEqual(result['workflow']['navigation_elapsed_wall_s'], .2)
+                self.assertAlmostEqual(result['distance_m'], .2)
+                self.assertIsNone(result['diagnostic'])
+
     def test_motion_is_unknown_until_measured_again_after_a_gap(self):
         self.metrics.accept(sample())
         self.now=.1

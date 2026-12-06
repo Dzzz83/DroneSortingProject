@@ -5,10 +5,11 @@ import uuid
 
 
 class RunObservation:
-    def __init__(self, workflow, destination, clock=time.monotonic):
+    def __init__(self, workflow, destination, clock=time.monotonic, *, avoidance_mode=None):
         self.workflow = workflow
         self.destination = tuple(destination)
         self.clock = clock
+        self.avoidance_mode = avoidance_mode
         self.producer_session_id = uuid.uuid4().hex
         self.identity = None
         self.started = None
@@ -45,6 +46,7 @@ class RunObservation:
         session, sequence = self.identity if self.identity else (None, None)
         return dict(
             schema_version=1, workflow=self.workflow, producer_session_id=self.producer_session_id,
+            avoidance_mode=self.avoidance_mode,
             unity_session_id=session, reset_sequence=sequence, stage=stage,
             destination=self.destination, started_stamp_utc_s=self.started_stamp,
             elapsed_wall_s=None if self.started is None else

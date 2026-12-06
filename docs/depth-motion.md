@@ -3,7 +3,9 @@
 ## Scope and authority
 
 Depth avoidance is **not enabled in the default package profiles**; it is enabled
-by `run_navigation.sh` and the separate `run_demo.sh --course-delivery` profile.
+by `run_navigation.sh` and, by default, `run_demo.sh --course-delivery`.
+Full delivery also accepts `--avoidance heuristic`, which launches no depth mapper;
+see [operations](operations.md#two-warehouse-course) for mode selection.
 The original package profiles retain heuristic avoidance.
 The `avoidance_mode` controller parameter
 supports `none`, `heuristic`, and `depth`. Depth mode is the only mode that reads

@@ -17,6 +17,7 @@ from the **repository root**: the folder containing `README.md`, `ROS1/` and `Un
 | Combined course delivery | `bash ROS1/scripts/run_demo.sh --course-delivery` |
 | A-to-B navigation, no package handling | `bash ROS1/scripts/run_navigation.sh` |
 | Combined delivery with local map/metrics | `bash ROS1/scripts/run_demo.sh --course-delivery --dashboard` |
+| Heuristic full delivery with local map/metrics | `bash ROS1/scripts/run_demo.sh --course-delivery --avoidance heuristic --dashboard` |
 | Navigation with local map/metrics | `bash ROS1/scripts/run_navigation.sh dashboard:=true` |
 
 ### First-time setup
@@ -89,16 +90,49 @@ request deadline and does not claim depth-path approval.
 The old experimental `depth_after_pickup` controller flag remains a compatibility
 input that enables movement requests and validates smooth depth/dynamic-speed
 configuration. It no longer tracks pickup phases or selects a separate workflow.
-The separate `--course-delivery` option selects `course_delivery.launch`,
-`course_delivery.yaml` and `course_delivery_depth.yaml`. It composes one endpoint,
-mapper, package perception node, ordinary delivery mission and movement controller.
-It uses depth avoidance for approach and carry, with precise positioning for package
-operations. It starts at 2 m/s access/carry speeds, a 2 m/s controller ceiling and
-50 Hz ordered execution. The project author reports a successful manual demo at
+The separate `--course-delivery` option selects `course_delivery.launch` and
+`course_delivery.yaml`. It composes one endpoint, package perception node, ordinary
+delivery mission and movement controller. Depth avoidance is the default; explicit
+`--avoidance depth` retains it and starts the mapper with `course_delivery_depth.yaml`.
+`--avoidance heuristic` selects the existing seven-distance rule-based system
+without starting a mapper. The option is supported only for full course delivery;
+unknown modes are rejected. Both modes use avoidance for travel and precise
+positioning for package operations, with the same targets, physical delivery
+confirmation and 2 m/s access/carry speeds, 2 m/s controller ceiling and 50 Hz
+controller updates. Depth uses ordered trajectories; heuristic uses the existing
+immediate point commands. The project author reports a successful manual depth demo at
 2 m/s; earlier recorded physical acceptance used 0.5 m/s. See
 [verification](verification.md#readme-illustrations) for provenance. The navigation-only
 mission is absent and the package camera stays enabled. Existing commands and
 profiles retain their behavior.
+
+One heuristic full delivery with preference recovery has passed physical validation
+on this scene; see [recorded results](verification.md#heuristic-recovery-physical-trial--2026-12-06).
+The controller requires fresh course feedback (0.5 s), matching reset identity,
+no reported contact and attachment whenever the mission requires a carried load.
+During heuristic travel it also requires valid seven-distance readings no older
+than 0.5 s; missing, stale or malformed readings hold movement. These checks do
+not turn the narrow horizontal probes into a full loaded-envelope planner. The
+existing heuristic uses front/left/right readings, a 2.5 m avoidance threshold
+and a 4 m distance along an opening before leaving a bypass; the latter is not a
+certified passage width. Precise package positioning bypasses heuristic decisions.
+Heuristic travel now alternates right/left bypass preference after 30 seconds
+without a credited 0.5 m improvement in physical horizontal distance to the goal.
+Returning over old ground does not count as progress. Fresh obstacle-induced
+holds count toward recovery; inactive phases, stale feedback and observation gaps
+over 0.5 s pause timing. Each switch clears the bypass latch and retains the best
+credited distance. During recovery, a blocked preferred side and blocked front
+cause a hold rather than an immediate return to the previous side. A new travel
+leg/target or course reset restores the initial right preference. Switch events
+are logged with elapsed time, distances and physical position. In one rendered
+trial, a right-to-left switch preceded successful doorway passage and delivery.
+This establishes feasibility, not repeatability or superiority over depth.
+Start a fresh launcher and Play session when changing modes: Unity ignores point
+commands after entering depth trajectory mode. After failure/reset, restart the
+mission rather than trying to resume it. The run directory records the selection
+in `avoidance-mode.txt`; the dashboard trial label and snapshot workflow also
+identify it. Shared metrics remain available without a mapper, while depth
+planner diagnostics are unavailable in heuristic mode.
 
 This profile enables `camera_pickup.require_delivery_confirmation` (default false).
 It waits for one second of continuously fresh position and clean course feedback

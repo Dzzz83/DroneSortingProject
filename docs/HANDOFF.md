@@ -1,10 +1,10 @@
 # Handoff for a fresh chat
 
-Updated 2026-12-05. **Teammate checkout audit and instructions are complete.**
-The earlier documentation audit is also complete. The user's future heuristic
-run, scene design and algorithm comparison are separate tasks; do not start them
-without the next request. Do not turn historical failures or verification limits
-into an automatic simulation/debugging task.
+Updated 2026-12-06. **Selectable heuristic delivery and 30-second preference
+recovery are implemented; one fresh physical heuristic delivery passed.**
+Repository readiness and documentation updates are complete. Further runs, scene
+work and a matched algorithm comparison require a new request. Do not turn
+historical failures or verification limits into automatic debugging tasks.
 
 ## Start here
 
@@ -19,15 +19,14 @@ into an automatic simulation/debugging task.
 ## Repository state
 
 - Shared baseline: `feat/depth-avoidance`; GitHub's default `main` still contains
-  the older demo. Runtime/speed/README base is `8feaa3d`; prior dashboard/UI commit
-  is `6ff3313`. Use Git status/log for the later teammate-documentation commit.
-- The teammate-readiness task publishes the earlier documentation cleanup with
-  branch-specific setup and scene handoff instructions. Recheck Git status
-  rather than assuming a clean tree.
+  the older demo. Pickup recognition/public failure reporting was fixed in
+  `3da4891`. Use Git status/log for the latest heuristic implementation and docs;
+  do not assume a clean tree or switch branches automatically.
 - Preserve the pre-existing generated Unity settings edits:
   `Unity/Assets/Settings/HDRP High Fidelity.asset` and
   `Unity/Assets/Settings/HDRPDefaultResources/HDRenderPipelineGlobalSettings.asset`.
-  They were excluded from both commits.
+  They are excluded from the heuristic commit. Unity may also have local recovery
+  scenes under `Unity/Assets/_Recovery/`; preserve them without publishing them.
 - `.agents/` contains user-added local skills. `.impeccable/` is ignored and
   untracked, with local copies retained. Do not delete either directory.
   Shared design/product documents are in `docs/`.
@@ -43,9 +42,14 @@ into an automatic simulation/debugging task.
   paired dashboard-map export required after scene changes.
 - [Checkout verification](verification.md#teammate-checkout-readiness) records the
   fresh GitHub clone, corrected LFS attributes, model/asset/map checks and limits.
-- The author has manually verified the depth demo. The author will run/check
-  heuristic avoidance next, then compare the two runs using dashboard metrics.
-  Scene/course design and a drawing for M1/M2 will be planned separately.
+- Depth delivery has recorded physical passes. The first heuristic attempt stalled
+  outside B; after adding preference recovery, a fresh run delivered successfully
+  in 105.20 s, with 78.30 s loaded navigation and 137.49 m sampled distance
+  explicitly marked partial. A right-to-left switch after 30 s without progress
+  preceded doorway passage. No matched comparison or repeatability study was run.
+- The three-tab team plan and proposed scene layout are in
+  [Drone Delivery Team Plan](https://docs.google.com/document/d/1eXFapQNx3dT_JFVfot1wei__XViqn3mtFox2WXItdvE/edit).
+  Existing warehouses are retained; M1/M2 redesign their interiors and loading yard.
 - Live per-run metrics exist; an automated saved-run comparison is not a
   supported feature. Do not silently expand repository readiness into that work.
 
@@ -64,10 +68,12 @@ Slower approach/descent/lift/lowering and safety limits are unchanged. The user
 confirmed the 2.0 m/s demo worked in a manual test; do not describe that test as
 unverified or infer a speed regression from the separate screenshot attempts.
 
-From a normal host terminal at the repository root, when the user requests a run:
+From a normal host terminal at the repository root, when the user requests a run,
+choose one command (depth is the default):
 
 ```bash
 bash ROS1/scripts/run_demo.sh --course-delivery --dashboard
+bash ROS1/scripts/run_demo.sh --course-delivery --avoidance heuristic --dashboard
 ```
 
 Save Unity edits first; the launcher reopens this project's Editor. Wait for
@@ -89,13 +95,23 @@ ownership before starting/stopping anything; preserve unrelated services.
   movement. Keep ordered trajectory expiry, STOP/reset acknowledgements and
   acquisition identity aligned across ROS and Unity.
 - Full measured drone/carried envelopes, unknown/occupied blocking, 0.35 s plan
-  freshness, 0.5 s observation freshness and 0.25 m command lead remain enforced.
+  freshness and 0.5 s observation freshness remain enforced for depth travel.
+  Both modes preserve the 0.25 m command lead. Heuristic uses immediate point
+  commands and seven-distance probes, not a full-envelope depth planner.
+- Heuristic progress uses fresh physical X/Y distance: a 0.5 m improvement resets
+  the 30 s timer; expiry alternates preference. Internal bypass clears retain that
+  history; new travel legs reset it. Invalid/inactive intervals pause timing,
+  valid clearance holds count, and preference never overrides clearance checks.
 - Package acknowledgements and fresh physical attachment/delivery feedback remain
   distinct. `COMPLETE` alone does not prove physical placement or no contact.
 - Dashboard telemetry uses physical pose and producer-owned clocks. Gaps remain
   explicit; static scene export is display-only and never planner input.
 
 ## Documentation cleanup completed
+
+The following cleanup is the historical 2026-12-05 documentation-only task.
+Later runtime changes and runs are recorded in verification; root `PLAN.md`
+now records the completed heuristic recovery task.
 
 - Kept the README concise and removed the specific status/verification paragraph
   the user requested removing. Detailed evidence remains in verification.
@@ -114,6 +130,16 @@ ownership before starting/stopping anything; preserve unrelated services.
   was changed by this audit. No new ROS/Unity run was performed.
 
 ## Verification context
+
+Latest focused checks: 151 affected Noetic tests across mode-selection runs;
+121 tests for preference recovery, followed by 71 affected tests after review;
+final Pyright had zero diagnostics. These are focused checks, not a fresh full
+suite. The recovery trial confirmed real attachment, release, settled containment
+and no reported contact. ROS/detector were stopped; the observer exited Play and
+left the Editor open. Evidence is local/ignored; exact identities, timings and
+limits are in [verification](verification.md#heuristic-recovery-physical-trial--2026-12-06).
+
+The remaining paragraphs retain earlier verification context.
 
 Historical Noetic checks passed 394 tests before final observer fixes, followed
 by 19 affected tests and clean Pyright afterward. The full expanded suite was not

@@ -3,8 +3,13 @@
     <arg name="config" default="$(find drone_sorting)/config/course_delivery.yaml" />
     <arg name="depth_config" default="$(find drone_sorting)/config/course_delivery_depth.yaml" />
     <arg name="dashboard" default="false" />
+    <arg name="avoidance" default="depth" />
+    <!-- Lookup also rejects unsupported modes when resolving the launch graph. -->
+    <arg name="use_depth" value="$(eval {'depth': True, 'heuristic': False}[arg('avoidance')])" />
     <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
-    <include file="$(find drone_sorting)/launch/depth_mapping.launch">
+    <include file="$(find drone_sorting)/launch/unity_endpoint.launch" />
+    <include if="$(arg use_depth)" file="$(find drone_sorting)/launch/depth_mapping.launch">
+        <arg name="start_endpoint" value="false" />
         <arg name="config" value="$(arg depth_config)" />
         <arg name="volume_scan" value="true" />
         <arg name="allow_vertical" value="true" />
@@ -16,5 +21,8 @@
     <include file="$(find drone_sorting)/launch/demo.launch">
         <arg name="config" value="$(arg config)" />
         <arg name="start_endpoint" value="false" />
+        <arg name="avoidance" value="$(arg avoidance)" />
+        <arg name="require_course_feedback" value="$(eval not arg('use_depth'))" />
+        <arg name="obstacle_timeout" value="$(eval 0.0 if arg('use_depth') else 0.5)" />
     </include>
 </launch>

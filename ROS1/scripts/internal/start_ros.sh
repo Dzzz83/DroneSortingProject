@@ -8,6 +8,11 @@ RUN_DIR="$3"
 DEMO_CONFIG="${4:-$PROJECT_ROOT/ROS1/package/config/demo.yaml}"
 DEMO_LAUNCH="${5:-demo.launch}"
 DASHBOARD="${6:-false}"
+AVOIDANCE="${7:-depth}"
+case "$AVOIDANCE" in
+    depth|heuristic) ;;
+    *) echo '[FAIL] Avoidance must be depth or heuristic.' >&2; exit 1 ;;
+esac
 case "$DEMO_LAUNCH" in
     demo.launch|course_delivery.launch) ;;
     *) echo "[FAIL] Unsupported demo launch: $DEMO_LAUNCH" >&2; exit 1 ;;
@@ -40,11 +45,14 @@ printf '%s\n' "$$" > "$RUN_DIR/ros-supervisor.pid"
 
 launch_arguments=(config:="$DEMO_CONFIG")
 if [[ "$DASHBOARD" == true ]]; then launch_arguments+=(dashboard:=true); fi
+if [[ "$DEMO_LAUNCH" == course_delivery.launch ]]; then
+    launch_arguments+=(avoidance:="$AVOIDANCE")
+fi
 roslaunch --screen drone_sorting "$DEMO_LAUNCH" "${launch_arguments[@]}" > "$RUN_DIR/ros.log" 2>&1 &
 LAUNCH_PID=$!
 
 required_nodes=(/unity_endpoint /package_perception /camera_pickup /motion_controller)
-if [[ "$DEMO_LAUNCH" == course_delivery.launch ]]; then
+if [[ "$DEMO_LAUNCH" == course_delivery.launch && "$AVOIDANCE" == depth ]]; then
     required_nodes+=(/depth_mapping)
 fi
 ready=false

@@ -125,7 +125,8 @@ class DeliveryMission:
         )
         self.navigation = self.guidance.navigation
         self.run_observation = RunObservation("delivery", (
-            delivery_settings.dropoff_x, delivery_settings.dropoff_y, delivery_settings.carry_height))
+            delivery_settings.dropoff_x, delivery_settings.dropoff_y, delivery_settings.carry_height),
+            avoidance_mode=rospy.get_param("~avoidance_mode", None))
         self.course_run_number = None
         self.package_attached = False
         self.package_received_time = None

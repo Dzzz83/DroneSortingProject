@@ -133,6 +133,9 @@ class FlightMetrics:
             integer(run.get("reset_sequence"))
             if run.get("workflow") not in ("navigation", "delivery") or type(run.get("terminal")) is not bool:
                 raise ValueError("Invalid workflow metadata")
+            avoidance_mode = run.get("avoidance_mode")
+            if avoidance_mode not in (None, "depth", "heuristic", "none"):
+                raise ValueError("Invalid avoidance mode")
             durations = {}
             for field in ("elapsed_wall_s", "navigation_elapsed_wall_s"):
                 durations[field] = None if run.get(field) is None else number(run[field])
@@ -160,6 +163,7 @@ class FlightMetrics:
             # Commit only validated fields; malformed input must leave the last state intact.
             self.workflow = dict(
                 schema_version=1, workflow=run["workflow"], producer_session_id=producer,
+                avoidance_mode=avoidance_mode,
                 unity_session_id=identity[0], reset_sequence=identity[1], stage=stage,
                 destination=destination, stamp=stamp, reason=reason, phase=phase,
                 started_stamp_utc_s=started_stamp, terminal=run["terminal"],

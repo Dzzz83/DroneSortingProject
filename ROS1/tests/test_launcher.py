@@ -50,6 +50,17 @@ class LauncherTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('always restarts the demo', result.stderr)
 
+    def test_invalid_avoidance_options_are_rejected_before_startup(self):
+        for arguments in (('--avoidance',), ('--course-delivery', '--avoidance', 'unknown'),
+                          ('--avoidance', 'heuristic'), ('--course', '--avoidance', 'depth'),
+                          ('--course-delivery', '--avoidance', 'depth', '--avoidance', 'heuristic')):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(['bash', str(LAUNCHER), *arguments],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('--avoidance', result.stderr)
+                self.assertNotIn('[RESTART]', result.stdout)
+
     def run_launcher(self, with_cache=True, failed_import=False, stop_at_restart=False, arguments=(), **overrides):
         environment = dict(os.environ, UNITY_EDITOR='/bin/true', DETECTOR_PYTHON='/bin/true',
                            CAMERA_DEMO_MEMORY_MODE='off', CAMERA_DEMO_MIN_AVAILABLE_GIB='0.01')
@@ -88,6 +99,15 @@ class LauncherTests(unittest.TestCase):
             result = self.run_launcher(arguments=('--course',), stop_at_restart=True,
                                        DETECTOR_WEIGHTS=weights.name)
             self.assertEqual(result.returncode, 73, result.stderr)
+
+    def test_both_course_delivery_modes_reach_startup_admission(self):
+        with tempfile.NamedTemporaryFile() as weights:
+            for mode in ('depth', 'heuristic'):
+                with self.subTest(mode=mode):
+                    result = self.run_launcher(arguments=(
+                        '--avoidance', mode, '--course-delivery', '--dashboard'),
+                        stop_at_restart=True, DETECTOR_WEIGHTS=weights.name)
+                    self.assertEqual(result.returncode, 73, result.stdout + result.stderr)
 
     def test_course_delivery_option_reaches_startup_admission(self):
         with tempfile.NamedTemporaryFile() as weights:
@@ -321,11 +341,12 @@ time.sleep(30)
     @unittest.skipUnless(Path('/opt/ros/noetic/setup.bash').exists(), 'Requires ROS Noetic')
     def test_finished_monitor_preserves_ros_until_supervisor_is_stopped(self):
         for launch in ('demo.launch', 'course_delivery.launch'):
-            for status in (0, 1):
-                with self.subTest(launch=launch, monitor_exit_status=status):
-                    self.check_finished_monitor(status, launch)
+            for mode in (('depth', 'heuristic') if launch == 'course_delivery.launch' else ('depth',)):
+                for status in (0, 1):
+                    with self.subTest(launch=launch, mode=mode, monitor_exit_status=status):
+                        self.check_finished_monitor(status, launch, mode)
 
-    def check_finished_monitor(self, monitor_status, launch):
+    def check_finished_monitor(self, monitor_status, launch, mode):
         # Replace external ROS commands, but exercise the actual supervisor's
         # failure handling and signal cleanup without taking over real ports.
         with tempfile.TemporaryDirectory() as temporary:
@@ -363,7 +384,7 @@ finally:
                 arguments = ['bash', str(ROOT / 'ROS1/scripts/internal/start_ros.sh'),
                              str(ROOT), str(root / 'workspace'), str(root)]
                 if launch == 'course_delivery.launch':
-                    arguments.extend([str(ROOT / 'ROS1/package/config/course_delivery.yaml'), launch])
+                    arguments.extend([str(ROOT / 'ROS1/package/config/course_delivery.yaml'), launch, 'false', mode])
                 process = subprocess.Popen(arguments,
                                            env=dict(os.environ, SUPERVISOR_TEST_ROOT=str(root),
                                                     MONITOR_EXIT_STATUS=str(monitor_status)),
@@ -385,4 +406,6 @@ finally:
                 self.assertFalse((root / 'ros-supervisor.pid').exists())
                 self.assertIn(launch, (root / 'launch-arguments').read_text().splitlines())
                 pinged = (root / 'pinged-nodes').read_text().splitlines()
-                self.assertEqual('/depth_mapping' in pinged, launch == 'course_delivery.launch')
+                self.assertEqual('/depth_mapping' in pinged, launch == 'course_delivery.launch' and mode == 'depth')
+                if launch == 'course_delivery.launch':
+                    self.assertIn('avoidance:=' + mode, (root / 'launch-arguments').read_text().splitlines())

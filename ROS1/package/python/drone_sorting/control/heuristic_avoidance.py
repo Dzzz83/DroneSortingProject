@@ -9,6 +9,9 @@ import math
 
 
 class HeuristicAvoidance:
+    PROGRESS_DISTANCE = 0.5
+    NO_PROGRESS_TIMEOUT = 30.0
+
     def __init__(self):
         self.safe_distance = 2.5
         self.minimum_gap_width = 4.0
@@ -16,10 +19,48 @@ class HeuristicAvoidance:
         self.reset()
 
     def reset(self):
-        """Forget the current bypass and its progress."""
+        """Start a new travel leg, including its recovery history."""
+        self.preferred_direction = "RIGHT"
+        self.is_recovering = False
+        self.credited_distance = None
+        self.no_progress_seconds = 0.0
+        self.last_progress_sample_time = None
+        self.last_switch_elapsed_seconds = None
+        self.clear_bypass()
+
+    def clear_bypass(self):
+        """Forget one bypass without losing the travel leg's recovery history."""
         self.bypass_direction = None
         self.gap_start_position = None
         self.closest_target_distance = float("inf")
+
+    def pause_progress(self):
+        self.last_progress_sample_time = None
+
+    def observe_progress(self, physical_position, target_position, now):
+        """Credit measured horizontal progress; return whether preference switched.
+
+        Explicit monotonic seconds keep this logic independent of ROS. Gaps over
+        0.5 s do not count as observed active travel, nor do backward clock jumps.
+        """
+        distance = math.hypot(target_position[0] - physical_position[0],
+                              target_position[1] - physical_position[1])
+        previous_time = self.last_progress_sample_time
+        self.last_progress_sample_time = now
+        if self.credited_distance is None or self.credited_distance - distance >= self.PROGRESS_DISTANCE:
+            self.credited_distance = distance
+            self.no_progress_seconds = 0.0
+            return False
+        if previous_time is not None and 0 <= now - previous_time <= 0.5:
+            self.no_progress_seconds += now - previous_time
+        if self.no_progress_seconds < self.NO_PROGRESS_TIMEOUT:
+            return False
+        self.preferred_direction = "LEFT" if self.preferred_direction == "RIGHT" else "RIGHT"
+        self.is_recovering = True
+        self.last_switch_elapsed_seconds = self.no_progress_seconds
+        self.no_progress_seconds = 0.0
+        self.clear_bypass()
+        return True
 
     @staticmethod
     def horizontal_sensors(obstacle_distances):
@@ -33,8 +74,7 @@ class HeuristicAvoidance:
     def choose_action(self, obstacle_distances, target_position, command_position):
         """Choose FORWARD, RIGHT, LEFT or HOLD while remembering bypass progress."""
         if not obstacle_distances:
-            self.bypass_direction = None
-            self.gap_start_position = None
+            self.clear_bypass()
             return "FORWARD"
 
         sensors = self.horizontal_sensors(obstacle_distances)
@@ -49,7 +89,7 @@ class HeuristicAvoidance:
         if self.bypass_direction is not None:
             side = "right" if self.bypass_direction == "RIGHT" else "left"
             if is_blocked(sensors[side], self.safe_distance):
-                self.reset()
+                self.clear_bypass()
 
         if target_position is None or command_position is None:
             return "HOLD"
@@ -67,7 +107,7 @@ class HeuristicAvoidance:
 
             # Leave the wall when following it stops making progress.
             if target_distance > self.closest_target_distance + self.maximum_divergence_distance:
-                self.reset()
+                self.clear_bypass()
                 if not front_blocked:
                     return "FORWARD"
 
@@ -84,19 +124,22 @@ class HeuristicAvoidance:
                 if distance_along_gap < self.minimum_gap_width:
                     return self.bypass_direction
 
-                self.reset()
+                self.clear_bypass()
                 return "FORWARD"
 
             if self.bypass_direction is not None:
                 self.gap_start_position = None
                 return self.bypass_direction
 
-        # Prefer the right side when starting a bypass.
+        # Recovery holds for a blocked preferred side rather than immediately
+        # returning to the direction that just failed to make progress.
         if front_blocked:
-            if not is_blocked(sensors["right"], self.safe_distance):
-                self.bypass_direction = "RIGHT"
-            elif not is_blocked(sensors["left"], self.safe_distance):
-                self.bypass_direction = "LEFT"
+            preferred_side = self.preferred_direction.lower()
+            alternative = "LEFT" if self.preferred_direction == "RIGHT" else "RIGHT"
+            if not is_blocked(sensors[preferred_side], self.safe_distance):
+                self.bypass_direction = self.preferred_direction
+            elif not self.is_recovering and not is_blocked(sensors[alternative.lower()], self.safe_distance):
+                self.bypass_direction = alternative
             else:
                 return "HOLD"
 

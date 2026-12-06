@@ -45,6 +45,15 @@ class PositionNavigation:
     def reset(self):
         self.heuristic_avoidance.reset()
 
+    def observe_progress(self, physical_position: Position, target_position: Position, now: float):
+        """Observe physical travel separately from commanded position stepping."""
+        if not self.enable_heuristic or math.hypot(
+                target_position[0] - physical_position[0],
+                target_position[1] - physical_position[1]) <= self.ARRIVAL_DISTANCE:
+            self.heuristic_avoidance.pause_progress()
+            return False
+        return self.heuristic_avoidance.observe_progress(physical_position, target_position, now)
+
     def next_movement(self, command_position: Position, target_position: Position,
                       obstacle_distances, step_distance, *, use_obstacle_avoidance=True):
         distance, target_direction = calculate_target_distance_and_direction(

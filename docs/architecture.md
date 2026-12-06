@@ -76,11 +76,28 @@ The launchers set `use_movement_requests: true`. `/drone/movement_request` carri
 `speed` (m/s), `issued_time` (ROS seconds), `requires_package` and `reset_sequence`.
 A request expires after 0.5 seconds; malformed requests stop movement, older issue
 times cannot replace newer instructions, and depth execution rejects other course
-runs. With trajectory execution enabled, method changes wait for confirmed stopping
+runs. Full heuristic delivery enables `require_course_feedback`: its controller
+also rejects other runs, contact, missing required attachment and course feedback
+older than 0.5 s. `obstacle_timeout: 0.5` gates heuristic travel on valid, fresh
+seven-distance readings; precise positioning does not use that gate. Both options
+default to disabled for legacy workflows. Heuristic execution uses immediate point
+commands, with no depth mapper or trajectory queue. With trajectory execution enabled,
+method changes wait for confirmed stopping
 before switching. Target/speed and pickup-status topics remain diagnostic outputs
 for existing consumers; they
 cannot override movement requests. Without this option, the controller retains
 legacy target/speed input for standalone tools and configured travel avoidance.
+
+For heuristic recovery, the controller passes fresh physical pose and monotonic
+seconds through `PositionNavigation.observe_progress` to `HeuristicAvoidance`.
+The latter owns the credited best horizontal distance, eligible no-progress time
+and preferred side. A 0.5 m improvement credits progress; 30 seconds without it
+alternates the preference. Bypass-local clearing retains this travel-leg history;
+target/method/course resets clear it. Invalid/inactive intervals pause observation,
+while valid clearance holds still count. Command lead limits remain enforced after
+progress observation, so a stuck command frontier does not disable stall recovery.
+The command position remains the origin for movement stepping. Depth approval and
+precise positioning do not use this recovery rule.
 
 The controller owns three distinct ROS warehouse positions: `target_position` is
 the current mission destination, `current_position` is Unity's reported physical
@@ -209,6 +226,12 @@ missing revisions, a changed service or an invalid delta and receives fresh
 state. Active metrics live in the service, not the browser; restarting the
 service loses accumulated history and marks distance partial. Only the active
 trial and one previous summary are retained.
+
+Delivery run observations optionally carry `avoidance_mode` (`depth`, `heuristic`
+or `none`); absent/null remains compatible with older producers. The dashboard
+validates and preserves it in workflow snapshots and the trial label. Heuristic
+runs suppress depth planner diagnostics; physical telemetry and mission timing
+remain independent of the mapper.
 
 Distance accumulates accepted consecutive 3D physical displacements. Speed is
 the displacement sum over up to 12 recent source intervals; smoothing and trail

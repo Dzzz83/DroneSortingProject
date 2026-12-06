@@ -322,7 +322,129 @@ class ControlLoopTests(unittest.TestCase):
 
     def heuristic_sensors(self, node, front, left, right):
         from std_msgs.msg import Float32MultiArray
-        node._obstacle_callback(Float32MultiArray(data=[front, -1, -1, left, right, -1, -1]))
+        with patch.object(rospy, 'get_time', return_value=100):
+            node._obstacle_callback(Float32MultiArray(data=[front, -1, -1, left, right, -1, -1]))
+
+    def heuristic_delivery_controller(self):
+        node = self.controller(**{'~avoidance_mode': 'heuristic', '~use_movement_requests': True,
+                                  '~require_course_feedback': True, '~obstacle_timeout': .5})
+        self.course_feedback(node)
+        self.heuristic_sensors(node, -1, -1, -1)
+        return node
+
+    def recovery_tick(self, node, seconds, *, sensors=True, position=True, mode='TRAVEL'):
+        node.active_movement_mode = mode
+        with patch.object(rospy, 'get_time', return_value=100 + seconds), \
+                patch('drone_sorting.control.motion_controller.time.monotonic', return_value=seconds), \
+                patch.object(rospy, 'loginfo'):
+            if position:
+                node._current_position_callback(Point(0, 0, 6))
+            node._target_position_callback(Point(10, 0, 6))
+            if sensors:
+                from std_msgs.msg import Float32MultiArray
+                node._obstacle_callback(Float32MultiArray(data=[.1] * 7))
+            node._update_command()
+
+    def test_clearance_hold_still_switches_preference_using_physical_feedback(self):
+        node = self.controller(dynamic=False, **{'~avoidance_mode': 'heuristic'})
+        for index in range(121):
+            self.recovery_tick(node, index * .25)
+        avoidance = node.position_navigation.heuristic_avoidance
+        self.assertEqual(avoidance.preferred_direction, 'LEFT')
+        self.assertEqual(node.command_position, Point(0, 0, 6))
+        self.assertEqual(avoidance.credited_distance, 10.)
+        with patch.object(rospy, 'get_time', return_value=131):
+            node._target_position_callback(Point(11, 0, 6))
+        self.assertEqual(avoidance.preferred_direction, 'RIGHT')
+        self.assertIsNone(avoidance.credited_distance)
+
+    def test_recovery_pauses_for_stale_sensors_and_precise_positioning(self):
+        for problem in ('sensors', 'position', 'positioning'):
+            with self.subTest(problem=problem):
+                node = self.controller(dynamic=False, **{'~avoidance_mode': 'heuristic'})
+                for index in range(81):
+                    self.recovery_tick(node, index * .25)
+                avoidance = node.position_navigation.heuristic_avoidance
+                for index in range(81, 241):
+                    self.recovery_tick(node, index * .25, sensors=problem != 'sensors',
+                                       position=problem != 'position',
+                                       mode='POSITION' if problem == 'positioning' else 'TRAVEL')
+                self.assertEqual(avoidance.preferred_direction, 'RIGHT')
+                self.assertLess(avoidance.no_progress_seconds, 21.)
+                # Resuming excludes the inactive interval but retains prior eligible time.
+                for index in range(241, 285):
+                    self.recovery_tick(node, index * .25)
+                self.assertEqual(avoidance.preferred_direction, 'LEFT')
+
+    def course_feedback(self, node, now=100, **overrides):
+        from std_msgs.msg import String
+        data = dict(reset_sequence=1, collision_observed=False, package_attached=True)
+        data.update(overrides)
+        with patch.object(rospy, 'get_time', return_value=now):
+            node._course_callback(String(json.dumps(data)))
+
+    def test_heuristic_delivery_rejects_unavailable_or_unsafe_course_feedback(self):
+        for problem in ('missing', 'stale', 'contact', 'detached', 'wrong_run', 'invalid'):
+            with self.subTest(problem=problem):
+                node = self.heuristic_delivery_controller()
+                self.request(node, requires_package=True)
+                if problem == 'missing':
+                    node.course_feedback = None
+                elif problem == 'stale':
+                    self.course_feedback(node, now=99)
+                elif problem == 'contact':
+                    self.course_feedback(node, collision_observed=True)
+                elif problem == 'detached':
+                    self.course_feedback(node, package_attached=False)
+                elif problem == 'wrong_run':
+                    self.request(node, requires_package=True, epoch=0)
+                else:
+                    self.course_feedback(node, package_attached='true')
+                self.update(node)
+                node.command_publisher.publish.assert_not_called()
+
+    def test_heuristic_delivery_requires_fresh_sensors_only_during_travel(self):
+        from std_msgs.msg import Float32MultiArray
+        for problem in ('missing', 'stale', 'short', 'nan', 'negative'):
+            with self.subTest(problem=problem):
+                node = self.heuristic_delivery_controller()
+                self.request(node)
+                if problem == 'missing':
+                    node.last_obstacle_message_time = None
+                elif problem == 'stale':
+                    node.last_obstacle_message_time = 99
+                else:
+                    readings = [-1.] * 7
+                    if problem == 'short':
+                        readings.pop()
+                    else:
+                        readings[0] = float('nan') if problem == 'nan' else -2
+                    node._obstacle_callback(Float32MultiArray(data=readings))
+                self.update(node)
+                node.command_publisher.publish.assert_not_called()
+                self.request(node, 'POSITION')
+                self.update(node)
+                self.assertGreater(node.command_position.x, 0)
+                self.assertIsNone(node.position_navigation.heuristic_avoidance.bypass_direction)
+
+    def test_heuristic_delivery_moves_with_feedback_and_rejects_reset_or_expired_request(self):
+        node = self.heuristic_delivery_controller()
+        self.request(node, requires_package=True)
+        self.update(node)
+        self.assertGreater(node.command_position.x, 0)
+        node.command_publisher.reset_mock()
+        self.update(node, now=101)
+        node.command_publisher.publish.assert_not_called()
+        self.course_feedback(node, now=101, reset_sequence=2)
+        self.update(node, now=101)
+        self.assertIsNone(node.movement_request)
+        self.assertIsNone(node.command_position)
+        self.assertIsNone(node.obstacle_distances)
+        with patch.object(rospy, 'get_time', return_value=101):
+            node._current_position_callback(Point(0, 0, 6))
+        self.request(node, now=101, epoch=1)
+        self.update(node, now=101)
+        node.command_publisher.publish.assert_not_called()
 
     def test_heuristic_holds_when_front_and_both_sides_are_blocked(self):
         node = self.controller(dynamic=False, **{'~avoidance_mode': 'heuristic'})
@@ -509,7 +631,8 @@ class ControlLoopTests(unittest.TestCase):
     def test_sensor_order_matches_unity_seven_element_array(self):
         from std_msgs.msg import Float32MultiArray
         node = self.controller()
-        node._obstacle_callback(Float32MultiArray(data=[1, 2, 3, 4, 5, 6, 7]))
+        with patch.object(rospy, 'get_time', return_value=100):
+            node._obstacle_callback(Float32MultiArray(data=[1, 2, 3, 4, 5, 6, 7]))
         sensors = node.position_navigation.heuristic_avoidance.horizontal_sensors(node.obstacle_distances)
         self.assertEqual((sensors["front"], sensors["left"], sensors["right"]), (1, 4, 5))
         self.assertEqual(set(sensors), {"front", "left", "right"})

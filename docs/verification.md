@@ -4,6 +4,13 @@ Source paths and shell commands are relative to the repository root. Recorded
 results apply to their stated source, scene and speed; fixtures and screenshots
 do not establish autonomous delivery.
 
+Current acceptance: depth has recorded physical delivery passes, and one heuristic
+delivery with preference recovery passed on 2026-12-06. The sections below are a
+dated sequence: implementation-only and failed-trial entries retain their original
+limits; the later [recovery trial](#heuristic-recovery-physical-trial--2026-12-06)
+supersedes their pending physical-validation status. No matched comparison or
+repeatability claim is established.
+
 ## README illustrations
 
 Captured on 2026-12-05 from the actual project, based on commit `6ff3313` with the
@@ -51,6 +58,131 @@ Local evidence is under
 `ROS1/build/course-delivery-verification/pickup-fix-20261206/` (ignored by Git).
 The user stopped further validation; the third startup was stopped before Unity
 Play and is not counted as a trial. No further tests or demos were run.
+
+## Selectable heuristic delivery — 2026-12-06
+
+The full course launcher now accepts `--avoidance depth|heuristic`, retaining
+depth as its default. Both graphs share mission settings and physical package
+confirmation; heuristic runs start no depth mapper. The dashboard records the
+selected mode and retains common metrics without planner diagnostics.
+
+Verification covered **151 affected Noetic tests across focused runs**: the
+97 launch, launcher, settings, mission, dashboard and navigation tests passed in
+the combined invocation; all 54 controller tests passed in the final controller
+rerun. Initial controller fixture errors came from the newly timestamped sensor
+callback reading an uninitialized ROS clock; the fixtures now supply mocked time,
+while retaining their behavior assertions. No tests were skipped in Noetic.
+The final project type check passed with zero errors and warnings. Shell syntax,
+five real-renderer Node cases and the final diff checks also passed.
+
+The first container attempt failed during namespace initialization. A host-only
+launcher test attempt was blocked by unavailable Noetic/container access and socket
+permissions; it is not counted as a passing suite. Elevated container entry then
+worked for the Noetic results above.
+
+The checks include mode selection, invalid arguments, mapper-dependent readiness,
+unchanged mission settings, precise positioning, stale/malformed obstacle readings,
+course reset, contact and required attachment. Unity sensor source and saved scene
+wiring were inspected: the mission publishes target-relative ROS X/Y heading;
+Unity maps it to X/Z and publishes the seven readings in the documented order.
+Attached packages become children of the drone mount and are excluded by the
+sensor's child-collider filter. The heuristic still uses narrow horizontal probes,
+not the depth planner's full carried envelope.
+
+**No demo or Unity Editor run was performed.** Physical heuristic pickup, loaded
+travel, doorway clearance, dropoff and comparison with depth remain unverified.
+Switch systems only between fresh launcher/Play sessions; failure or reset requires
+a fresh mission. Runtime evidence remains the next user-authorized step.
+
+Supplementary renderer check from the repository root:
+
+```bash
+node ROS1/tests/test_dashboard_render.mjs
+```
+
+## Heuristic physical trial — 2026-12-06
+
+One rendered Unity Editor trial used the current scene, CPU detector, heuristic
+full-delivery profile and dashboard, with 2 m/s access/carry settings. Fresh session
+`7524bfa29a424ceda3e674f04ddadfe5`, reset 0, confirmed real pickup and attached
+travel through the yard. Outside Warehouse B, the drone repeatedly moved laterally
+around ROS X 39–44, Y 104–105 at root height 3 m without sustained destination
+progress. The physical observer reported no contact; the package stayed attached.
+The attempt was stopped without completion, release or delivery confirmation.
+
+The controller log records right-latched bypass actions during the oscillation.
+This establishes the observed behavior, not that right preference alone caused it.
+No algorithm fix or further trial was performed; the user requested stopping.
+ROS/detector were stopped. The trial Editor exited after a termination request
+with status 139; a subsequent force-stop attempt found it already gone. This
+shutdown status is separate from the observed navigation stall. No scene edits
+were made.
+Logs, source diff, physical samples and dashboard snapshots are retained under
+`ROS1/build/course-delivery-verification/heuristic-20261206/attempt-1/` (ignored).
+
+## Heuristic progress recovery — 2026-12-06
+
+Implemented a 30-second no-progress recovery for heuristic horizontal travel.
+Progress is credited from fresh physical ROS X/Y feedback after a cumulative
+0.5 m improvement over the last credited best distance. Timeout alternates the
+preferred bypass direction, retaining that distance and clearing only the current
+bypass. Recovery holds if the front and newly preferred side are blocked. Inactive
+or invalid-feedback intervals pause the timer; valid clearance holds still count.
+
+The initial affected Noetic invocation passed 121 tests without skips, covering
+heuristic decisions, position navigation, controller integration, settings, package
+mission and launch graphs. Following self-review, switch logging was adjusted to
+report actual eligible elapsed time and stale-position coverage was added; the
+71 affected heuristic/navigation/controller tests passed again without skips.
+Final project Pyright passed with zero errors or warnings, and diff checks passed.
+Tests use controlled monotonic time and physical feedback, including stationary
+and oscillating traces, cumulative/exact-threshold progress, preference retention,
+both switch directions, blocked sides, inactive/stale feedback and travel resets.
+
+No demo or Unity Editor run was performed for this improvement. Whether recovery
+resolves the recorded Warehouse B stall and completes physical delivery remains
+unverified. The previous stopped attempt is evidence of the original behavior,
+not a test of this change. Scene, speeds, detector and depth planner were unchanged.
+
+## Heuristic recovery physical trial — 2026-12-06
+
+One fresh rendered Unity Editor trial with the implemented recovery rule passed
+the existing passive physical observer. Session `8428b188b44647ab9e2cf5cfa5b3d6e5`,
+reset 0, used the current TwoWarehouseDelivery scene, CPU detector, dashboard,
+2 m/s access/carry settings and the observer's 30 FPS target. No production code,
+scene geometry, safety limits or speeds were changed during this trial.
+
+Real pickup/attachment and retained loaded travel were observed. At ROS time
+1796547178.290, the controller logged RIGHT → LEFT after 30.0 eligible seconds
+without a credited 0.5 m improvement, at ROS position (38.945, 103.839, 3.000).
+The credited best goal distance was 15.580 m; current distance was 16.423 m.
+Subsequent physical samples show passage into B near X 34 and arrival at Y 119.5.
+The package was released, detached, settled and contained in the delivery zone,
+with final package velocity zero. All recorded physical samples reported no
+contact; the final observer record has `passed: true`. Dashboard mission and
+physical identities match and `delivery_confirmed` is true.
+
+| Measurement | Result |
+| --- | --- |
+| Mission duration | 105.20 s |
+| Loaded navigation duration | 78.30 s |
+| Physical observer duration (different start boundary) | 107.91 s |
+| Sampled 3D distance | 137.49 m — partial due to telemetry gaps |
+| Preference switches | One, right to left |
+| Final outcome | COMPLETE, physically delivered, no reported contact |
+
+The route samples show the yard detour and doorway passage; they do not certify
+continuous geometric clearance. The final dashboard snapshot is stale after Play
+ended, while its terminal timings and previously observed delivery confirmation
+remain frozen. The Unity log contained no `Queue full` warnings at evidence capture.
+One pass establishes feasibility; it is not a repeatability study or a matched
+comparison demonstrating either system is better.
+
+ROS and detector were stopped after success. The observer exited Play and the
+Editor was left open. No second trial was started. Local ignored evidence:
+`ROS1/build/course-delivery-verification/heuristic-recovery-20261206/attempt-1/`,
+including source revision/diff, archived ROS logs, Unity log, physical observer
+JSONL, dashboard observations/final snapshot and `summary.json`.
 
 ## Checks
 

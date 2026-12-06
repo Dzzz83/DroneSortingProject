@@ -74,3 +74,32 @@ class CourseDeliveryLaunchTests(unittest.TestCase):
             with self.subTest(endpoint_disabled=launch):
                 self.assertNotIn('unity_endpoint', [node.name for node in self.resolve(
                     launch, ['start_endpoint:=false']).nodes])
+
+    def test_avoidance_selection_keeps_mission_settings_and_one_endpoint(self):
+        baseline = self.resolve('course_delivery.launch')
+        for mode in ('depth', 'heuristic'):
+            for dashboard in (False, True):
+                with self.subTest(mode=mode, dashboard=dashboard):
+                    config = self.resolve('course_delivery.launch', [
+                        'avoidance:=' + mode, 'dashboard:=' + str(dashboard).lower()])
+                    names = ['unity_endpoint', 'package_perception', 'camera_pickup', 'motion_controller']
+                    if mode == 'depth':
+                        names.append('depth_mapping')
+                    if dashboard:
+                        names.append('course_dashboard')
+                    self.assertCountEqual([node.name for node in config.nodes], names)
+                    for name, parameter in baseline.params.items():
+                        if name.startswith('/camera_pickup/') and not name.endswith('/avoidance_mode'):
+                            self.assertEqual(config.params[name].value, parameter.value)
+                    values = {name: parameter.value for name, parameter in config.params.items()}
+                    self.assertEqual(values['/motion_controller/avoidance_mode'], mode)
+                    self.assertEqual(values['/camera_pickup/avoidance_mode'], mode)
+                    self.assertEqual(values['/motion_controller/require_course_feedback'], mode == 'heuristic')
+                    self.assertEqual(values['/motion_controller/obstacle_timeout'], .5 if mode == 'heuristic' else 0.)
+        explicit = self.resolve('course_delivery.launch', ['avoidance:=depth'])
+        self.assertEqual({name: param.value for name, param in baseline.params.items()},
+                         {name: param.value for name, param in explicit.params.items()})
+
+    def test_invalid_avoidance_is_rejected_by_direct_launch(self):
+        with self.assertRaises(roslaunch.XmlParseException):
+            self.resolve('course_delivery.launch', ['avoidance:=unknown'])

@@ -24,6 +24,7 @@ The supported live service runs on port 10002 with combined delivery or navigati
 - ROS coordinates are metres: X right, Y up, Z altitude. Equal map scale must be retained.
 - ROS owns movement and planning; Unity owns physical execution, sensing and package mechanics. The dashboard has no control authority.
 - The scene export is display geometry, never navigation input. Gaps and partial observations remain explicit.
+- Full delivery supports depth and heuristic avoidance. The monitor labels the selected mode; common metrics remain available without depth planner diagnostics. Saved multi-run comparison/export is not a supported feature.
 - Scope: the course dashboard, with map visibility and readable warehouse, pickup and dropoff labels ahead of supporting telemetry.
 
 ## Evidence on Hand

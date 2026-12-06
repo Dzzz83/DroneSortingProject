@@ -24,14 +24,18 @@ function render(state){
   put('remaining',`${value(state.distance_to_destination_m)} m`);
   put('position',state.position?`X ${value(state.position[0])}   Y ${value(state.position[1])}   Z ${value(state.position[2])}`:'X —   Y —   Z —');
   put('source-age',state.source_age_s===null?'No source':`${value(state.source_age_s,2)} s old`);
-  put('trial',state.trial?`Trial ${state.trial[1]}`:'No trial');
+  const avoidance=run?.avoidance_mode;
+  put('trial',state.trial?`Trial ${state.trial[1]}${avoidance?' · '+human(avoidance):''}`:'No trial');
   put('map-state',state.stale?'Waiting for live position':'Live physical position');
   const physical=state.physical;
   put('physical',physical?`${physical.package_attached?'Package attached':'Package detached'} · ${physical.collision_observed?'CONTACT: '+physical.contact:'No reported contact'}`:'Waiting for physical course feedback.');
+  const diagnostic=avoidance==='heuristic'?null:state.diagnostic;
   const reason=run?.stage==='FAILED'
-    ? run.reason||state.diagnostic?.reason
-    : state.diagnostic?.reason||run?.reason;
-  put('reason',reason?human(reason):'The dashboard observes flight. View controls do not move the drone.');
+    ? run.reason||diagnostic?.reason
+    : diagnostic?.reason||run?.reason;
+  put('reason',reason?human(reason):avoidance==='heuristic'
+    ?'Heuristic avoidance · depth planner diagnostics unavailable.'
+    :'The dashboard observes flight. View controls do not move the drone.');
   const warnings=[...state.warnings];
   if(state.distance_partial)warnings.push('Distance covers only valid observed movement.');
   if(state.history_omitted)warnings.push('Older display history omitted. Accumulated distance is retained.');

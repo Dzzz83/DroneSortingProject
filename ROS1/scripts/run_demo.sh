@@ -16,6 +16,7 @@ LOG_TAIL_PID=''
 UNITY_PID=''
 RUN_DIR=''
 DASHBOARD=false
+AVOIDANCE=depth
 
 fail() { echo "[FAIL] $*" >&2; exit 1; }
 
@@ -52,12 +53,19 @@ isolate_demo_processes() {
 
 check_dependencies() {
     local workflow_arguments=()
-    for argument in "$@"; do
-        if [[ "$argument" == --dashboard ]]; then
-            DASHBOARD=true
-        else
-            workflow_arguments+=("$argument")
-        fi
+    local avoidance_selected=false
+    while (( $# )); do
+        case "$1" in
+            --dashboard) DASHBOARD=true; shift ;;
+            --avoidance)
+                [[ $# -ge 2 ]] || fail '--avoidance requires depth or heuristic.'
+                [[ "$avoidance_selected" == false ]] || fail 'Specify --avoidance only once.'
+                AVOIDANCE="$2"
+                avoidance_selected=true
+                shift 2
+                ;;
+            *) workflow_arguments+=("$1"); shift ;;
+        esac
     done
     set -- "${workflow_arguments[@]}"
     if [[ $# == 1 && "$1" == --course ]]; then
@@ -65,8 +73,11 @@ check_dependencies() {
     elif [[ $# == 1 && "$1" == --course-delivery ]]; then
         DEMO_PROFILE=course-delivery
     elif [[ $# != 0 ]]; then
-        fail 'Usage: bash ROS1/scripts/run_demo.sh [--course|--course-delivery] [--dashboard] (always restarts the demo)'
+        fail 'Usage: bash ROS1/scripts/run_demo.sh [--course|--course-delivery] [--avoidance depth|heuristic] [--dashboard] (always restarts the demo)'
     fi
+    case "$AVOIDANCE" in depth|heuristic) ;; *) fail '--avoidance must be depth or heuristic.' ;; esac
+    [[ "$avoidance_selected" == false || "${DEMO_PROFILE:-warehouse}" == course-delivery ]] ||
+        fail '--avoidance is supported with --course-delivery.'
     [[ "$DASHBOARD" == false || "${DEMO_PROFILE:-warehouse}" == course-delivery ]] ||
         fail '--dashboard is supported with --course-delivery.'
     configure_demo_profile
@@ -222,6 +233,10 @@ exec 9> "$PROJECT_ROOT/ROS1/build/camera-demo.lock"
 flock -n 9 || fail 'Another camera demo launcher is running.'
 RUN_DIR="$(mktemp -d "$PROJECT_ROOT/ROS1/build/camera-demo-$(date +%Y%m%d-%H%M%S)-XXXXXX")"
 printf '%s\n' "$CAMERA_DEMO_SCOPE" > "$RUN_DIR/systemd-scope.txt"
+if [[ "$DEMO_LAUNCH" == course_delivery.launch ]]; then
+    printf '%s\n' "$AVOIDANCE" > "$RUN_DIR/avoidance-mode.txt"
+    echo "[INFO] Full course delivery avoidance: $AVOIDANCE"
+fi
 cp "$SCRIPT_DIR/internal/build_workspace.sh" "$SCRIPT_DIR/internal/start_ros.sh" "$RUN_DIR/"
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -245,7 +260,7 @@ wait_for_detector
 
 echo '[4/4] Starting ROS camera delivery.'
 "${ROS_RUNNER[@]}" "$RUN_DIR/start_ros.sh" "$PROJECT_ROOT" "$WORKSPACE" "$RUN_DIR" "$DEMO_CONFIG" "$DEMO_LAUNCH" \
-    "$DASHBOARD" \
+    "$DASHBOARD" "$AVOIDANCE" \
     > "$RUN_DIR/ros-supervisor.log" 2>&1 8>&- 9>&- &
 ROS_WRAPPER_PID=$!
 wait_for_ros

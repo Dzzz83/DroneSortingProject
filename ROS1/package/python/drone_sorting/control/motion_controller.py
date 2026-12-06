@@ -6,7 +6,9 @@ Precise positioning is explicitly requested. TrajectoryExecution owns stop/resta
 and expiry rules. This node alone publishes movement.
 """
 
+import json
 import math
+import time
 
 import rospy
 from geometry_msgs.msg import Point
@@ -37,6 +39,8 @@ class MotionController:
         self.last_target_message_time = None
         self.last_speed_message_time = None
         self.obstacle_distances = None
+        self.last_obstacle_message_time = None
+        self.course_feedback = None
         self.movement_request = None
         self.active_request = None
         self.last_request_issued_time = -math.inf
@@ -68,6 +72,8 @@ class MotionController:
         if self.settings.use_movement_requests:
             rospy.Subscriber(ros_topics.MOVEMENT_REQUEST, String, self._movement_request_callback)
         rospy.Subscriber(ros_topics.OBSTACLE_DISTANCES, Float32MultiArray, self._obstacle_callback)
+        if self.settings.require_course_feedback:
+            rospy.Subscriber(ros_topics.COURSE_OBSERVATIONS, String, self._course_callback)
         if self.settings.enable_dynamic_speed:
             rospy.Subscriber(ros_topics.COMMAND_SPEED, Float32, self._speed_callback)
         if self.trajectory_execution is not None:
@@ -100,6 +106,13 @@ class MotionController:
             self._stop_trajectory(now=now)
             return False
         navigation = self.depth_navigation
+        if self.settings.require_course_feedback:
+            course = self.course_feedback
+            if (course is None or not 0 <= now - course["received_time"] <= 0.5
+                    or request.reset_sequence != course["reset_sequence"]
+                    or course["collision_observed"]
+                    or (request.requires_package and not course["package_attached"])):
+                return False
         if navigation is not None:
             if (request.reset_sequence != navigation.reset_sequence
                     or navigation.reset_sequence is None or navigation.contact_detected):
@@ -197,9 +210,28 @@ class MotionController:
         self.target_position = incoming_target
 
     def _obstacle_callback(self, message):
-        if len(message.data) < 7:
+        distances = tuple(message.data[:7])
+        if len(distances) != 7 or any(
+                not math.isfinite(value) or (value < 0 and value != -1) for value in distances):
+            self.last_obstacle_message_time = None
             return
-        self.obstacle_distances = tuple(message.data[:7])
+        self.obstacle_distances = distances
+        self.last_obstacle_message_time = rospy.get_time()
+
+    def _course_callback(self, message):
+        """Guard point-command delivery without starting a depth navigation stack."""
+        try:
+            data = json.loads(message.data)
+            sequence = data["reset_sequence"]
+            if type(sequence) is not int or sequence < 0 or any(
+                    type(data.get(field)) is not bool
+                    for field in ("collision_observed", "package_attached")):
+                raise ValueError("invalid course feedback")
+            self.course_feedback = dict(
+                reset_sequence=sequence, collision_observed=data["collision_observed"],
+                package_attached=data["package_attached"], received_time=rospy.get_time())
+        except (ValueError, TypeError, KeyError):
+            self.course_feedback = None
 
     def _speed_callback(self, message):
         if self.settings.use_movement_requests:
@@ -229,21 +261,51 @@ class MotionController:
         self._handle_course_reset()
         now = rospy.get_time()
         if self.settings.use_movement_requests and not self._apply_movement_request(now):
+            self.position_navigation.heuristic_avoidance.pause_progress()
             return
         if not self._trajectory_ready(now):
+            self.position_navigation.heuristic_avoidance.pause_progress()
             return
         if not self._can_update_movement(now):
+            self.position_navigation.heuristic_avoidance.pause_progress()
+            return
+        self._observe_heuristic_progress(now)
+        if not self._within_feedback_limit(self.command_position):
+            self._wait_for_position_feedback(now, stop_if_stalled=self.trajectory_execution is not None)
             return
         if self.active_movement_mode == "TRAVEL" and self.settings.avoidance_mode == "depth":
             self._update_depth_command(now)
         else:
             self._update_position_command()
 
+    def _observe_heuristic_progress(self, now):
+        avoidance = self.position_navigation.heuristic_avoidance
+        physical = self.current_position
+        target = self.target_position
+        if (self.settings.avoidance_mode != "heuristic" or self.active_movement_mode != "TRAVEL"
+                or physical is None or target is None
+                or self._feedback_expired(self.last_position_message_time, 0.5, now)
+                or self._feedback_expired(self.last_obstacle_message_time, 0.5, now)):
+            avoidance.pause_progress()
+            return
+        previous_preference = avoidance.preferred_direction
+        if self.position_navigation.observe_progress(
+                (physical.x, physical.y, physical.z), (target.x, target.y, target.z), time.monotonic()):
+            rospy.loginfo(
+                "Heuristic recovery %s -> %s after %.1f s without 0.5 m progress; "
+                "credited=%.3f m current=%.3f m position=(%.3f, %.3f, %.3f)",
+                previous_preference, avoidance.preferred_direction, avoidance.last_switch_elapsed_seconds,
+                avoidance.credited_distance, math.hypot(target.x - physical.x, target.y - physical.y),
+                physical.x, physical.y, physical.z)
+
     def _handle_course_reset(self):
         navigation = self.depth_navigation
-        if navigation is None:
+        if navigation is not None:
+            course_run_number = navigation.reset_sequence
+        elif self.course_feedback is not None:
+            course_run_number = self.course_feedback["reset_sequence"]
+        else:
             return
-        course_run_number = navigation.reset_sequence
         if course_run_number is None or course_run_number == self.current_course_run_number:
             return
         # Initial feedback initializes the run; later resets invalidate all old commands.
@@ -253,6 +315,8 @@ class MotionController:
             self.last_request_issued_time = -math.inf
             self.mode_change_started_time = None
             self.position_navigation.reset()
+            self.obstacle_distances = None
+            self.last_obstacle_message_time = None
             self.command_position = None
             self.current_position = None
             self.last_position_message_time = None
@@ -280,8 +344,10 @@ class MotionController:
         if self.speed == 0:
             self._stop_trajectory(now=now)
             return False
-        if not self._within_feedback_limit(self.command_position):
-            self._wait_for_position_feedback(now, stop_if_stalled=self.trajectory_execution is not None)
+        if (self.active_movement_mode == "TRAVEL" and self.settings.avoidance_mode == "heuristic"
+                and self._feedback_expired(
+                    self.last_obstacle_message_time, self.settings.obstacle_timeout, now)):
+            self._log_status("HOLD: obstacle_feedback_unavailable")
             return False
         return True
 

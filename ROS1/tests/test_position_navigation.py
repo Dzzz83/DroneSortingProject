@@ -39,6 +39,20 @@ class PositionNavigationTests(unittest.TestCase):
         self.navigation.reset()
         self.assertIsNone(self.navigation.heuristic_avoidance.bypass_direction)
 
+    def test_commanded_steps_do_not_credit_physical_progress(self):
+        self.navigation.observe_progress((0, 0, 3), (10, 0, 3), 0.)
+        for index in range(1, 121):
+            self.navigation.next_movement((index * .01, 0, 3), (10, 0, 3), None, .01)
+            self.navigation.observe_progress((0, 0, 3), (10, 0, 3), index * .25)
+        self.assertEqual(self.navigation.heuristic_avoidance.preferred_direction, 'LEFT')
+        self.assertEqual(self.navigation.heuristic_avoidance.credited_distance, 10.)
+
+    def test_vertical_only_and_disabled_heuristic_do_not_start_progress_timer(self):
+        for navigation in (self.navigation, PositionNavigation()):
+            for index in range(121):
+                self.assertFalse(navigation.observe_progress((0, 0, 3), (0, 0, 4), index * .25))
+            self.assertIsNone(navigation.heuristic_avoidance.credited_distance)
+
 
 if __name__ == "__main__":
     unittest.main()

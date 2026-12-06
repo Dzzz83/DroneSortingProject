@@ -21,11 +21,12 @@ separate host YOLO service; ROS calls it over HTTP (default port 10001).
 | --- | --- | --- |
 | Original package delivery | `ROS1/scripts/run_demo.sh` → `ROS1/package/launch/demo.launch`, `ROS1/package/config/demo.yaml` | `Unity/Assets/Scenes/MainWarehouse.unity`: perception, pickup, carry and release |
 | Course package pickup | Same launcher with `--course` → same launch, `ROS1/package/config/course.yaml` | `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`: currently `stop_after_pickup: true`; lift and hold |
-| Combined course delivery | Same launcher with `--course-delivery` → `ROS1/package/launch/course_delivery.launch`, `ROS1/package/config/course_delivery{,_depth}.yaml` | TwoWarehouseDelivery: measured loaded geometry and physical delivery confirmation |
+| Combined course delivery | Same launcher with `--course-delivery [--avoidance depth\|heuristic]` → `ROS1/package/launch/course_delivery.launch`, shared `ROS1/package/config/course_delivery.yaml`; depth also uses `course_delivery_depth.yaml` | TwoWarehouseDelivery: physical delivery confirmation; depth is default; one heuristic delivery with preference recovery passed |
 | Navigation only | `ROS1/scripts/run_navigation.sh` → `ROS1/package/launch/navigation_demo.launch` → `depth_mapping.launch`, `ROS1/package/config/depth_mapping.yaml` | TwoWarehouseDelivery: unloaded A-to-B depth navigation; no detector or package mission |
 
-The combined profile uses measured unloaded/carried envelopes, calibrated depth
-views and physical delivery confirmation. Access/carry and controller ceiling are
+The default depth profile uses measured unloaded/carried envelopes and calibrated
+depth views. Heuristic mode reuses the seven-distance horizontal bypass logic;
+both modes require physical delivery confirmation. Access/carry and controller ceiling are
 currently 2.0 m/s; the author reports a successful manual run. Timed physical
 acceptance and test results are in [verification](verification.md), with historical
 performance diagnosis in [FINDINGS.md](FINDINGS.md). They are not pending tasks.
@@ -92,7 +93,7 @@ Test filenames are relative to **`ROS1/tests/`**. Entry-point filenames are unde
 | Navigation destination, arrival, progress and failure; startup reset | `navigation/guidance.py` (`NavigationGuidance`), `navigation/demo.py`; entry `navigation_demo.py` | `test_navigation_guidance.py`, `test_navigation_demo.py` |
 | Movement coordination and ROS publishers | `control/motion_controller.py` (`MotionController._update_command`); entry `motion_controller.py` | `test_control_loop.py` |
 | Controller parameter loading/validation | `control/motion_settings.py`; shared readers `interfaces/parameters.py` | `test_motion_settings.py`, `test_parameters.py`, `test_config.py` |
-| Ordinary position steps and heuristic bypass | `control/position_navigation.py`, `control/heuristic_avoidance.py` | `test_position_navigation.py`, `test_heuristic_avoidance.py` |
+| Ordinary position steps and heuristic bypass/recovery | `control/position_navigation.py`, `control/heuristic_avoidance.py`; physical progress supplied by `control/motion_controller.py` | `test_position_navigation.py`, `test_heuristic_avoidance.py`, `test_control_loop.py` |
 | Coherent movement requests and movement-method changes | `interfaces/movement_request.py`; `control/motion_controller.py` waits for execution readiness without tracking pickup phases | `test_movement_request.py`, `test_control_loop.py` |
 | Depth path requests and approved on-path steps | `control/depth_navigation.py` (`DepthNavigation.update`), `control/depth_follower.py` (`FollowDecision`, `PathApproval`) | `test_depth_navigation.py`, `test_depth_follower.py` |
 | Unity STOP/restart, status validation, execution timing and message encoding | `control/trajectory_execution.py`, `control/approved_trajectory.py` | `test_trajectory_execution.py`, `test_approved_trajectory.py`, `test_control_loop.py` |
@@ -211,6 +212,13 @@ above. Locate the relevant tests in the component table before broad repository 
 - Seven-distance array order: front, upper-front, lower-front, left, right, up,
   down; `-1` means no obstacle within range. This is separate from six-direction
   physics-depth sensing. `HardcodedWarehouseFlight` is disabled for ROS operation.
+- Full heuristic delivery launches no depth mapper and retains immediate point
+  commands. Its controller requires fresh course feedback, matching reset identity,
+  no contact and required attachment, plus valid obstacle readings within 0.5 s
+  during travel. The default legacy heuristic workflows keep their existing
+  timeout settings. Mode changes require a fresh launcher/Play session. Dashboard
+  workflow metadata optionally includes `avoidance_mode`; common metrics do not
+  require planner diagnostics. See [operations](operations.md#two-warehouse-course).
 
 ## Detailed references
 

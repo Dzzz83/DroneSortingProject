@@ -66,9 +66,11 @@ For scene work and the later handoff:
    pickup, carry and settled delivery checks. Repeat heuristic/depth evaluation
    on the revised layout; results on the old scene do not validate the new one.
 
-Depth delivery at 2.0 m/s has a successful manual run reported by the author.
-The presenter's heuristic run and the two-system comparison remain separate
-upcoming work. The dashboard currently supplies live per-run measurements;
+Depth delivery at 2.0 m/s has recorded physical passes. One heuristic delivery
+with 30-second preference recovery also passed on the current scene; use
+`bash ROS1/scripts/run_demo.sh --course-delivery --avoidance heuristic --dashboard`.
+See [results and limits](verification.md#heuristic-recovery-physical-trial--2026-12-06).
+A matched two-system comparison remains future work. The dashboard supplies live per-run measurements;
 an automated saved-run comparison is not an existing supported workflow.
 
 ## Additional prerequisites

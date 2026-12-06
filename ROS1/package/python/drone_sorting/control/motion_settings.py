@@ -19,6 +19,8 @@ class MotionSettings:
     avoidance_mode: str
     use_approved_trajectories: bool
     use_movement_requests: bool
+    require_course_feedback: bool
+    obstacle_timeout: float
 
 
 def load_motion_settings() -> MotionSettings:
@@ -30,7 +32,8 @@ def load_motion_settings() -> MotionSettings:
     position_timeout = read_float("position_timeout", 0.0)
     target_timeout = read_float("target_timeout", 0.0)
     speed_timeout = read_float("speed_timeout", 0.0)
-    if min(position_timeout, target_timeout, speed_timeout) < 0:
+    obstacle_timeout = read_float("obstacle_timeout", 0.0)
+    if min(position_timeout, target_timeout, speed_timeout, obstacle_timeout) < 0:
         raise ValueError("Motion feedback timeouts must be nonnegative")
 
     enable_dynamic_speed = read_bool("enable_dynamic_speed", False)
@@ -54,6 +57,9 @@ def load_motion_settings() -> MotionSettings:
         raise ValueError("depth_after_pickup requires smooth depth trajectories and dynamic speed")
 
     use_movement_requests = read_bool("use_movement_requests", False) or depth_after_pickup
+    require_course_feedback = read_bool("require_course_feedback", False)
+    if require_course_feedback and not use_movement_requests:
+        raise ValueError("require_course_feedback requires movement requests")
 
     return MotionSettings(
         maximum_speed=maximum_speed, update_rate=update_rate,
@@ -61,4 +67,5 @@ def load_motion_settings() -> MotionSettings:
         position_timeout=position_timeout, target_timeout=target_timeout, speed_timeout=speed_timeout,
         enable_dynamic_speed=enable_dynamic_speed, avoidance_mode=avoidance_mode,
         use_approved_trajectories=use_approved_trajectories, use_movement_requests=use_movement_requests,
+        require_course_feedback=require_course_feedback, obstacle_timeout=obstacle_timeout,
     )

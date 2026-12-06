@@ -29,10 +29,22 @@ class MotionSettingsTests(unittest.TestCase):
 
     def test_boolean_settings_reject_truthy_strings_and_numbers(self):
         for name in ('enable_dynamic_speed', 'enable_obstacle_avoidance',
-                     'depth_smooth_trajectory_enabled', 'depth_after_pickup', 'use_movement_requests'):
+                     'depth_smooth_trajectory_enabled', 'depth_after_pickup', 'use_movement_requests',
+                     'require_course_feedback'):
             for value in ('false', 'true', 0, 1, None, []):
                 with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, '~' + name):
                     self.load(**{'~' + name: value})
+
+    def test_course_guard_requires_requests_and_obstacle_timeout_is_nonnegative(self):
+        with self.assertRaises(ValueError):
+            self.load(**{'~require_course_feedback': True})
+        settings = self.load(**{'~require_course_feedback': True, '~use_movement_requests': True,
+                                '~obstacle_timeout': .5})
+        self.assertTrue(settings.require_course_feedback)
+        self.assertEqual(settings.obstacle_timeout, .5)
+        for value in (-1, True, '0.5', float('nan')):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.load(**{'~obstacle_timeout': value})
 
     def test_depth_requires_active_feedback_timeouts(self):
         with self.assertRaises(ValueError):
