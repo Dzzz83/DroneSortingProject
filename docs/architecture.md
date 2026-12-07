@@ -54,6 +54,12 @@ flowchart LR
 
 Runtime node names `camera_pickup` and `package_perception` match the YAML sections.
 They are ROS identities; the readable entry points are `mission.py` and `perception.py`.
+Package perception synchronizes RGB, depth, calibration and camera pose by exact
+acquisition timestamp. Noetic assigns independent per-topic `header.seq` counters,
+so equality across those counters is not a capture-validity requirement. Frame,
+image layout, calibration, transform and freshness checks still apply. The detector
+must echo the RGB sequence from its own request; that request/response correlation
+is separate from camera bundle synchronization.
 Delivery failures publish terminal `FAILED` on `/drone/mission_state`; the detailed
 guidance JSON supplies the cause. The dashboard prioritizes that cause over
 planner hold diagnostics when the mission has failed.
@@ -126,6 +132,9 @@ near. Forward depth measures Unity physics surfaces at every eighth row and
 column, shifting that measured grid by four pixels on alternate sweeps. ROS consumes
 both grids at stride four; other pixels remain NaN. Invisible solid collision proxies
 remain visible to sensing.
+Range queries detect mesh backfaces as well as front faces, using per-query
+settings rather than changing global collision behavior. This prevents triangle
+winding from making an opaque surface transparent to the simulated sensor.
 RGB still comes from the renderer. This avoids approving the empty-looking space
 inside conservative forklift collision boxes. Triggers and the drone's own
 colliders are excluded; an attached package remains an occluder. The package

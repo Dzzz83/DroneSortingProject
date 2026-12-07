@@ -1,5 +1,6 @@
 using System;
 using DroneDelivery;
+using Unity.Collections;
 using UnityEngine;
 
 /// <summary>Sparse calibrated range measurements of the simulated solid surfaces.</summary>
@@ -14,6 +15,8 @@ public static class PhysicsObstacleDepth
             throw new ArgumentOutOfRangeException(nameof(pixelOffset));
         var ownColliders = drone.GetComponentsInChildren<Collider>();
         var enabled = new bool[ownColliders.Length];
+        NativeArray<RaycastCommand> commands = default;
+        NativeArray<RaycastHit> hits = default;
         try
         {
             // Ignore only the drone itself, preserving attached-package occlusion.
@@ -26,25 +29,39 @@ public static class PhysicsObstacleDepth
             }
             Physics.SyncTransforms();
             Array.Fill(frame.DepthMetres, float.NaN);
-            // A camera embedded in a solid cannot report valid no-hit rays;
-            // Unity raycasts do not return the collider containing their origin.
+            // Unity raycasts do not return the solid containing their origin.
             if (Physics.OverlapSphere(frame.CameraPosition, .001f, Physics.DefaultRaycastLayers,
                     QueryTriggerInteraction.Ignore).Length != 0) return;
             float fy = frame.Height / (2f * Mathf.Tan(camera.fieldOfView * Mathf.Deg2Rad * .5f));
             float fx = fy * frame.Width / (frame.Height * camera.aspect);
             float cx = (frame.Width - 1) * .5f, cy = (frame.Height - 1) * .5f;
+            int columns = (frame.Width-pixelOffset+PixelStride-1)/PixelStride;
+            int rows = (frame.Height-pixelOffset+PixelStride-1)/PixelStride;
+            if (columns <= 0 || rows <= 0) return;
+            // Mesh winding must not make opaque surfaces transparent to the
+            // sensor. Per-query backface hits leave global flight physics intact.
+            var query = new QueryParameters(Physics.DefaultRaycastLayers, false,
+                QueryTriggerInteraction.Ignore, true);
+            commands = new NativeArray<RaycastCommand>(rows*columns, Allocator.TempJob);
+            hits = new NativeArray<RaycastHit>(commands.Length, Allocator.TempJob);
+            int index = 0;
             for (int row = pixelOffset; row < frame.Height; row += PixelStride)
             for (int column = pixelOffset; column < frame.Width; column += PixelStride)
             {
-                // Optical coordinates: X right, Y down, Z forward. Physics uses
-                // ray length; the ROS depth image contains optical-axis distance.
                 var optical = new Vector3((column-cx)/fx, -(row-cy)/fy, 1f);
                 float scale = optical.magnitude;
-                Vector3 direction = frame.CameraRotation * (optical / scale);
+                commands[index++] = new RaycastCommand(frame.CameraPosition,
+                    frame.CameraRotation*(optical/scale), query, ForwardObstacleCamera.MaximumDepth*scale);
+            }
+            RaycastCommand.ScheduleBatch(commands, hits, 64, 1).Complete();
+            index = 0;
+            for (int row = pixelOffset; row < frame.Height; row += PixelStride)
+            for (int column = pixelOffset; column < frame.Width; column += PixelStride)
+            {
+                var hit = hits[index];
+                float scale = commands[index++].distance/ForwardObstacleCamera.MaximumDepth;
                 float depth = float.PositiveInfinity;
-                if (Physics.Raycast(frame.CameraPosition, direction, out RaycastHit hit,
-                        ForwardObstacleCamera.MaximumDepth * scale, Physics.DefaultRaycastLayers,
-                        QueryTriggerInteraction.Ignore))
+                if (hit.colliderEntityId != EntityId.None)
                 {
                     depth = hit.distance / scale;
                     if (depth < ForwardObstacleCamera.MinimumDepth) depth = float.NaN;
@@ -54,6 +71,8 @@ public static class PhysicsObstacleDepth
         }
         finally
         {
+            if (hits.IsCreated) hits.Dispose();
+            if (commands.IsCreated) commands.Dispose();
             for (int i = 0; i < ownColliders.Length; i++)
                 if (ownColliders[i] != null) ownColliders[i].enabled = enabled[i];
             Physics.SyncTransforms();

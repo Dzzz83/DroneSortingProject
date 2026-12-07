@@ -53,7 +53,7 @@ contain generated local output.
 | Component | Responsibility |
 | --- | --- |
 | [Mission](ROS1/package/python/drone_sorting/mission/) | Sequence observation, pickup, carried travel and confirmed dropoff. |
-| [Perception](ROS1/package/python/drone_sorting/perception/) + [YOLO](ROS1/tools/detector.py) | Locate packages using synchronized RGB/depth observations and detections. |
+| [Perception](ROS1/package/python/drone_sorting/perception/) + [YOLO](ROS1/tools/detector.py) | Locate packages using RGB/depth, calibration and pose synchronized by exact capture timestamps, plus detections. ROS topic sequence counters may differ. |
 | [Mapping](ROS1/package/python/drone_sorting/mapping/) + [navigation](ROS1/package/python/drone_sorting/navigation/) | Integrate sensor evidence, check clearance and choose reachable paths/goals. |
 | [Movement controller](ROS1/package/python/drone_sorting/control/) | Sole movement publisher; enforce feedback, expiry, STOP/reset and command-lead checks. |
 | [Unity simulation](Unity/Assets/Scripts/) | Render the scene, execute movement, publish sensors and physically attach/release packages. |

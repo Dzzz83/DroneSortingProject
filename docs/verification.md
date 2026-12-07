@@ -184,6 +184,69 @@ Editor was left open. No second trial was started. Local ignored evidence:
 including source revision/diff, archived ROS logs, Unity log, physical observer
 JSONL, dashboard observations/final snapshot and `summary.json`.
 
+## Package camera synchronization fix — 2026-12-07
+
+The user's combined depth-delivery run in
+`ROS1/build/camera-demo-20261207-170703-8uR2J3/` entered `OBSERVE` at 17:08:07.401
+and failed at 17:08:22.451 with `phase_timeout`. Perception rejected captures with
+`Sequence numbers differ`. Read-only diagnosis observed three exact-timestamp
+camera bundles with RGB/depth/calibration/pose counters `[275,275,273,273]`,
+`[276,276,274,274]` and `[277,277,275,275]`. Noetic overwrites top-level header
+sequences with independent publisher counters; the image connections became ready
+about one second before calibration/pose in this run.
+
+Package camera validation now uses exact acquisition timestamps without requiring
+cross-topic sequence equality. The existing freshness, frame, layout, calibration
+and transform checks remain, as does detector request/response sequence matching.
+A regression using Noetic's actual serialization/deserialization reproduced the
+old rejection before the fix. After the fix, 25 buffered Noetic tests passed across
+`test_camera_stream_contract`, `test_package_perception` and `test_pickup_guidance`,
+with no skips. Coverage includes independent topic counters, one-nanosecond
+timestamp mismatches in depth/calibration/pose, stale or invalid sensor data and
+detector sequence mismatch. Both changed Python files parsed in Noetic Python,
+and `bash ROS1/scripts/run_typecheck.sh` reported zero errors/warnings/informations.
+
+A read-only attempt to validate live camera bundles with the updated code received
+no synchronized bundles during its 10-second window. It made no movement or package
+requests. The existing demo processes were left running; their imported Python
+code does not reload automatically. The user's subsequent run
+`camera-demo-20261207-171812-Uzb3ea` completed real pickup and lift with this fix,
+then failed on doorway contact during carry. That confirms pickup progression,
+not full delivery; the depth sensing diagnosis and repair limits follow below.
+
+## Focused backface fix — 2026-12-07
+
+The experimental 4 mm coverage gate, scan-density/resolution protocol and their
+configuration changes were withdrawn. Established ROS mapping/planning, sparse
+sampling and mission profiles are restored. The sensor retains per-query
+backface detection, preserving its measured rays, nearest range, package shadows
+and global flight physics settings. No collider lists or scene geometry enter
+ROS navigation. Existing CI and camera-synchronization repairs are preserved.
+
+The restored ROS code passed 207 buffered Noetic tests and clean Pyright. The
+focused sensor compiled in an isolated Unity 6000.6.0f1 project and
+`DepthSensorVerification.Verify` passed backface, nearest-occluder, restoration
+and exact recorded-doorway-ray checks. Its unchanged sensor constants/package
+component were minimal fixture dependencies; this is not full mission acceptance.
+
+The combined ROS/detector/dashboard session
+`camera-demo-20261207-182703-tJmoQM` and a fresh rendered batch Editor completed a
+full delivery. The old project Editor was stopped first. The normal physical
+RESET command cleared ROS's startup rejection of the previous failed trial
+(reset sequence 0); the accepted trial used sequence 1. The existing passive
+`CourseDeliveryVerification.Begin` observer supplied no routes or package actions.
+
+At observer elapsed 158.68 seconds (including startup/reset wait), the mission
+was COMPLETE and the physical observer reported PASS: real attachment occurred,
+the package remained attached through the Warehouse B doorway, then was released
+and settled inside the destination. Final package position was ROS
+(34.0, 119.5, 0.44) m, with zero velocity. All observer samples reported no
+collision; the final contact/failure fields were empty. The full project compiled
+without C# errors and the batch Editor exited 0. This verifies one successful
+trial, not a guarantee for every route or thin obstacle. Logs, dashboard snapshots,
+physical observer JSONL and summary are retained in ignored
+`ROS1/build/backface-full-demo-20261207-vje5op6_/`.
+
 ## Checks
 
 Historical Noetic verification on 2026-12-05 passed **394 tests without skips**
@@ -223,8 +286,25 @@ The npm lockfile pins Pyright. An isolated, system-site-packages development ven
 under `ROS1/build/typecheck-venv` provides pinned NumPy 1.24.4 type information;
 Noetic's system NumPy remains unchanged. Runtime tests below exercise the system
 interpreter, so passing static analysis is not a substitute for those tests.
-GitHub Actions runs the same static-check setup and command on pushes and PRs;
-the workflow itself must execute remotely before its result can be claimed.
+GitHub Actions runs the same static-check setup and command on pushes and PRs.
+Its fresh Noetic container installs `python3-aiohttp` alongside the ROS message
+dependencies and fetches ROS-TCP-Endpoint into `ROS1/build/ROS-TCP-Endpoint` at
+`ENDPOINT_REVISION` from `ROS1/scripts/internal/config.sh`. The configured Pyright
+search path requires this source even without building a Catkin workspace.
+Declaring dependencies in `package.xml` alone does not install them in this job.
+The workflow itself must execute remotely before its result can be claimed.
+
+On 2026-12-07, the CI dependency repair passed a local reproduction in a disposable
+`ros:noetic-ros-base-focal` container (local image `607ca0f02048`). A temporary
+source copy started with no `ROS1/build` directory. The workflow parsed as YAML,
+and all four extracted run blocks passed `bash -n`; those commands then ran in the
+container with Node 22.23.5/npm 10.9.9 installed from the official Node archive
+with its SHA-256 checked, in place of GitHub's `setup-node` action. Endpoint HEAD
+matched `993d366b8900bf9f3d2da444fde64c0379b4dc7c`, the type-check interpreter
+imported aiohttp 3.6.2, and `bash ROS1/scripts/run_typecheck.sh` exited 0 with
+**0 errors, 0 warnings, 0 informations** using pinned Pyright 1.1.414. This
+verifies fresh dependency preparation locally; no GitHub-hosted run or ROS/Unity
+mission was performed for this repair.
 
 For matching editor diagnostics, attach VS Code to `ros-noetic`, select
 `ROS1/build/typecheck-venv/bin/python` with **Python: Select Interpreter**, and
