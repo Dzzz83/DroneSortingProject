@@ -249,6 +249,15 @@ physical observer JSONL and summary are retained in ignored
 
 ## Checks
 
+Dashboard diagnostics checked on 2026-12-07: 69 focused Noetic tests passed
+(30 dashboard, 22 launcher, 11 process/cleanup, 6 launch graph), with clean Pyright
+and shell syntax checks. Real ROS-only smoke tests verified HTTP/map serving,
+normal shutdown and logged occupied-port/missing-map failures. Fixtures verified
+startup rejection, later observer loss without stopping flight and durable report
+retention. No new Unity delivery run or reproduction on the collaborator's machine
+was performed; their connection-refused root cause remains unknown. See
+[troubleshooting](setup-and-troubleshooting.md#dashboard-connection-refused).
+
 Historical Noetic verification on 2026-12-05 passed **394 tests without skips**
 before the final dashboard observer fixes, then **19 affected dashboard tests**
 and clean Pyright after those fixes. The complete expanded suite was not rerun.

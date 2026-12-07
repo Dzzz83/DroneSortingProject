@@ -389,6 +389,14 @@ launcher and its observer; a later observer failure does not shut down flight.
 Missing dependencies, an invalid map or an occupied dashboard port fail the
 explicit dashboard startup request before launching the mission.
 
+For combined delivery via `run_demo.sh --dashboard`, READY additionally requires
+the dashboard's `/api/health` response. A later HTTP service loss produces a
+warning while flight continues. The launcher prints a durable diagnostic file
+under `ROS1/build/dashboard-diagnostics/`; this directory survives normal demo
+restart cleanup. See [connection troubleshooting](setup-and-troubleshooting.md#dashboard-connection-refused)
+for the reproduce/send procedure. Direct navigation and standalone observer
+launches do not use the combined launcher's readiness/report workflow.
+
 Port 10002 is the default live service for these launches. The port-10003 page
 used during presentation work was a temporary saved-flight preview, labelled
 Recorded preview; it does not indicate a running Unity simulation. That adapter

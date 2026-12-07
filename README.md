@@ -149,6 +149,12 @@ To stop, **stop Play**, then **Ctrl+C** in the launcher. Use the same command fo
 a fresh attempt. Closing the browser does not stop flight. Port 10002 is live;
 the old port-10003 preview is not part of this workflow.
 
+With `--dashboard`, READY also requires a successful dashboard HTTP check.
+If the map fails, send the file printed after `[DIAGNOSTICS]`:
+`ROS1/build/dashboard-diagnostics/dashboard-<timestamp>-<id>.log`. It records
+startup errors and survives the next demo restart. See
+[dashboard troubleshooting](docs/setup-and-troubleshooting.md#dashboard-connection-refused).
+
 ### Other workflows
 
 Choose one workflow at a time.

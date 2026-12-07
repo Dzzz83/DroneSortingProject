@@ -23,7 +23,11 @@ class DashboardObserver:
                     handler(message.data)
                 except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
                     rospy.logwarn_throttle(5, "Dashboard ignored invalid observation: %s", error)
-            self.subscribers.append(rospy.Subscriber(topic, String, receive, queue_size=1))
+            try:
+                self.subscribers.append(rospy.Subscriber(topic, String, receive, queue_size=1))
+            except Exception:
+                self.close()
+                raise
 
     def close(self):
         for subscriber in self.subscribers:

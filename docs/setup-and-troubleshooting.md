@@ -247,6 +247,38 @@ The optional dependency is installed in Noetic, independently of host detector
 Python. A missing dependency, invalid map or occupied port fails an explicit
 dashboard startup request; an observer failure after startup does not stop flight.
 
+### Dashboard connection refused
+
+For combined delivery, run as your regular user:
+
+```bash
+UNITY_MODE=manual bash ROS1/scripts/run_demo.sh --course-delivery --dashboard
+```
+
+Keep the launcher running while opening `http://127.0.0.1:10002/`. Preflight only
+checks dependencies, the map and port availability; the launcher also verifies
+the actual HTTP service before READY. If the dashboard later becomes unavailable,
+it reports that transition without stopping flight.
+
+Send the absolute file printed after `[DIAGNOSTICS]`. This is a timestamped
+JSON-lines report under `ROS1/build/dashboard-diagnostics/`, separate from the
+disposable run folder. It includes Python/dependency versions, resolved paths,
+startup stages, HTTP probe results, tracebacks, shutdown status and bounded ROS
+log excerpts. It remains after Ctrl+C and the next demo restart. Do not commit
+it; share it directly and delete it manually after diagnosis. It contains local
+paths and machine information.
+
+If the report confirms HTTP readiness but the browser still refuses, also run
+this in the browser host's terminal and send its output:
+
+```bash
+curl -I http://127.0.0.1:10002/
+```
+
+The server binds loopback. A successful ROS-side check does not prove browser
+access across separate VMs or containers. If earlier sudo runs cause permission
+errors, inspect the reported paths before changing ownership.
+
 ## Other paths
 
 Use these consistently during setup and launch when overriding defaults:

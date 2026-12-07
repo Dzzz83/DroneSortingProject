@@ -11,6 +11,7 @@ from aiohttp import web
 
 from drone_sorting.dashboard.metrics import FlightMetrics
 from drone_sorting.dashboard.telemetry import load_course
+from drone_sorting.dashboard.diagnostics import SERVICE
 
 
 class DashboardServer:
@@ -21,7 +22,12 @@ class DashboardServer:
         self.clients = set()
 
     def application(self):
+        for name in ("index.html", "app.js", "connection.js", "map.js", "styles.css"):
+            with (self.assets / name).open("rb") as asset:
+                if not asset.read(1):
+                    raise ValueError(f"Dashboard asset is empty: {self.assets / name}")
         app = web.Application(client_max_size=4096)
+        app.router.add_get("/api/health", self.health)
         app.router.add_get("/", self.index)
         app.router.add_get("/api/course", self.course)
         app.router.add_get("/api/snapshot", self.snapshot)
@@ -29,6 +35,9 @@ class DashboardServer:
         app.router.add_static("/assets/", str(self.assets), show_index=False)
         app.on_shutdown.append(self.shutdown)
         return app
+
+    async def health(self, request):
+        return web.json_response({"service": SERVICE, "ready": True})
 
     async def index(self, request):
         return web.FileResponse(self.assets / "index.html", headers={"Cache-Control": "no-cache"})

@@ -43,11 +43,17 @@ check_ros_python_dependencies() {
 }
 
 check_dashboard_dependencies() {
-    "${ROS_RUNNER[@]}" -c '
+    local output status=0
+    output="$("${ROS_RUNNER[@]}" -c '
         export PYTHONPATH="$1/ROS1/package/python:${PYTHONPATH:-}"
         exec /usr/bin/python3 -m drone_sorting.dashboard.server --check
-    ' bash "$PROJECT_ROOT" ||
-        fail 'Dashboard preflight failed. Install python3-aiohttp in Noetic, check port 10002, and export the course map in Unity; see README.'
+    ' bash "$PROJECT_ROOT" 2>&1)" || status=$?
+    printf '%s\n' "$output"
+    if [[ -n "${DASHBOARD_DIAGNOSTIC_LOG:-}" ]]; then
+        python3 "$SCRIPT_DIR/../package/python/drone_sorting/dashboard/diagnostics.py" \
+            --log "$DASHBOARD_DIAGNOSTIC_LOG" event preflight "exit_status=$status; $output"
+    fi
+    ((status == 0)) || fail 'Dashboard preflight failed. Install python3-aiohttp in Noetic, check port 10002, and export the course map in Unity; see README.'
 }
 
 validate_camera_workspace() {

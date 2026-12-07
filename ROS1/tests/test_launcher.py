@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from test_dashboard_diagnostics import http_listener
 
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = ROOT / 'ROS1/scripts/run_demo.sh'
@@ -201,6 +202,47 @@ isolate_demo_processes
             self.assertIn('--property=MemorySwapMax=2G', settings)
             self.assertFalse(any('MemoryHigh=' in setting for setting in settings))
 
+    def test_scope_explicitly_preserves_diagnostic_path(self):
+        with tempfile.TemporaryDirectory(prefix='diagnostic scope ') as temporary:
+            root = Path(temporary)
+            (root / 'internal').mkdir()
+            (root / 'internal/config.sh').write_text((ROOT / 'ROS1/scripts/internal/config.sh').read_text())
+            definitions = root / 'launcher-functions.sh'
+            definitions.write_text(LAUNCHER.read_text().split('\ncheck_dependencies "$@"', 1)[0])
+            arguments = root / 'scope-arguments'
+            report = root / 'diagnostic report.log'
+            command = '''source "$1"
+systemctl() { return 0; }
+systemd-run() { printf '%s\\n' "$@" > "$TEST_SCOPE_ARGUMENTS"; }
+isolate_demo_processes
+'''
+            result = subprocess.run(['bash', '-c', command, 'bash', str(definitions)],
+                env=dict(os.environ, CAMERA_DEMO_MEMORY_MODE='required', CAMERA_DEMO_SCOPE='',
+                         DASHBOARD_DIAGNOSTIC_LOG=str(report), TEST_SCOPE_ARGUMENTS=str(arguments)),
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('DASHBOARD_DIAGNOSTIC_LOG=' + str(report), arguments.read_text().splitlines())
+
+    @unittest.skipUnless(Path('/opt/ros/noetic/setup.bash').exists(), 'Requires ROS Noetic')
+    def test_preflight_import_failure_is_saved_before_any_services_start(self):
+        with tempfile.TemporaryDirectory(prefix='dashboard preflight ') as temporary:
+            root = Path(temporary)
+            (root / 'aiohttp.py').write_text("raise ImportError('preflight dependency fixture')\n")
+            report = root / 'report.log'
+            report.touch()
+            result = subprocess.run(['bash', '-c', '''source "$1"
+fail() { echo "$*" >&2; exit 1; }
+check_dashboard_dependencies
+''', 'bash', str(ROOT / 'ROS1/scripts/internal/config.sh')],
+                env=dict(os.environ, PROJECT_ROOT=str(ROOT), SCRIPT_DIR=str(ROOT / 'ROS1/scripts'),
+                         DASHBOARD_DIAGNOSTIC_LOG=str(report),
+                         PYTHONPATH=str(root) + os.pathsep + os.environ.get('PYTHONPATH', '')),
+                capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('preflight dependency fixture', report.read_text())
+            self.assertIn('Traceback', report.read_text())
+            self.assertIn('exit_status=1', report.read_text())
+
     def test_manual_unity_does_not_start_editor(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -346,7 +388,21 @@ time.sleep(30)
                     with self.subTest(launch=launch, mode=mode, monitor_exit_status=status):
                         self.check_finished_monitor(status, launch, mode)
 
-    def check_finished_monitor(self, monitor_status, launch, mode):
+    @unittest.skipUnless(Path('/opt/ros/noetic/setup.bash').exists(), 'Requires ROS Noetic')
+    def test_dashboard_http_failure_prevents_ready_but_later_loss_preserves_flight(self):
+        for healthy in (False, True):
+            payload = {'service': 'drone-sorting-dashboard' if healthy else 'unrelated', 'ready': True}
+            try:
+                with http_listener(payload, port=10002):
+                    self.check_finished_monitor(0, 'course_delivery.launch', 'depth', payload,
+                                                expect_dashboard_failure=not healthy)
+            except OSError as error:
+                if error.errno == 98:
+                    self.skipTest('Port 10002 is already in use; preserve its owner')
+                raise
+
+    def check_finished_monitor(self, monitor_status, launch, mode, dashboard_payload=None,
+                               expect_dashboard_failure=False):
         # Replace external ROS commands, but exercise the actual supervisor's
         # failure handling and signal cleanup without taking over real ports.
         with tempfile.TemporaryDirectory() as temporary:
@@ -381,15 +437,24 @@ finally:
                 executable.write_text(content)
                 executable.chmod(0o755)
             with (root / 'supervisor.log').open('w') as output:
+                report = root / 'dashboard diagnostic.log'
+                report.touch()
                 arguments = ['bash', str(ROOT / 'ROS1/scripts/internal/start_ros.sh'),
                              str(ROOT), str(root / 'workspace'), str(root)]
                 if launch == 'course_delivery.launch':
-                    arguments.extend([str(ROOT / 'ROS1/package/config/course_delivery.yaml'), launch, 'false', mode])
+                    arguments.extend([str(ROOT / 'ROS1/package/config/course_delivery.yaml'), launch,
+                                      'true' if dashboard_payload is not None else 'false', mode, str(report)])
                 process = subprocess.Popen(arguments,
                                            env=dict(os.environ, SUPERVISOR_TEST_ROOT=str(root),
                                                     MONITOR_EXIT_STATUS=str(monitor_status)),
                                            stdout=output, stderr=subprocess.STDOUT)
                 try:
+                    if expect_dashboard_failure:
+                        self.assertEqual(process.wait(timeout=25), 1)
+                        self.assertFalse((root / 'ros-ready').exists())
+                        self.assertIn('http_startup_failed', report.read_text())
+                        self.assertIn('Dashboard HTTP startup failed', (root / 'supervisor.log').read_text())
+                        return
                     deadline = time.monotonic() + 10
                     while time.monotonic() < deadline:
                         if 'ROS remains available' in (root / 'supervisor.log').read_text():
@@ -399,6 +464,17 @@ finally:
                     self.assertIn('ROS remains available', (root / 'supervisor.log').read_text())
                     self.assertIsNone(process.poll())
                     os.kill(int((root / 'launch.pid').read_text()), 0)
+                    if dashboard_payload is not None:
+                        self.assertIn('http_ready', report.read_text())
+                        self.assertTrue((root / 'ros-ready').exists())
+                        dashboard_payload.clear()
+                        deadline = time.monotonic() + 10
+                        while 'http_health_changed' not in report.read_text() and time.monotonic() < deadline:
+                            self.assertIsNone(process.poll())
+                            time.sleep(.1)
+                        self.assertIn('http_health_changed', report.read_text())
+                        self.assertIsNone(process.poll())
+                        os.kill(int((root / 'launch.pid').read_text()), 0)
                 finally:
                     process.terminate()
                     process.wait(timeout=10)

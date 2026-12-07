@@ -17,8 +17,30 @@ UNITY_PID=''
 RUN_DIR=''
 DASHBOARD=false
 AVOIDANCE=depth
+DASHBOARD_DIAGNOSTIC_LOG="${DASHBOARD_DIAGNOSTIC_LOG:-}"
+DIAGNOSTIC_HELPER="$SCRIPT_DIR/../package/python/drone_sorting/dashboard/diagnostics.py"
 
-fail() { echo "[FAIL] $*" >&2; exit 1; }
+diagnostic_event() {
+    [[ -n "$DASHBOARD_DIAGNOSTIC_LOG" ]] || return 0
+    python3 "$DIAGNOSTIC_HELPER" --log "$DASHBOARD_DIAGNOSTIC_LOG" event "$@" || \
+        echo "[WARN] Could not record dashboard diagnostics: $DASHBOARD_DIAGNOSTIC_LOG" >&2
+}
+
+finish_diagnostics() {
+    local status="$1"
+    [[ -n "$DASHBOARD_DIAGNOSTIC_LOG" ]] || return 0
+    diagnostic_event launcher_exit "exit_status=$status; run_directory=$RUN_DIR"
+    if [[ -n "$RUN_DIR" ]]; then
+        python3 "$DIAGNOSTIC_HELPER" --log "$DASHBOARD_DIAGNOSTIC_LOG" sources "$RUN_DIR" || true
+    fi
+    echo "[DIAGNOSTICS] Send this file: $DASHBOARD_DIAGNOSTIC_LOG"
+}
+
+fail() {
+    diagnostic_event launcher_failed "$*"
+    echo "[FAIL] $*" >&2
+    exit 1
+}
 
 isolate_demo_processes() {
     # Unity and its workers must not share the terminal/Codex OOM group. The
@@ -40,7 +62,8 @@ isolate_demo_processes() {
     local exit_status
     if systemd-run --user --scope --quiet --unit="$scope" \
         --property="MemoryMax=${CAMERA_DEMO_MEMORY_MAX:-8G}" --property="MemorySwapMax=${CAMERA_DEMO_SWAP_MAX:-2G}" \
-        env CAMERA_DEMO_SCOPE="$scope" bash "$SCRIPT_DIR/run_demo.sh" "$@"; then
+        env CAMERA_DEMO_SCOPE="$scope" DASHBOARD_DIAGNOSTIC_LOG="$DASHBOARD_DIAGNOSTIC_LOG" \
+        bash "$SCRIPT_DIR/run_demo.sh" "$@"; then
         exit 0
     else
         exit_status=$?
@@ -98,7 +121,16 @@ check_dependencies() {
     validate_camera_workspace
     select_ros_environment
     check_ros_python_dependencies
-    if [[ "$DASHBOARD" == true ]]; then check_dashboard_dependencies; fi
+    if [[ "$DASHBOARD" == true ]]; then
+        if [[ -z "$DASHBOARD_DIAGNOSTIC_LOG" ]]; then
+            DASHBOARD_DIAGNOSTIC_LOG="$(python3 "$DIAGNOSTIC_HELPER" create "$PROJECT_ROOT")" || \
+                fail 'Cannot create dashboard diagnostic file.'
+        fi
+        echo "[DIAGNOSTICS] Send this file after reproducing: $DASHBOARD_DIAGNOSTIC_LOG"
+        trap 'finish_diagnostics "$?"' EXIT
+        diagnostic_event launcher_start "profile=$DEMO_PROFILE; avoidance=$AVOIDANCE; unity=$UNITY_MODE; ROS runner=${ROS_RUNNER[*]}"
+        check_dashboard_dependencies
+    fi
 }
 
 check_available_resources() {
@@ -136,7 +168,9 @@ PYTHON
 }
 
 cleanup() {
+    local status=$?
     trap - EXIT INT TERM HUP
+    diagnostic_event launcher_cleanup "exit_status=$status"
     [[ -z "$RUN_DIR" ]] || echo "[CLEANUP] Stopping this run's ROS and detector. Logs: $RUN_DIR"
     for supervisor in prepare-supervisor ros-supervisor; do
         if [[ -n "$RUN_DIR" && -f "$RUN_DIR/$supervisor.pid" ]]; then
@@ -153,9 +187,14 @@ cleanup() {
         wait "$ROS_WRAPPER_PID" 2>/dev/null || true
     fi
     [[ -z "$DETECTOR_PID" ]] || kill -TERM "$DETECTOR_PID" 2>/dev/null || true
-    [[ -z "$DETECTOR_PID" ]] || wait "$DETECTOR_PID" 2>/dev/null || true
+    if [[ -n "$DETECTOR_PID" ]]; then
+        local detector_status=0
+        wait "$DETECTOR_PID" 2>/dev/null || detector_status=$?
+        diagnostic_event detector_exit "exit_status=$detector_status; cleanup_requested_stop=true"
+    fi
     [[ -z "$LOG_TAIL_PID" ]] || kill "$LOG_TAIL_PID" 2>/dev/null || true
     # Unity remains open, including when the user exits the launcher.
+    finish_diagnostics "$status"
 }
 
 wait_for_detector() {
@@ -232,6 +271,7 @@ check_available_resources
 exec 9> "$PROJECT_ROOT/ROS1/build/camera-demo.lock"
 flock -n 9 || fail 'Another camera demo launcher is running.'
 RUN_DIR="$(mktemp -d "$PROJECT_ROOT/ROS1/build/camera-demo-$(date +%Y%m%d-%H%M%S)-XXXXXX")"
+diagnostic_event run_created "$RUN_DIR"
 printf '%s\n' "$CAMERA_DEMO_SCOPE" > "$RUN_DIR/systemd-scope.txt"
 if [[ "$DEMO_LAUNCH" == course_delivery.launch ]]; then
     printf '%s\n' "$AVOIDANCE" > "$RUN_DIR/avoidance-mode.txt"
@@ -260,7 +300,7 @@ wait_for_detector
 
 echo '[4/4] Starting ROS camera delivery.'
 "${ROS_RUNNER[@]}" "$RUN_DIR/start_ros.sh" "$PROJECT_ROOT" "$WORKSPACE" "$RUN_DIR" "$DEMO_CONFIG" "$DEMO_LAUNCH" \
-    "$DASHBOARD" "$AVOIDANCE" \
+    "$DASHBOARD" "$AVOIDANCE" "$DASHBOARD_DIAGNOSTIC_LOG" \
     > "$RUN_DIR/ros-supervisor.log" 2>&1 8>&- 9>&- &
 ROS_WRAPPER_PID=$!
 wait_for_ros
@@ -269,7 +309,7 @@ flock -u 8
 exec 8>&-
 echo '[READY] Press Play in Unity. Keep this terminal open; Ctrl+C stops ROS and YOLO and leaves Unity open.'
 [[ "$DASHBOARD" == false ]] || echo '[DASHBOARD] http://127.0.0.1:10002'
-tail -n +1 -F "$RUN_DIR/monitor.log" 9>&- &
+tail -q -n +1 -F "$RUN_DIR/monitor.log" "$RUN_DIR/ros-supervisor.log" 9>&- &
 LOG_TAIL_PID=$!
 while kill -0 "$ROS_WRAPPER_PID" 2>/dev/null; do
     [[ "$UNITY_MODE" == manual ]] || kill -0 "$UNITY_PID" 2>/dev/null || fail 'Unity exited during the demo; inspect unity.log and the system journal.'

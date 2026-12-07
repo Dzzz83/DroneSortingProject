@@ -3,6 +3,7 @@ import asyncio
 import json
 from pathlib import Path
 import unittest
+import tempfile
 
 try:
     from aiohttp import ClientSession, web
@@ -18,6 +19,16 @@ ROOT=Path(__file__).resolve().parents[2]
 
 @unittest.skipIf(ClientSession is None,"Requires the dashboard aiohttp dependency")
 class DashboardServerTests(unittest.TestCase):
+    def test_missing_or_empty_assets_fail_before_listening(self):
+        course=load_course(ROOT/"ROS1/package/config/course_maps/two_warehouse.json")
+        with tempfile.TemporaryDirectory() as directory:
+            server=DashboardServer(FlightMetrics(course),directory)
+            with self.assertRaises(FileNotFoundError):
+                server.application()
+            (Path(directory)/"index.html").touch()
+            with self.assertRaisesRegex(ValueError,"asset is empty"):
+                server.application()
+
     def test_http_websocket_recovery_origin_and_client_limit(self):
         asyncio.run(self.exercise_transport())
 
@@ -33,6 +44,8 @@ class DashboardServerTests(unittest.TestCase):
         base=f"http://127.0.0.1:{port}"
         try:
             async with ClientSession() as client:
+                async with client.get(base+"/api/health") as response:
+                    self.assertEqual(await response.json(),{"service":"drone-sorting-dashboard","ready":True})
                 async with client.get(base) as response:
                     self.assertEqual(response.status,200)
                     self.assertIn("<title>Course Monitor · Drone Sorting</title>",await response.text())
