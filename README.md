@@ -155,6 +155,11 @@ If the map fails, send the file printed after `[DIAGNOSTICS]`:
 startup errors and survives the next demo restart. See
 [dashboard troubleshooting](docs/setup-and-troubleshooting.md#dashboard-connection-refused).
 
+If the machine's ROS/Python/container setup is unclear, run
+`/usr/bin/python3 -B ROS1/tools/diagnose_setup.py` from this folder in a normal
+host terminal, without sudo. Send the printed setup report; it makes no repairs.
+See [setup report](docs/setup-and-troubleshooting.md#machine-setup-report).
+
 ### Other workflows
 
 Choose one workflow at a time.

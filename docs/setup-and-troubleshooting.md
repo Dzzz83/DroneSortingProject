@@ -213,6 +213,38 @@ then close Unity before rerunning. Existing preferences are otherwise preserved.
 
 ## Logs and troubleshooting
 
+### Machine setup report
+
+When it is unclear where ROS is installed or which Python the workspace uses,
+collect evidence first. From the repository folder in a normal **host terminal**,
+without sudo, run:
+
+```bash
+/usr/bin/python3 -B ROS1/tools/diagnose_setup.py
+```
+
+Send the `drone-setup-<timestamp>-<id>.log` file whose absolute path it prints.
+The report is saved in your home folder, outside demo cleanup; `--output-dir /tmp`
+selects another existing writable folder. Collection can take a few minutes.
+It records host/container markers, selected project overrides, Python/module
+availability, Catkin's cached interpreter, generated node launcher prefixes,
+ownership/access information, relevant listening ports and dashboard HTTP status.
+
+The checker installs nothing, rebuilds nothing, changes no permissions and never
+starts/stops a container or demo. It lists containers visible to the current user
+and probes at most three ROS candidates per engine, only when already running.
+Stopped containers remain stopped. Root-owned container stores can be invisible
+to a regular user; an inventory error is recorded, not treated as proof ROS is
+absent. Container probes use direct exec without sourcing login files, so they
+do not reproduce every Distrobox login-shell customization.
+
+Share the report directly; it contains local paths, selected environment values
+and container names/images. It does not collect shell history, credentials or
+the full environment. Delete it manually after diagnosis. Prepare a repair script
+only after reviewing these results; do not guess which environment to rebuild.
+
+### Per-run logs
+
 Each run prints its directory under `ROS1/build/camera-demo-<timestamp>-<id>/`.
 The next launch removes completed run output. Logs still used by an open Unity
 editor in manual mode are retained. Startup preserves Unity recovery scenes in the

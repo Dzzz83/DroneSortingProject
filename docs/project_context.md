@@ -142,6 +142,7 @@ autonomous delivery. See FINDINGS.md for current implementation/acceptance resul
 | Destination, heights, speeds or timeouts | Package profiles `config/demo.yaml`, `config/course.yaml`, `config/course_delivery.yaml`; navigation arguments in `launch/navigation_demo.launch`; loaders in mission/settings code |
 | Topic or message change | Python `interfaces/ros_topics.py` ↔ Unity `ROS/DroneRosTopics.cs`, then both publishers/subscribers |
 | Startup, scene selection or dependencies | `ROS1/scripts/run_demo.sh`, `ROS1/scripts/run_navigation.sh`, `ROS1/scripts/internal/`; `ROS1/package/package.xml`, `ROS1/package/CMakeLists.txt`, `ROS1/package/setup.py`; `Unity/Packages/manifest.json`, `Unity/ProjectSettings/ProjectVersion.txt` |
+| Unknown host/container/Python setup | `ROS1/tools/diagnose_setup.py`, `ROS1/tests/test_setup_diagnostics.py`; [setup report](setup-and-troubleshooting.md#machine-setup-report) collects evidence without repairs or starting containers |
 
 In the task table, `config/`, `launch/` and `interfaces/` use the ROS bases defined
 above. Locate the relevant tests in the component table before broad repository searches.
