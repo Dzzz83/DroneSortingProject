@@ -11,13 +11,15 @@ explicitly says to run inside the ROS container.
 
 ## Team checkout and scene handoff
 
-All members start from **`feat/depth-avoidance`**, which contains the current
-two-warehouse scene, both avoidance implementations and live dashboard. `main`
-currently contains the older demo. Use the branch-specific clone command in
+All members start from **`feat/depth-avoidance`**, the shared baseline for the
+two-warehouse scene, both avoidance implementations and live dashboard. Use the
+branch-specific clone command in
 [README setup](../README.md#first-time-setup), then create individual work branches
 from that baseline and open pull requests against it. Keep the current scene
 available for code development and the presenter's runs until the revised scene
-is ready for integration.
+is ready for integration. A clone contains committed branch contents; check
+[the handoff](HANDOFF.md#repository-state) for local sensor work that has not yet
+been committed/pushed before expecting another machine to reproduce it.
 
 | Members | Starting point | Local requirements |
 | --- | --- | --- |
@@ -66,7 +68,9 @@ For scene work and the later handoff:
    pickup, carry and settled delivery checks. Repeat heuristic/depth evaluation
    on the revised layout; results on the old scene do not validate the new one.
 
-Depth delivery at 2.0 m/s has recorded physical passes. One heuristic delivery
+Depth delivery at 2.0 m/s has recorded physical passes with the former moving
+camera viewpoints. The local fixed-LiDAR/RGB-D replacement currently holds before
+pickup; see [sensor limitations](LIMITATIONS.md). One heuristic delivery
 with 30-second preference recovery also passed on the current scene; use
 `bash ROS1/scripts/run_demo.sh --course-delivery --avoidance heuristic --dashboard`.
 See [results and limits](verification.md#heuristic-recovery-physical-trial--2026-12-06).
@@ -231,7 +235,9 @@ Before Play, `IDLE` and `missing_synchronized_camera_data` are expected. During
 Play, look for repeated `DETECTIONS` or `NO_DETECTIONS`. If data remains missing,
 open **Window → General → Game**, confirm Play is active, and check Unity's Console.
 
-For mission timing and scan-coverage diagnosis, use [FINDINGS.md](FINDINGS.md).
+For the current fixed-sensor holds and timing, use [LIMITATIONS.md](LIMITATIONS.md)
+and [the latest verification](verification.md#fixed-sensor-timing-and-yaw-gate--2026-12-06).
+[FINDINGS.md](FINDINGS.md) records the older moving-camera slowdown.
 Acceptance traces are retained separately under ignored
 `ROS1/build/course-delivery-verification/`, which the run-directory cleanup does
 not remove. Copy needed logs there or another evidence folder before restarting.

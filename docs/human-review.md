@@ -1,7 +1,10 @@
 # Human review guide
 
-Updated 2026-12-06. Review the tasks separately:
+Updated 2026-12-07. Review the tasks separately:
 
+- [Fixed sensing, timing and yaw evaluation](#fixed-sensing-timing-and-yaw-evaluation):
+  production failure gates and the separate moving front-sensor study; production
+  ROS turning remains unimplemented.
 - [Heuristic delivery and recovery](#heuristic-delivery-and-recovery): selectable
   full delivery, physical-progress recovery and the observed successful run.
 
@@ -23,6 +26,55 @@ are `8feaa3d`. Documentation consolidation is a separate follow-up. The older
 runtime review used `ddc59ee` as its base; its delivery/performance section is
 historical context. Local skills, ignored evidence and unrelated generated HDRP
 settings edits are excluded.
+
+## Fixed sensing, timing and yaw evaluation
+
+The initial front-camera coverage work is offline only:
+`Unity/Assets/Editor/FrontSensorCoverageVerification.cs`,
+`ROS1/tools/analyze_front_sensor_coverage.py` and
+`ROS1/tests/test_front_sensor_coverage.py`. Inspect the static component versus
+enclosing sweep, explicit assumed-start priors, occupied-evidence precedence and
+the distinction between fixture headings and safe executed yaw. Root `PLAN.md`
+and the front-sensor verification section record the partial result and open gates.
+
+The later moving study uses `Unity/Assets/Editor/FrontNavigationTrial.cs`,
+`ROS1/tools/{run_front_navigation_trial,analyze_front_trial_results}.py`,
+`ROS1/tools/run_front_trial_matrix.sh` and
+`ROS1/tests/{test_front_navigation_trial,test_front_trial_results}.py`.
+Review independent sensor origins/timestamps, finite-depth versus explicit clear
+returns, surveyed-start scope, static observed/certified evidence with occupied
+precedence, continuous swept approvals, head/body turns, expiring partial actions
+and absolute interpolation from a fixed anchor. Lateral bypass permission must
+not become permission to traverse unknown space. The result analyzer checks
+contact vetoes, actual endpoint error and attachment, not just controller flags.
+These are isolated custom fixtures, not the normal ROS mission or hardware tests.
+The recorded study has nine destination passes in thirteen trials, including a
+single fixed front head using body yaw without head tilt. All thirteen were free
+of reported contact/collision veto, and loaded observations retained attachment.
+The warehouse follow-up timed out after 540 s, 4.34 m short; it is not an arrival
+pass. Review the [full results and limits](verification.md#front-only-closed-loop-placement-experiments),
+including the 28 focused tests and report checks for configured load, starting
+survey and failure precedence. The older 131-test result below belongs to the
+production fixed-LiDAR work.
+
+This work is local and uncommitted on top of `f052437`. Read the current Git
+status before selecting changes. [LIMITATIONS.md](LIMITATIONS.md) explains the
+failed coverage gate; [verification](verification.md#fixed-sensor-timing-and-yaw-gate--2026-12-06)
+records the 131-test result, Unity fixtures, timing outlier and evidence locations.
+
+| Responsibility | Files and behavior to inspect |
+| --- | --- |
+| Fixed range acquisition | `Unity/Assets/Scripts/Sensors/FixedLidar.cs`: one opt-in rigid mount, cached calibrated beam grid, honest hit/clear/self/invalid returns and actual sector timestamps; housing joins physical sweeps. |
+| Independent camera consumers | `Unity/Assets/Scripts/ROS/DroneCameraPublisher.cs`, `ROS/DroneCameraMessages.cs`, `Sensors/RgbDepthCapture.cs`: original 2 Hz package RGB-D, separate 5 Hz navigation depth, exact pixel selection/calibration and no extra navigation RGB readback. |
+| Mapping and freshness | `mapping/fixed_sensors.py`, `mapping/live_mapping.py`, `mapping/depth_map.py`: coherent bounded bundles, separate source ages, self endpoint filtering, reset handling, finished-ray compaction and occupied/unknown blocking. Topic definitions agree across Python and C#. |
+| Coverage evaluation | `Unity/Assets/Editor/FixedSensorCoverageVerification.cs`, `ROS1/tools/analyze_fixed_sensor_coverage.py`: fixed-mount captures and diagnostic scene-ray labels, normal ageing versus optimistic unaged union. Fixture teleports and scene geometry never authorize production turns or free space. |
+| Timing and drop diagnosis | `ROS1/package/launch/fixed_sensor_benchmark.launch`, `ROS1/tools/observe_fixed_sensors.py`, `connector_diagnostics.py`: passive workload, source/worker/planner timing, optional ignored connector patch and guarded restoration of its pinned dependency. |
+| Focused regression protection | `ROS1/tests/test_fixed_sensors.py`, `test_connector_diagnostics.py` and existing mapping/controller tests: measured-pixel equivalence, missing bundles, shadows, independent expiry/reset, DDA equivalence and safe diagnostic cleanup. |
+
+Mapping module paths use `ROS1/package/python/drone_sorting/`; shortened Unity,
+tool and test paths use `Unity/Assets/Scripts/`, `ROS1/tools/` and `ROS1/tests/`.
+There is no new yaw movement packet/controller. Translation-only execution and existing safety limits
+remain in force; a successful capture fixture is not successful autonomous flight.
 
 ## Heuristic delivery and recovery
 

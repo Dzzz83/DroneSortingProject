@@ -19,7 +19,7 @@ flowchart LR
     Perception <--> Detector[YOLO detector service]
     Perception --> Mission[ROS mission]
     Mission --> Controller[ROS motion controller]
-    Depth[Unity physics depth and acquisition poses] --> Mapper[ROS local map and planner]
+    Depth[Unity selected depth source and acquisition poses] --> Mapper[ROS local map and planner]
     Mapper -->|Approved paths| Controller
     Controller --> Drone[Unity drone]
     Drone -->|Position and obstacle feedback| Controller
@@ -32,6 +32,11 @@ flowchart LR
     Observer --> Browser[Local browser map and metrics]
 ```
 
+Combined depth delivery selects fixed top LiDAR plus package-camera depth.
+Navigation-only retains its separate moving-camera source. Heuristic delivery
+uses seven-distance probes and starts no depth mapper. These are distinct sensing
+workflows; their physical results are recorded separately in [verification](verification.md).
+
 | ROS topics | Data / purpose |
 | --- | --- |
 | `/drone/movement_request` | `String` JSON: authoritative ROS-only movement method, target, speed, issue time, package requirement and course run |
@@ -42,6 +47,9 @@ flowchart LR
 | `/drone/{mission_state,pickup_trial_status}` | `String` public mission state and detailed guidance JSON |
 | `/drone/camera/{rgb/image_raw,depth/image_raw,camera_info,pose}` | RGB8, metric 32FC1 depth, calibration and camera pose |
 | `/drone/current_pose`, `/tf`, `/drone/package_candidates` | Drone pose, transforms and perception JSON |
+| `/drone/lidar/{enabled,points,capture}` | `Bool` enable, `PointCloud2` range sector and `String` acquisition metadata; combined fixed-sensor profile |
+| `/drone/camera/clearance_enabled`, `/drone/camera/clearance_capture` | `Bool` navigation-depth enable and `String` acquisition/self-geometry metadata |
+| `/drone/camera/clearance/{depth,info,pose,drone_pose}` | Sampled `Image` depth, `CameraInfo` and calibrated camera/root `PoseStamped`; same fixed package camera |
 | `/drone/forward_camera/{rgb/image_raw,depth/image_raw,camera_info,pose,drone_pose}` | `Image` RGB8/32FC1 depth, `CameraInfo` calibration and `PoseStamped` camera/drone poses sharing a capture timestamp |
 | `/drone/forward_camera/range_max` | `Float32`: maximum optical-axis depth, 15 m |
 | `/drone/avoidance/{camera_enabled,camera_heading}` | `Bool` enable request and `Vector3` heading in ROS warehouse axes; XYZ supports six-direction sensing |
@@ -114,6 +122,67 @@ other depth HOLDs request STOP. Existing plan/observation limits, execution expi
 course identities and command-lead limits are preserved.
 
 ## Depth-based sensor and local map
+
+### Fixed LiDAR and package-camera input
+
+The combined course profile selects `sensor_profile: fixed_lidar_rgbd`. Runtime
+course wiring adds `FixedLidar`; `fixed_sensors.py` validates its observations and
+package-camera depth before integrating the shared `LocalDepthMap`. The planner
+and controller retain their existing ownership and safety limits. The camera
+workflow described below remains the separate legacy/navigation-only source.
+
+`/drone/lidar/enabled` (`Bool`) enables a rigid mount at Unity-local
+`(0, 0.85, 0)`. `/drone/lidar/points` (`PointCloud2`) carries 32 × 128 beams per
+sector in `lidar_link`, with 16-byte records: float32 x/y/z at offsets 0/4/8 and
+uint8 `return_state` at 12. Axes are forward/left/up, aligned with `drone_base`;
+the world mapping remains ROS `(Unity x, Unity z, Unity y)`. States are invalid
+(0), surface (1), explicitly measured clear-to-range (2), and self return (3).
+Self rays terminate without an external occupied endpoint; they never see through
+the body/load. Explicit clear-range evidence requires the mapper's opt-in.
+
+`/drone/lidar/capture` (`String` JSON) supplies session/reset identity, producer
+sequence, acquisition seconds/nanoseconds, sector/profile, sensor/root positions
+and body/sensor orientations. Exact acquisition timestamps join metadata to the
+cloud; ROS transport sequence counters are independent. Sectors are instantaneous
+acquisitions, not retrospective full revolutions. The source is capped at 10
+sectors/s (2.5 complete revolutions/s) to bound mapping work. It retains every
+beam direction and does not invent missed measurements. This is a simulation
+scheduling rate, not a hardware scanner timing model.
+
+`/drone/camera/clearance_enabled` (`Bool`) enables a separate navigation-depth
+schedule at up to 5 Hz from the same fixed package camera. Dedicated topics
+`/drone/camera/clearance/{depth,info,pose,drone_pose}` carry `Image` (`32FC1`),
+`CameraInfo`, and two `PoseStamped` messages. These join by acquisition timestamp
+with `/drone/camera/clearance_capture` (`String` JSON), carrying session/reset,
+known renderer bounds and capture time. Navigation transmits exactly the original
+pixels at rows/columns 0,4,8,…: 200 × 150 values from the 800 × 600 render. Focal
+lengths and principal points are divided by four, including the pixel-zero offset;
+this is selection, not averaging/resizing. Invalid pixels and measured thin
+surfaces remain unchanged. No additional navigation RGB is sent/read back.
+
+Original package perception retains its unmasked full-resolution RGB/depth at
+its independent 2 Hz schedule and enable control. When schedules coincide, both
+streams share one physical acquisition. Camera optical-axis depth is deprojected
+separately from LiDAR Euclidean ranges. Self bounding boxes suppress endpoints
+only; they never certify interior free space.
+
+The bounded inbox holds one capture per LiDAR sector and one camera capture.
+Per-source timestamps reject replay; older arrivals from one source cannot rewind
+another source's voxel evidence. Both sources must have fresh accepted input;
+one cannot refresh the other's age. A course/session reset clears the inbox,
+source clocks, prior goal and map. Camera and LiDAR evidence share occupied-wins semantics;
+unknown space remains blocked. The old moving camera is disabled for this profile.
+`local_map/status` includes per-source bundle receipt age, synchronization wait,
+worker wait, decode/self-filter/integration durations, acquisition intervals and
+age after integration. Camera-part arrivals, completed bundles, evicted incomplete
+bundles, invalid metadata and superseded inbox entries are separate counters;
+supersession is not a transport drop. Planner diagnostics retain age at publication.
+LiDAR synchronization wait is unmeasured and reported as null; the camera value
+measures the interval from its first received bundle part to completion.
+
+Measured coverage gaps and simulation assumptions are in [LIMITATIONS.md](LIMITATIONS.md).
+
+### Camera input used by earlier depth workflows
 
 The forward camera is separate from the package camera: 320 × 240 RGB/depth at a
 requested 6 Hz, with a 90-degree lens and calibrated centre/corner origins 0.5 m

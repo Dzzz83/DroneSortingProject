@@ -1,5 +1,14 @@
 public static class DroneRosTopics
 {
+    public const string LidarPoints = "/drone/lidar/points";
+    public const string LidarCapture = "/drone/lidar/capture";
+    public const string LidarEnabled = "/drone/lidar/enabled";
+    public const string PackageClearanceEnabled = "/drone/camera/clearance_enabled";
+    public const string ClearanceDepth = "/drone/camera/clearance/depth";
+    public const string ClearanceInfo = "/drone/camera/clearance/info";
+    public const string ClearancePose = "/drone/camera/clearance/pose";
+    public const string ClearanceDronePose = "/drone/camera/clearance/drone_pose";
+    public const string PackageClearanceCapture = "/drone/camera/clearance_capture";
     public const string Telemetry = "/drone/telemetry";
     public const string ForwardViewRequest = "/drone/avoidance/depth_view_request";
     public const string ForwardViewCapture = "/drone/forward_camera/view_capture";

@@ -6,6 +6,8 @@ paths to the shared motion controller. This document retains the initial passive
 milestone and clearance diagnosis. Later navigation results are in
 [depth motion](depth-motion.md#navigation-only-integration); current integration
 gaps are in [current status](../README.md#current-status-and-limitations).
+The current combined fixed-LiDAR/RGB-D profile fails starting-envelope coverage,
+including after offline yaw observations; see [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Algorithm
 
@@ -35,8 +37,9 @@ measured unloaded extents plus provisional 0.25 m margins; carrying is outside t
 navigation-only goal. Establish the vehicle's **full** ROS-coordinate bounding
 extents in the Unity runtime, including body, rotors, landing legs and gripper,
 with suitable clearance allowance. The separate combined profile has measured
-unloaded/carried bounds and 0.25 m margins, exercised in two autonomous deliveries;
-see [depth geometry](depth-motion.md#geometry-gate--required-before-allowing-movement).
+unloaded/carried bounds and 0.25 m margins. The previous moving-camera profile
+passed physical delivery; the fixed-sensor profile raises the upper extent to
+1.10 m for its mount and has not passed delivery. See [depth geometry](depth-motion.md#geometry-gate--required-before-allowing-movement).
 These scene-specific margins are not a general clearance certification.
 
 Set the private ROS parameter only after this geometry review:
@@ -89,10 +92,11 @@ recently completed goals are penalised to discourage cycling. Goal search uses
 no course obstacle coordinates or package positions.
 
 Goal and current pose must be at nearly the same height for this initial
-fixed-altitude milestone. The current position comes from the **synchronized,
-timestamped forward-camera drone pose** already used to build the map. Its age
-is checked via mapping status; a separate position subscriber's zero-drift
-behavior is **not** asserted.
+fixed-altitude milestone. For the camera profile, current position comes from
+the synchronized, timestamped forward-camera drone pose used to build the map.
+The fixed-sensor adapter instead uses each acquisition's calibrated root pose
+and requires both sources to remain fresh. Mapping status reports input age;
+a separate position subscriber's zero-drift behavior is **not** asserted.
 
 Map resets invalidate the previous planner goal and return to HOLD. `ACTIVE`
 mapping is not proof of a traversable route. Limited 8 m local windows and sparse
@@ -124,7 +128,8 @@ are still present. Integration prunes old records, so zero does **not** prove
 expiry never occurred. Reset clears the report's pose/camera context along with
 the map. Diagnostics grant no movement approval.
 
-The stationary yaw-only sensor has a confirmed vertical blind spot. Unity's
+The original level, forward-camera profile had a confirmed vertical blind spot.
+Unity's
 `ConfigureLens(320, 240, 90)` configures **vertical** FOV, and the camera mount
 stays 0.5 m below the root. At root `(34, 50, 2)`, voxel `(136, 200, 10)` occupies
 X `[34, 34.25]`, Y `[50, 50.25]`, Z `[2.5, 2.75]`. Its minimum vertical separation
@@ -156,10 +161,10 @@ That diagnosis motivated the later six-direction sensing and altitude-capable
 navigation. The navigation launch now enables those features and bounded no-hit
 range evidence; NaN/invalid samples still grant no free-space evidence. See
 [navigation-only integration](depth-motion.md#navigation-only-integration) for
-subsequent observations and flights. The separate combined profile has since
-passed two physical deliveries with measured loaded bounds; preserve HOLD whenever
-clearance is unavailable. The slowdown diagnosis, fixes and acceptance results are
-described in [FINDINGS.md](FINDINGS.md).
+subsequent observations and flights. The former moving-camera combined profile
+later passed physical deliveries with measured loaded bounds. This result does
+not validate the current fixed-sensor profile; preserve HOLD whenever clearance
+is unavailable. The slowdown diagnosis, fixes and acceptance results are in [FINDINGS.md](FINDINGS.md).
 
 ## Focused verification
 

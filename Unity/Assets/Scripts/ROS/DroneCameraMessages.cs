@@ -40,6 +40,31 @@ public static class DroneCameraMessages
         Quaternion droneRotation, uint sequence, TimeMsg stamp, string opticalFrame = OpticalFrame)
         => BuildCore(frame, camera, dronePosition, droneRotation, sequence, stamp, opticalFrame, false);
 
+    // Select original pixel centres (0, stride, ...), without averaging or filling depth.
+    // This is the exact stride-4 grid used by the fixed-source mapper before transport sampling.
+    public static Bundle BuildSampledDepth(RgbDepthFrame frame, Camera camera, Vector3 dronePosition,
+        Quaternion droneRotation, uint sequence, TimeMsg stamp, int stride)
+    {
+        if (stride < 1 || frame.Width % stride != 0 || frame.Height % stride != 0)
+            throw new ArgumentException("Depth sampling must divide both image dimensions.");
+        int width = frame.Width / stride, height = frame.Height / stride;
+        var depths = new float[width * height];
+        for (int row = 0; row < height; row++)
+        for (int column = 0; column < width; column++)
+            depths[row * width + column] = frame.DepthMetres[row * stride * frame.Width + column * stride];
+        var sampled = new RgbDepthFrame(width, height, null, depths, frame.CaptureTime,
+            frame.CameraPosition, frame.CameraRotation);
+        var bundle = BuildDepth(sampled, camera, dronePosition, droneRotation, sequence, stamp);
+        // BuildDepth centres its lens on the reduced image; selection starts at
+        // original pixel zero, so the principal point must instead be divided.
+        var original = Calibration(camera, frame.Width, frame.Height, bundle.Calibration.header);
+        bundle.Calibration.K = new[] { original.K[0]/stride, 0, original.K[2]/stride,
+            0, original.K[4]/stride, original.K[5]/stride, 0, 0, 1.0 };
+        bundle.Calibration.P = new[] { original.K[0]/stride, 0, original.K[2]/stride, 0,
+            0, original.K[4]/stride, original.K[5]/stride, 0, 0, 0, 1.0, 0 };
+        return bundle;
+    }
+
     static Bundle BuildCore(RgbDepthFrame frame, Camera camera, Vector3 dronePosition,
         Quaternion droneRotation, uint sequence, TimeMsg stamp, string opticalFrame, bool includeRgb)
     {

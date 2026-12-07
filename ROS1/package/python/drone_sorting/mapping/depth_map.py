@@ -134,6 +134,7 @@ class LocalDepthMap:
         self.bounds = None
         self.last_stamp = None
         self.last_prune = None
+        self.source_stamps = {}
 
     def reset(self):
         """Drop all evidence on a new trial or acquisition-clock reset."""
@@ -141,6 +142,7 @@ class LocalDepthMap:
         self.bounds = None
         self.last_stamp = None
         self.last_prune = None
+        self.source_stamps.clear()
 
     def cell_at(self, point):
         return tuple(math.floor(value/self.settings.resolution) for value in point)
@@ -183,7 +185,8 @@ class LocalDepthMap:
         if not self._inside(cell):
             return
         times = self.cells.setdefault(cell, [-math.inf, -math.inf])
-        times[1 if occupied else 0] = stamp
+        slot = 1 if occupied else 0
+        times[slot] = max(times[slot], stamp)
 
     def _free_ray_cells(self, start, endpoints):
         """Batch the same DDA traversal as _ray_cells, without per-ray Python loops."""
@@ -198,7 +201,6 @@ class LocalDepthMap:
         with np.errstate(divide='ignore', invalid='ignore'):
             crossing = np.where(step != 0, (boundary-start)/direction, np.inf)
             increment = np.where(step != 0, resolution/np.abs(direction), np.inf)
-        active = np.ones(len(endpoints), dtype=bool)
         lower, upper = np.asarray(self.bounds).T
         # No cell after the ray leaves this convex window can contribute map
         # evidence. Stop at that exit instead of walking to a distant 15 m hit.
@@ -210,14 +212,19 @@ class LocalDepthMap:
         for _ in range(maximum_steps):
             exit_time = crossing.min(axis=1)
             inside = np.all((current >= lower) & (current <= upper), axis=1)
-            visible = active & inside & (exit_time > 0)
+            visible = inside & (exit_time > 0)
             if visible.any():
                 cells.append(current[visible].copy())
-            active &= ~np.all(current == final, axis=1) & (exit_time < 1) & (exit_time < window_exit)
+            active = ~np.all(current == final, axis=1) & (exit_time < 1) & (exit_time < window_exit)
             if not active.any():
                 break
+            # Compact finished rays instead of walking their arrays through the
+            # longest remaining ray. Preserve DDA ties and every measured ray.
+            current, final, step = current[active], final[active], step[active]
+            crossing, increment = crossing[active], increment[active]
+            window_exit, exit_time = window_exit[active], exit_time[active]
             with np.errstate(invalid='ignore'):
-                tied = active[:, None] & (np.abs(crossing-exit_time[:, None]) < 1e-12)
+                tied = np.abs(crossing-exit_time[:, None]) < 1e-12
             current += tied*step
             crossing = np.where(tied, crossing+increment, crossing)
         if not cells:
@@ -269,14 +276,16 @@ class LocalDepthMap:
             if times is None:
                 times = [-math.inf, -math.inf]
                 self.cells[cell] = times
-            times[slot] = stamp
+            if stamp > times[slot]:
+                times[slot] = stamp
 
-    def integrate(self, observation, now, attached_bounds=None):
+    def integrate(self, observation, now, attached_bounds=None, source=None):
         """Integrate a capture; attached bounds are absolute ROS XYZ min/max pairs."""
         s = self.settings
         if not math.isfinite(now) or not 0 <= now-observation.stamp <= s.maximum_age:
             raise ValueError("Stale or future observation cannot update the map")
-        if self.last_stamp is not None and observation.stamp <= self.last_stamp:
+        previous = self.last_stamp if source is None else self.source_stamps.get(source)
+        if previous is not None and observation.stamp <= previous:
             raise ValueError("Acquisitions must increase; receipt time cannot refresh a replay")
         radii = (s.radius, s.radius, s.vertical_radius)
         bounds = tuple((math.floor((value-radius)/s.resolution), math.floor((value+radius)/s.resolution))
@@ -310,7 +319,10 @@ class LocalDepthMap:
             upper = self.cell_at(attached_bounds[1::2])
             for cell in itertools.product(*(range(a,b+1) for a,b in zip(lower,upper))):
                 self._mark(cell, observation.stamp, occupied=False)
-        self.last_stamp = observation.stamp
+        if source is not None:
+            self.source_stamps[source] = observation.stamp
+        self.last_stamp = (observation.stamp if self.last_stamp is None
+                           else max(self.last_stamp, observation.stamp))
 
     def state_at(self, point, now):
         return self.cell_state(self.cell_at(point), now)

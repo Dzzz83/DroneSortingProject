@@ -10,6 +10,34 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class DroneCameraPublisher : MonoBehaviour
 {
+    [Serializable]
+    public sealed class SelfGeometry
+    {
+        public string session;
+        public int reset_sequence;
+        public uint seconds, nanoseconds;
+        public Vector3[] self_min, self_max;
+        public float capture_ms;
+        public int pixel_stride = 4;
+    }
+
+    // Known vehicle geometry classifies self returns; it never measures external obstacles.
+    public SelfGeometry CaptureSelfGeometry(RosMessageTypes.BuiltinInterfaces.TimeMsg stamp)
+    {
+        var renderers = GetComponentsInChildren<Renderer>();
+        var minimum = new System.Collections.Generic.List<Vector3>();
+        var maximum = new System.Collections.Generic.List<Vector3>();
+        foreach (var renderer in renderers)
+        {
+            if (!renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+            minimum.Add(DroneCameraMessages.ToRosWorld(renderer.bounds.min));
+            maximum.Add(DroneCameraMessages.ToRosWorld(renderer.bounds.max));
+        }
+        var course = GetComponent<WarehouseCourse>();
+        return new SelfGeometry {
+            session=course.UnitySessionId, reset_sequence=course.ResetSequence,
+            seconds=stamp.sec,nanoseconds=stamp.nanosec,self_min=minimum.ToArray(),self_max=maximum.ToArray() };
+    }
     [SerializeField, Range(0.1f, 10f)] private float framesPerSecond = 2f;
     [SerializeField, Min(0.001f)] private float minimumDepth = 0.2f;
     [SerializeField, Min(0.002f)] private float maximumDepth = 15f;
@@ -17,9 +45,11 @@ public class DroneCameraPublisher : MonoBehaviour
     private ROSConnection ros;
     private DroneRgbCamera sensor;
     private RgbDepthCapture capture;
-    private double nextCaptureTime;
+    private double nextPackageTime, nextClearanceTime;
+    private uint clearanceSequence;
     private uint sequence;
     private bool requested = true;
+    private bool clearanceRequested;
 
     private void Start()
     {
@@ -31,31 +61,60 @@ public class DroneCameraPublisher : MonoBehaviour
         ros.RegisterPublisher<PoseStampedMsg>(DroneRosTopics.CameraPose, queue_size: 1);
         ros.RegisterPublisher<PoseStampedMsg>(DroneRosTopics.CurrentPose, queue_size: 1);
         ros.RegisterPublisher<TFMessageMsg>(DroneRosTopics.Transforms, queue_size: 1);
+        ros.RegisterPublisher<StringMsg>(DroneRosTopics.PackageClearanceCapture, queue_size: 1);
+        ros.RegisterPublisher<ImageMsg>(DroneRosTopics.ClearanceDepth, queue_size: 1);
+        ros.RegisterPublisher<CameraInfoMsg>(DroneRosTopics.ClearanceInfo, queue_size: 1);
+        ros.RegisterPublisher<PoseStampedMsg>(DroneRosTopics.ClearancePose, queue_size: 1);
+        ros.RegisterPublisher<PoseStampedMsg>(DroneRosTopics.ClearanceDronePose, queue_size: 1);
         ros.Subscribe<BoolMsg>(DroneRosTopics.PackageCameraEnabled, message => requested = message.data);
+        ros.Subscribe<BoolMsg>(DroneRosTopics.PackageClearanceEnabled, message => clearanceRequested = message.data);
     }
 
     private void LateUpdate()
     {
-        if (!requested || ros == null || !ros.HasConnectionThread || ros.HasConnectionError ||
-            Time.unscaledTimeAsDouble < nextCaptureTime) return;
+        if (ros == null || !ros.HasConnectionThread || ros.HasConnectionError) return;
+        double now = Time.unscaledTimeAsDouble;
+        bool packageDue = requested && now >= nextPackageTime;
+        bool clearanceDue = clearanceRequested && now >= nextClearanceTime;
+        if (!packageDue && !clearanceDue) return;
 
-        // Never accumulate a backlog or burst to catch up after a slow capture.
-        nextCaptureTime = Time.unscaledTimeAsDouble + 1.0 / framesPerSecond;
+        // Independent deadlines, no catch-up bursts. One physical capture serves
+        // both consumers when due together; navigation does not read back RGB.
+        if (packageDue) nextPackageTime = now + 1.0 / framesPerSecond;
+        if (clearanceDue) nextClearanceTime = now + .2;
         try
         {
             if (capture == null) capture = new RgbDepthCapture(sensor, minimumDepth, maximumDepth);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var stamp = DroneCameraMessages.UtcStamp();
             Vector3 dronePosition = transform.position;
             Quaternion droneRotation = transform.rotation;
-            RgbDepthFrame frame = capture.Capture();
-            DroneCameraMessages.Bundle messages = DroneCameraMessages.Build(frame,
-                sensor.SensorCamera, dronePosition, droneRotation, sequence++, stamp);
-            ros.Publish(DroneRosTopics.Transforms, messages.Transforms);
-            ros.Publish(DroneRosTopics.CurrentPose, messages.DronePose);
-            ros.Publish(DroneRosTopics.CameraPose, messages.CameraPose);
-            ros.Publish(DroneRosTopics.CameraInfo, messages.Calibration);
-            ros.Publish(DroneRosTopics.RgbImage, messages.Rgb);
-            ros.Publish(DroneRosTopics.DepthImage, messages.Depth);
+            RgbDepthFrame frame = capture.Capture(includeRgb: packageDue);
+            float captureMs = (float)watch.Elapsed.TotalMilliseconds;
+            if (packageDue)
+            {
+                var messages = DroneCameraMessages.Build(frame, sensor.SensorCamera,
+                    dronePosition, droneRotation, sequence++, stamp);
+                ros.Publish(DroneRosTopics.Transforms, messages.Transforms);
+                ros.Publish(DroneRosTopics.CurrentPose, messages.DronePose);
+                ros.Publish(DroneRosTopics.CameraPose, messages.CameraPose);
+                ros.Publish(DroneRosTopics.CameraInfo, messages.Calibration);
+                ros.Publish(DroneRosTopics.RgbImage, messages.Rgb);
+                ros.Publish(DroneRosTopics.DepthImage, messages.Depth);
+            }
+            if (clearanceDue)
+            {
+                var messages = DroneCameraMessages.BuildSampledDepth(frame, sensor.SensorCamera,
+                    dronePosition, droneRotation, clearanceSequence++, stamp, 4);
+                var geometry = CaptureSelfGeometry(stamp);
+                geometry.capture_ms = captureMs;
+                ros.Publish(DroneRosTopics.ClearanceDronePose, messages.DronePose);
+                ros.Publish(DroneRosTopics.ClearancePose, messages.CameraPose);
+                ros.Publish(DroneRosTopics.ClearanceInfo, messages.Calibration);
+                ros.Publish(DroneRosTopics.ClearanceDepth, messages.Depth);
+                ros.Publish(DroneRosTopics.PackageClearanceCapture,
+                    new StringMsg(JsonUtility.ToJson(geometry)));
+            }
         }
         catch (Exception exception)
         {

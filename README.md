@@ -128,7 +128,13 @@ repository root:
 bash ROS1/scripts/run_demo.sh --course-delivery --dashboard
 ```
 
-Depth avoidance remains the default. To select heuristic avoidance for the same
+Depth avoidance remains the default, but now uses the experimental fixed LiDAR
+and package RGB-D profile. Its coverage check currently prevents full-envelope
+travel; offline body-yaw observations also leave blind regions. Navigation depth
+now has its own sampled 5 Hz schedule; package RGB-D remains at 2 Hz. Earlier
+successful depth runs used the old moving-view sensor. Read the
+[measured limitations](docs/LIMITATIONS.md) before attempting it.
+To select heuristic avoidance for the same
 full delivery mission, add `--avoidance heuristic`:
 
 ```bash
@@ -191,9 +197,16 @@ normal and 2× padded detector views to retain recognition near the gripper.
 
 ## Current status and limitations
 
+Separate front-only sensor experiments have completed controlled obstacle-course
+navigation using one front range head and body turns. The loaded warehouse
+prototype ended 4.34 m short at its time bound; normal ROS profiles are unchanged.
+See the [placement study and assumptions](docs/verification.md#front-only-closed-loop-placement-experiments).
+
 A mission performs one delivery. Repeated cycles, automatic failure recovery,
 dynamic obstacles and a rebuilt standalone delivery player remain unverified.
 The display map is not a sensor map or clearance approval.
+The fixed LiDAR/RGB-D experiment has not passed autonomous delivery; see
+[sensor coverage limitations](docs/LIMITATIONS.md).
 
 ## Further documentation
 

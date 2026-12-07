@@ -59,10 +59,14 @@ public sealed class WarehouseCourse : MonoBehaviour
     void Start()
     {
         WarehouseSetup.ConfigureDrone(drone.gameObject);
+        RefreshFlightColliders();
         ros = ROSConnection.GetOrCreateInstance();
         ros.RegisterPublisher<StringMsg>(ObservationTopic, queue_size: 1);
         ros.Subscribe<StringMsg>(ResetTopic, message => { if (message.data == "RESET") ResetTrial(); });
     }
+
+    // Opt-in sensor housing/bracket participate in the same contact sweeps.
+    public void RefreshFlightColliders() => flightColliders = drone.GetComponentsInChildren<BoxCollider>();
 
     public void ResetTrial()
     {

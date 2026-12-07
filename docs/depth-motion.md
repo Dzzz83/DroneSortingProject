@@ -1,5 +1,16 @@
 # Opt-in depth navigation: milestone 2
 
+Current combined-delivery sensing (2026-12-06): `course_delivery_depth.yaml` now
+selects one fixed top LiDAR plus existing package-camera depth. The previous
+moving-view delivery passes below are historical; they do not validate this
+profile. Its coverage gate fails; a subsequently requested 120-second live mission
+also held at the initial pose before pickup, without contact. Later timing fixes
+improved cadence, but offline body yaw still failed coverage and the strict
+freshness gate has not fully passed. No autonomous yaw executor is implemented.
+See [limitations](LIMITATIONS.md) and the
+[fixed-sensor contract](architecture.md#fixed-lidar-and-package-camera-input).
+Navigation-only and manual camera experiments retain their separate profiles.
+
 ## Scope and authority
 
 Depth avoidance is **not enabled in the default package profiles**; it is enabled
@@ -22,7 +33,7 @@ geometry are outside that workflow.
 
 The measurements below are historical navigation evidence, preceding the latest
 mission/controller refactor. Two later full combined deliveries passed in Editor
-Play Mode, but initially took 21–24 minutes. Current performance-fix results and
+Play Mode, but initially took 21–24 minutes. Historical performance-fix results and
 remaining limits are in [current status](../README.md#current-status-and-limitations).
 
 ## Geometry gate — required before allowing movement
@@ -32,7 +43,7 @@ Report Depth Planner Envelope**. Copy the console output. The audit measures
 runtime bounds including active child colliders/renderers (main body, rotors,
 landing legs, gripper). Record the **carried** envelope separately using real
 attachment. These measurements and 0.25 m margins have been exercised for the
-saved course in the combined profile below; they are not a general engineering
+saved course in the former moving-camera profile below; they are not a general engineering
 clearance certification.
 
 Review the environment, select an additional documented margin on EACH side,
@@ -79,6 +90,9 @@ Two fresh full autonomous ROS/Unity deliveries subsequently passed with these
 bounds, actual pickup/release and no reported collision; see
 [the review guide](human-review.md#physical-testing-on-2026-12-04). The subsequent
 performance fixes and their acceptance results are in [FINDINGS.md](FINDINGS.md).
+The current fixed-sensor configuration uses upper extent **1.10 m** for both
+envelopes to include the LiDAR mount; those earlier flight passes do not validate
+this enlarged envelope or its sensor coverage.
 Historical fixture evidence is in ignored
 `ROS1/build/course-delivery-verification/unity-envelope-renewed.log` and
 `Unity/Library/course-play-checks.txt`. The fixture uses its existing fixed route
@@ -92,7 +106,7 @@ the course's package position or obstacle coordinates. Existing occupied evidenc
 wins, and rays ending on the package still leave their shadow unknown. External
 unknown/occupied voxels continue to block the complete inflated envelope.
 
-The navigation sensor alternates centre and corner scans with a 90-degree vertical
+The legacy/navigation-only sensor alternates centre and corner scans with a 90-degree vertical
 field of view. Corner origins are 1.25 m behind and 1.25 m perpendicular to the
 horizontal view, 0.5 m below the root; vertical views use a 1.25 m positive ROS-X offset.
 The decoder validates these calibrated mounts and continues to accept the original

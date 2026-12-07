@@ -1,4 +1,5 @@
 # Private depth_mapping parameters. ROS warehouse X/Y horizontal, Z up; metres/seconds.
+sensor_profile: fixed_lidar_rgbd
 resolution: 0.25
 radius: 8.0
 vertical_radius: 3.0
@@ -13,8 +14,9 @@ camera_heading: [0.0, 1.0]
 # at least 0.25 m on every side. Loaded bounds also contain the open gripper.
 # Format: [ROS X half-extent, ROS Y half-extent, below root, above root] (metres)
 planner_max_expansions: 4000
-planner_envelope: [1.55, 1.55, 1.26, 0.772]
-planner_carried_envelope: [1.55, 1.55, 1.51, 0.772]
+# Bound the +0.85 m optical window with a 0.25 m upper margin (housing top +0.79 m).
+planner_envelope: [1.55, 1.55, 1.26, 1.10]
+planner_carried_envelope: [1.55, 1.55, 1.51, 1.10]
 # Solid package collider: 0.60 m cube, centre 0.95 m below the root.
 # ROS-relative X min/max, Y min/max, Z min/max; no navigation clearance margin.
 carried_package_box: [-0.30, 0.30, -0.30, 0.30, -1.25, -0.65]

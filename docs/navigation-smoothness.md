@@ -7,7 +7,10 @@ This report retains the October implementation and measured runs. The later comb
 ROS/Unity performance fixes passed two final source Editor Play Mode deliveries
 on 2026-12-04 in 4 min 4 s and 4 min 19 s. The older timings below are not a matched
 baseline for that loaded workflow. See [verification](verification.md#checks)
-and [recorded slowdown findings](FINDINGS.md).
+and [recorded slowdown findings](FINDINGS.md). Navigation-only still uses its
+separate moving-camera profile. The combined default now uses fixed LiDAR and
+package depth; its failed coverage/timing gates are recorded in
+[LIMITATIONS.md](LIMITATIONS.md), not validated by the runs below.
 
 ## User workflow
 

@@ -4,12 +4,380 @@ Source paths and shell commands are relative to the repository root. Recorded
 results apply to their stated source, scene and speed; fixtures and screenshots
 do not establish autonomous delivery.
 
-Current acceptance: depth has recorded physical delivery passes, and one heuristic
+Current acceptance: the former moving-view depth profile has recorded physical
+delivery passes, and one heuristic
 delivery with preference recovery passed on 2026-12-06. The sections below are a
 dated sequence: implementation-only and failed-trial entries retain their original
 limits; the later [recovery trial](#heuristic-recovery-physical-trial--2026-12-06)
 supersedes their pending physical-validation status. No matched comparison or
 repeatability claim is established.
+
+The combined depth profile now uses fixed LiDAR + package RGB-D sensing. Its
+coverage gate fails; earlier passes do not apply. See [limitations](LIMITATIONS.md).
+
+## Front-only closed-loop placement experiments
+
+Documentation checked against retained results on 2026-12-07. Front-mounted
+range sensing plus body turns worked for navigation and obstacle avoidance in
+controlled Unity courses: nine of thirteen recorded trials reached their target.
+The strongest control used one fixed front range head, no head tilt and no side
+or rear navigation sensors; it completed a barrier detour in 143.3 s over 28.94 m.
+The loaded warehouse follow-up exceeded its nine-minute limit before arrival.
+These results support the proposal within the assumptions below; they do not
+establish a completed warehouse delivery or real-hardware performance.
+
+The user requested moving navigation tests, alternative mount positions and
+additional sensors. `FrontNavigationTrial.cs` executes bounded actions while
+`run_front_navigation_trial.py` chooses them from measured ranges and a destination.
+This is an isolated Python/Unity prototype using a file-based test transport, not
+the production ROS command graph. The standard ROS executor/launch profiles were
+not replaced. Initial setup poses are fixture placements; subsequent trial travel,
+body turns and head tilts are executed incrementally, with physical pose feedback.
+
+### Configuration and evidence rules
+
+- One ideal front 3-D range head: 70 x 77 degree FOV, 80 x 90 uniform angular
+  samples, 0.3–15 m Euclidean range. Surface, explicit clear-to-range, invalid and
+  self returns stay distinct. This is not factory LiDAR calibration or a specific
+  hardware model. A housing is included in physical geometry.
+- Nose/raised/lowered Unity-local origins: `(0,0,-1.4)`, `(0,0.6,-1.2)` and
+  `(0,-0.6,-1.4)` m; optical forward is body-local `-Z`. A moving head tilts
+  through down/up/forward observations at up to 120 degrees/s. Body turns are
+  bounded to 15-degree commands at up to 45 degrees/s; translation is stopped
+  during either observation action.
+- The finite-depth alternative uses 87 x 56.5 degree FOV, 64 x 48 angular samples
+  and 0.6–6 m Euclidean range, with no-return samples invalid. It models geometric
+  visibility only: no RGB inference, stereo matching, noise, glass or lighting
+  response. It is not a validated RGB-D device. Extra fixed depth heads use the
+  same finite-return model: lower-front `(0,-0.6,-1.4)` tilted down 45 degrees;
+  upper-front `(0,0.6,-1.2)` tilted up 60 degrees.
+- The existing package camera/mount is retained. Normal detector/perception
+  workload is not running in these trials. Loaded fixtures physically attach the
+  package using its normal mechanics; autonomous package detection/pickup,
+  lowering/release and settled delivery are not tested here.
+- A 6 x 8 x 3.5 m starting volume is independently surveyed for external colliders
+  once. Only that bounded prior enters navigation; scene obstacle positions never
+  enter the controller. Current source freshness, expiring actions and 0.25 m
+  command-lead limits remain enforced. Translation requests are at most 0.2 m,
+  forward relative to the body, at a nominal ceiling of 0.8 m/s. Real aerodynamic
+  dynamics, localization error and braking have not been validated.
+- Ordinary voxel history remains six seconds. The separate static-memory variant
+  retains measured free/occupied evidence and already certified reached volumes
+  for the trial, without re-timestamping them; occupied evidence always wins.
+  Never-observed external space remains blocked. This is explicitly conditional
+  on a static scene and supplied Unity pose, not a production dynamic-world policy.
+- Clearance uses a conservative all-yaw horizontal half-extent of 2.1 m, 1.51 m
+  below and 1.1 m above the root. Renderer/collider corners and rotor orbit bounds
+  are audited against this envelope with 0.25 m padding. Continuous translation
+  sweeps are checked from evidence; Unity's separate collision observer vetoes
+  contacts. A veto counts as a failed approval even if it prevents physical contact.
+
+### Recorded moving trials
+
+Counts below exclude the earlier development/debug attempts. Each row is one
+fresh trial, not a statistical repeatability study. All thirteen ended without
+reported physical contact or collision veto; all loaded trials retained attachment
+in every recorded observation. Passes additionally require arrival within 0.3 m
+of the declared destination and normal executor completion.
+
+| Trial | Navigation arrangement / scenario | Result | Physical distance | Time |
+| --- | --- | --- | ---: | ---: |
+| `nose_barrier` | One nose range head, tilt enabled, wide barrier | Pass | 28.86 m | 159.6 s |
+| `high_barrier` | One raised-front range head, tilt enabled | Pass | 28.84 m | 162.3 s |
+| `low_barrier` | One lowered-front range head, tilt enabled | Pass | 28.96 m | 158.2 s |
+| `camera_barrier` | Front finite-depth model, tilt enabled | Held: no observed route | 2.85 m | 48.1 s |
+| `pair_barrier` | Front range head + fixed lower depth head; no tilt | Pass | 28.67 m | 151.3 s |
+| `triple_barrier` | Front range head + fixed lower/upper depth heads; no tilt | Pass | 28.58 m | 174.8 s |
+| `high_overhang` | Raised-front head; obstacle at rotor height | Pass | 29.18 m | 166.8 s |
+| `low_loaded_obstacle` | Lowered-front head; attached load and low obstacle | Pass | 28.85 m | 164.4 s |
+| `high_warehouse` | Raised-front head; loaded original warehouse scene | Held in yard | 25.86 m | 152.1 s |
+| `nose_fixed` | Single nose range head; body yaw only, no head tilt | Pass | 28.94 m | 143.3 s |
+| `nose_rolling` | Nose head with tilt; six-second observation memory only | Held before bypass | 7.15 m | 78.7 s |
+| `nose_thin` | Nose head; 4 cm post within the body's path | Pass | 27.50 m | 132.3 s |
+| `warehouse-lateral-1` | Same loaded warehouse sensor; observed lateral legs allowed | Time bound, still progressing | 79.34 m | 540.1 s |
+
+The controlled scene has a 22 m destination offset and unknown-to-controller
+obstacles; route length includes the actual detour. Overhang and low-obstacle
+cases use different heights; the thin post is one specific sample, not proof
+against every wire/pole alignment. Body motion remains level at ROS Z = 3 m.
+
+The first warehouse hold was at ROS `(32.8745,74.7748,3)`. Offline replay found
+zero unknown cells in the immediate directional endpoint checks. With the tested
+envelope, a 0.5 m forward endpoint included 408 occupied cells; left/right/back
+endpoint volumes were observed free. A smaller current-renderer bounding model
+made that forward endpoint free, but this is diagnostic only, not a certified
+replacement for the rotor/collider model. Separately, the controller's strict
+destination-distance rule rejected useful lateral legs. The follow-up allowed
+observed lateral bypasses while retaining collision/freshness checks, and passed
+the old hold with the same single front sensor.
+
+The follow-up ended at `(33.3757,115.2052,3)`, 4.34 m from `(34,119.5,3)`.
+The controller's 540 s (nine-minute) test limit ended the run at 540.1 s after
+79.34 m of travel. It took too long to reach the target and does not count as an
+arrival pass; autonomous pickup/drop was outside this fixture's scope.
+Of its 1,083 actions, 114 were
+freshness holds with issue age above the 0.45 s guard. Last commands were still
+advancing; the terminal reason was the time bound, not collision. Throughput and
+route execution need further work; these data do not justify buying more sensors
+to solve that last-stage limitation.
+The holds establish a freshness-related throughput limitation; they do not
+identify a specific processing bottleneck without further timing measurements.
+
+### Conclusions and verification limits
+
+Front-only range sensing plus body turns worked on the controlled course, including
+without a tilting head. Additional body cameras were not necessary there. Changing
+height alone showed no decisive benefit in these single runs; adding the upper
+camera did not improve the recorded completion time. The working prototype uses
+retained static evidence and certified clearance rather than demanding simultaneous
+fresh visibility around the whole body. These tests do not establish that RGB-D
+navigation is impossible: its finite-depth model stalled under this evidence rule.
+They also do not validate real hardware, dynamic obstacles, general ascent/descent,
+normal ROS mission integration or complete autonomous delivery.
+
+Final checks: 28 buffered Noetic front-sensor/navigation/report tests passed. The project
+Pyright check reported zero errors/warnings; its configured production scope does
+not cover these tools/tests. Unity compiled and executed the custom fixtures;
+these are not Unity Test Framework runs. Same-agent review addressed waypoint
+overshoot, partial-expiry clearance retention, a rotated-AABB audit artifact,
+incremental floating-point drift, retreat/lateral selection and matrix-runner input
+handling. Earlier failed/debug runs are retained separately and excluded above.
+
+Post-study self-review made execution failures, contact and time bounds take
+precedence over coincident arrival, preserved infrastructure process failures in
+the matrix exit status, and required configured load state, valid starting survey
+and actual observations in independent report approval. Ten additional regression
+cases brought the focused total from 18 to 28. Revalidating the recorded evidence
+left the thirteen trial outcomes unchanged; no new moving trial was needed for
+these failure/reporting corrections.
+
+Evidence under `ROS1/build/fixed-sensor-verification/20261206/` (ignored):
+`placement-matrix-2/`, `placement-controls-1/`, `warehouse-lateral-1/`,
+`placement-results.json`, `front-navigation-results.png` and sibling Unity logs.
+The warehouse's `clearance-diagnosis.json` is under
+`placement-matrix-2/high_warehouse/`. Initial prototype/debug runs remain under
+`ROS1/build/front-sensor-verification/20261206/`; snapshots distinguish controller
+versions. `analyze_front_trial_results.py` checks goal error, physical completion,
+contact vetoes and attachment independently of the controller's success flag.
+
+## Front-sensor offline clearance experiment — 2026-12-06
+
+Initial execution of the revised root `PLAN.md` added an offline front-camera
+fixture/replay, without changing production sensors or movement approval.
+`FrontSensorCoverageVerification.Begin` completed 48 rendered captures: eight
+headings at ROS `(34,50,3)`, `(34,55,3)` and `(42,104,3)`, unloaded and physically
+attached. These are fixture teleports with 1.5-second waits, not safe executed turns.
+No mission, detector/perception workload benchmark or autonomous flight ran.
+
+The fixed front origin is Unity-local `(0,0,-1.4)` m, with local optical forward
+`-Z`. Its 848x480 ideal pinhole uses 87-degree horizontal FOV (derived vertical
+FOV about 56.5 degrees) and finite optical depths 0.6–6 m. This is a D455-class
+geometric approximation using [manufacturer specifications](https://www.realsenseai.com/products/real-sense-depth-camera-d455f/),
+not exact factory intrinsics, material response, noise or stereo matching.
+The package camera is captured separately at its unchanged mount. Invalid and
+out-of-range pixels remain unknown; self endpoints stop rays without seeing
+through the drone. LiDAR is disabled and its opt-in housing is not created.
+
+Replay compared the enclosing box of current renderer bounds with their separate
+boxes, each padded by 0.25 m. This is a static candidate, not a certified body,
+collider-proxy or rotating-rotor model. Source modes were front-only and combined.
+Individual captures and six-second-aged heading history produced zero unseeded
+passes. An assumed clear current-component footprint likewise produced zero.
+An assumed clear current enclosing box produced eight component-model passes
+across 96 case/source combinations (four distinct pose/headings). Only unloaded
+yard heading 180 degrees differed from the enclosing check: component pass versus
+enclosing hold, in both source modes. This conditionally supports investigating
+the representation; none of these priors was a physically verified survey.
+
+At the unloaded start facing pickup, combined retained observations plus the
+whole-start-box assumption left 34 unknown and zero occupied newly entered endpoint
+cells. These counts concern endpoint component voxels, not a full visibility
+fraction or an independent swept-collision result. Sample indices include
+`(130,207,11)` at 0.25 m resolution. Fixture cardinal-direction rounding was
+corrected before the final replay to avoid nanometre lateral components from
+serialized float quaternions. No runtime movement tolerance was changed.
+
+Eight new buffered Noetic comparison tests passed, including irrelevant unknown
+gaps, occupied/unknown swept conflicts and preservation of occupied evidence by
+the conditional prior. Self-review also made incomplete, nonfinite, reversed or
+timestamp-mismatched self geometry fail explicitly rather than silently omitting
+components; all eight affected tests passed after that fix. Six existing clearance
+regressions passed. Pyright was
+clean and Python parsed/imported successfully. The first new-test invocation
+omitted the workspace setup and failed to import `message_filters`; sourcing both
+documented setup files resolved it. Unity compiled and the custom fixture ended
+with `FRONT_SENSOR_CAPTURE_COMPLETE`; this is not a Unity Test Framework result.
+An initial invocation omitted the output variable and stopped before capture.
+
+Evidence is ignored under `ROS1/build/front-sensor-verification/20261206/`:
+`captures-1/`, `summary-final.json`, `capture-1-unity.log`. Earlier summaries are
+intermediate diagnostics, not independent trials. The batch Editor exited.
+Gates for audited geometry, a justified startup, sequential forward observations,
+the physical obstacle matrix, yaw and live delivery remain unpassed. See the
+execution checkpoint in root `PLAN.md`; this experiment is incomplete.
+
+## Fixed-sensor timing and yaw gate — 2026-12-06
+
+The timing/coverage plan was implemented up to its gates. Navigation depth now
+has an independent 5 Hz schedule and sends exact stride-four pixel selections
+(200 × 150), while package perception keeps its full 800 × 600 RGB-D at 2 Hz.
+No extra camera or moving mount was added. Beam calibration is cached, finished
+ray traversal arrays are compacted, and self-endpoint tests use a conservative
+broad phase before the unchanged individual bounding-box tests. LiDAR scheduling
+is bounded at ten sectors/s, retaining all beams over four sectors.
+
+Replay profiling identified ray traversal and timestamp refresh as the principal
+map costs. The first post-split stationary check still overloaded the worker
+(input age median 0.504 s, p95 0.612 s), motivating the rate/processing fixes.
+The accepted final **35-second stationary custom fixture** ran with normal
+package perception and the host detector, with no mission/controller or concurrent
+replay/test workload. Unity session: `96a18e97b58b45259f07213535588e72`, reset 0.
+Statistics exclude the first five seconds after the first received camera capture
+and the final half-second before its last capture; stages use distinct accepted
+source timestamps, while map/plan ages are publication samples.
+
+| Measurement | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: |
+| Navigation camera interval | 0.208 s | 0.216 s | 0.243 s |
+| Camera capture/readback | 38.2 ms | 66.1 ms | 104.9 ms |
+| Camera receipt age (passive observer) | 41.2 ms | 82.5 ms | 108.7 ms |
+| Camera bundle synchronization wait | 1.0 ms | 12.2 ms | 40.7 ms |
+| Camera worker wait | 134.8 ms | 198.1 ms | 221.3 ms |
+| Camera deprojection/self-filter | 21.0 ms | 35.4 ms | 40.2 ms |
+| Camera integration | 58.5 ms | 95.0 ms | 147.6 ms |
+| LiDAR integration | 41.8 ms | 70.4 ms | 99.4 ms |
+| Map input age | 0.334 s | 0.421 s | 0.468 s |
+| Input age at planner publication | 0.366 s | 0.453 s | **0.519 s** |
+| Planner snapshot/diagnostic publication delay | 27.4 ms | 45.2 ms | 59.4 ms |
+
+Observed steady rates were 4.79 camera captures/s and 8.75 LiDAR sectors/s.
+All 132 steady map-status samples were active; the 0.519 s planner-publication
+outlier still exceeds the unchanged 0.5 s limit. **Timing improved, but the strict
+freshness gate is not fully passed.** A full flight or loaded workload was not
+validated. The evidence's `self_filter_ms` includes deprojection; the current
+field is named `deprojection_self_filter_ms` to make that responsibility explicit.
+
+Across the captured session the mapper accepted 433 observations, rejected zero,
+and superseded six camera inbox entries. There were no evicted incomplete camera
+bundles or invalid metadata. Counters span the ROS process lifetime, so these are
+session deltas, not the raw cumulative totals. Perception published 64 `DETECTIONS`
+outputs during the capture span. Startup included one waiting and two stale map
+samples (maximum observed age 0.770 s); shutdown correctly became stale and
+expired the map. Those intervals are excluded from steady metrics.
+
+The optional reproducible connector patch identified one connected queue overflow
+on `/drone/telemetry` (487 ROS bytes); no sensor-topic overflow was logged in the
+final check. It does not establish the cause of historical unlabeled warnings.
+The local embedded patch was removed and the original pinned lock entry restored.
+
+The offline yaw fixture captured eight headings at three positions, unloaded and
+physically attached: 48 cases. At the starting pose, normal ageing left 577
+unknown clearance cells after the last heading; even the optimistic unaged union
+left 449. Its first conservative all-yaw enclosing envelope had 1,352 unknown
+cells. Classification and loaded-case caveats are in
+[LIMITATIONS.md](LIMITATIONS.md#body-yaw-coverage-experiment).
+**Coverage fails independently of timing.** No autonomous yaw executor, unchecked
+startup turn or new delivery attempt was added. The previous delivery failure
+remains the latest actual mission outcome.
+
+Final verification: **131 buffered Noetic tests passed without skips** across
+`test_fixed_sensors`, `test_connector_diagnostics`, `test_local_depth_map`,
+`test_live_depth_mapping`, `test_live_local_planner`, `test_course_delivery_launch`
+and `test_control_loop`. This includes exact sampled-ray equivalence, invalids,
+a single-pixel surface, coherent/incomplete bundles, supersession, safe diagnostic
+cleanup and the reference DDA comparisons. Pyright reported zero errors/warnings.
+Unity compiled the changed C# and completed custom yaw/stationary runtime fixtures;
+these are not Unity Test Framework results. All 20 prior replay cases preserved
+clearance, directional plans and probes exactly in separate/combined modes.
+Same-agent self-review corrected diagnostic naming and made diagnostic removal
+restore only its dependency entry while preserving independent edits. Unmeasured
+LiDAR synchronization delay is reported as null rather than zero; the recorded
+benchmark predates that diagnostic-only correction. Affected checks passed again.
+
+Evidence under `ROS1/build/fixed-sensor-verification/20261206/` (ignored):
+`yaw-study-1/`, `yaw-study-1-summary.json`, `yaw-study-1-unity.log`,
+`optimized-replay-summary.json`, `timing-fix-final.jsonl`,
+`timing-fix-final-summary.json` and `timing-fix-final-unity.log`.
+`timing-fix-live-1` records the overloaded post-split diagnostic. Intermediate
+live-2/live-3 overlap a node reload/replay and are diagnostic history, not timing
+acceptance. ROS, detector, observers and fixture Editors were stopped afterwards.
+
+## Fixed-sensor live delivery attempt — 2026-12-06
+
+At the user's request, one rendered ROS/Unity depth delivery attempt was run with
+dashboard and the existing `CourseDeliveryVerification.BeginBounded` observer.
+It stopped Play automatically at 120.08 seconds, with `passed: false` and
+`bounded_capture_complete`; that marker is a time-bound outcome, not mission success.
+Unity session: `d5c97fb28ed24e1da38b92de50cfc164`, reset 0.
+
+The drone stayed at ROS `(34,50,3)` for all 114 physical samples, in public
+`GO_TO_PICKUP` / internal `GO_TO_OBSERVATION`, targeting `(34,55,3)`. No package
+attachment, delivery or reported/observed contact occurred. Planner records for
+that request during active Play contained 230 unobserved-start-envelope holds and
+299 stale-map holds. The former 231/396 totals included shutdown records.
+Fresh diagnostics stabilized at 890 unknown / 1,266 free / zero occupied cells in
+the 2,156-cell starting clearance volume. The code's `volume_free(start)` gate
+therefore blocks travel even when observations are fresh. No route was approved.
+
+Ten queue-full warnings were captured. The full mission's transport/freshness
+problem is separate from its persistent geometric/evidence gap. A later
+`position_feedback_unavailable` failure occurred after the observer ended Play;
+it is not the cause of the earlier hold. ROS and detector were stopped normally;
+the rendered Editor was left open outside Play. No production code, mount or
+clearance threshold was changed, and no repeat attempt was made.
+
+Evidence: `ROS1/build/fixed-sensor-verification/20261206/delivery-attempt-1/`
+(ignored): correlated observations, physical observer, dashboard snapshots,
+summary, revision/diff, Unity log and archived launcher/ROS logs.
+See [LIMITATIONS.md](LIMITATIONS.md#bounded-live-delivery-attempt).
+
+## Fixed LiDAR and RGB-D coverage — 2026-12-06
+
+Implemented one body-fixed LiDAR mount at Unity-local `(0, 0.85, 0)` and retained
+the package RGB-D mount. Separate calibrated adapters feed the existing voxel map
+and full-envelope planner; heuristic probes and moving camera viewpoints are not
+inputs to this profile. Package perception retains its original RGB/depth data.
+
+The offline Unity fixture captured 20 cases: eight poses in unloaded/attached
+states, plus two small translated samples per state. Production decoders, map and
+planner replayed the same data separately and together. All cases held on
+`start_envelope_not_observed_free`. At loaded pickup `(34,55,3)` the unknown-cell
+count fell from 1,368 (LiDAR only) to 1,012 (combined), out of 2,352 clearance
+cells, but overhead and lower side/rear shadows remain. A full delivery was not
+started because the prerequisite coverage gate failed.
+
+During implementation, the initial box housing incorrectly blocked lower beams;
+its geometry was corrected before the accepted coverage capture. Package-camera
+vehicle returns also needed conservative endpoint suppression using known vehicle
+bounds; this preserves shadows and the original perception stream. The corrected
+capture has zero invalid LiDAR rays at the tested poses. A separate Unity runtime
+fixture passed known-wall distance, self-occlusion and too-near-return checks.
+
+A 35-second stationary ROS/Unity check received both live streams and integrated
+their observations. It started no mission or movement controller. With bounded
+per-sector buffering and final opt-in mount creation, the check received 893 LiDAR
+sectors (~28.13/s) and 64 camera captures (~1.83/s); the mapper accepted 502
+observations, rejected one startup acquisition and superseded 454 buffered
+observations. Median transport receipt ages were 5.2 ms for LiDAR and 50.9 ms
+for the camera. An initial camera
+capture exceeded the 0.5 s freshness budget; stale input held planning, and map
+evidence expired after Play stopped. No `Queue full` warning appeared in its Unity
+log. These are stationary integration results, not flight acceptance.
+
+Evidence: `ROS1/build/fixed-sensor-verification/20261206/` (ignored). Use
+`coverage-2/`, `coverage-2-summary.json`, `geometry-unity.log` and
+`live-final.jsonl`, `live-final-summary.json` and `live-final-unity.log`.
+`coverage-1` and the earlier live-smoke attempts are diagnostic
+history. The coverage replay writes `surfaces.svg` projections per case.
+Known limits and the pending mount/sensor decision are in [LIMITATIONS.md](LIMITATIONS.md).
+
+Focused verification: 127 buffered Noetic tests passed across `test_fixed_sensors`,
+`test_local_depth_map`, `test_live_depth_mapping`, `test_live_local_planner`,
+`test_course_delivery_launch` and `test_control_loop`, with no skips. Self-review
+then added coverage for clearing an old goal when Unity restarts with the same
+reset counter; all 12 sensor tests passed again. Pyright reported zero errors or
+warnings. Unity compiled the C# changes and ran the custom geometry/coverage/live
+fixtures; no Unity Test Framework suite or full flight is claimed.
 
 ## README illustrations
 

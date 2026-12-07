@@ -4,7 +4,9 @@ Updated 2026-12-05; runtime acceptance recorded 2026-12-04.
 **Status: implemented and accepted.** This archived plan was moved from
 `docs/PLAN.md` on 2026-12-05; it is not a queue of unfinished tasks.
 [FINDINGS.md](../FINDINGS.md) owns the diagnosis and measurements;
-[human-review.md](../human-review.md) maps files/functions.
+[human-review.md](../human-review.md) maps files/functions. Acceptance applies to
+the former moving-camera sensing arrangement. The current fixed-sensor profile
+has not passed delivery; see [LIMITATIONS.md](../LIMITATIONS.md).
 
 ## Goal and baseline
 

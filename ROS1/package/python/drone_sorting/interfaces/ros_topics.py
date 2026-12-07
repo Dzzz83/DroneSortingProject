@@ -1,6 +1,15 @@
 """ROS topic names shared by the drone sorting nodes."""
 
 CURRENT_POSITION = "/drone/current_position"
+LIDAR_POINTS = "/drone/lidar/points"
+LIDAR_CAPTURE = "/drone/lidar/capture"
+LIDAR_ENABLED = "/drone/lidar/enabled"
+PACKAGE_CLEARANCE_ENABLED = "/drone/camera/clearance_enabled"
+CLEARANCE_DEPTH = "/drone/camera/clearance/depth"
+CLEARANCE_INFO = "/drone/camera/clearance/info"
+CLEARANCE_POSE = "/drone/camera/clearance/pose"
+CLEARANCE_DRONE_POSE = "/drone/camera/clearance/drone_pose"
+PACKAGE_CLEARANCE_CAPTURE = "/drone/camera/clearance_capture"
 TELEMETRY = "/drone/telemetry"
 # ROS-only atomic mission/navigation instruction (std_msgs/String JSON).
 MOVEMENT_REQUEST = "/drone/movement_request"

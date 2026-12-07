@@ -28,6 +28,8 @@ public static class WarehouseSetup
         DroneRgbCamera.EnsureOnDrone(drone);
         EnsureComponent<DroneCameraPublisher>(drone);
         EnsureComponent<ForwardObstacleCamera>(drone);
+        if (drone.GetComponent<WarehouseCourse>() != null)
+            EnsureComponent<FixedLidar>(drone);
 
         Rigidbody body = drone.GetComponent<Rigidbody>();
 

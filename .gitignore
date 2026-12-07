@@ -36,6 +36,9 @@ Thumbs.db
 /AGENTS.md
 /.agents/
 
+# Optional local connector instrumentation; recreated by connector_diagnostics.py
+/Unity/Packages/com.unity.robotics.ros-tcp-connector/
+
 # Local design metadata and runtime artifacts
 /.impeccable/
 

@@ -1,6 +1,10 @@
 # Combined delivery slowdown: measured findings
 
-Documentation checked 2026-12-05; runtime results recorded 2026-12-04.
+Historical moving-camera report: runtime results recorded 2026-12-04;
+scope clarified on 2026-12-06. These passes used relocating camera viewpoints.
+The current combined profile uses fixed LiDAR + package-camera depth and fails
+its coverage gate; see [current limitations](LIMITATIONS.md) and
+[latest checks](verification.md#fixed-sensor-timing-and-yaw-gate--2026-12-06).
 **The performance plan is implemented and accepted.** Two
 fresh final autonomous ROS/Unity deliveries took **243.776 s (4 min 4 s)** and
 **259.409 s (4 min 19 s)**, compared with the original 21–24 minute baseline.
@@ -169,12 +173,12 @@ at 1448.959 s. About 861 s of intervals ending in CARRY have less than 1 cm net
 from higher-rate carry-only distances and exact bag phase boundaries by design;
 sampled stillness must not be relabelled as a particular planner/controller reason.
 
-Current combined delivery uses measured unloaded/carried envelopes
+The recorded moving-view combined deliveries used unloaded/carried envelopes
 `[1.55,1.55,1.26,0.772]` / `[1.55,1.55,1.51,0.772]`, package camera/YOLO, 0.5 m/s
 travel and source Editor Play Mode with the verifier requesting 30 FPS/no VSync.
 Envelope order is ROS X/Y half-extents, below root and above root in metres.
-The separate navigation profile uses an unloaded envelope and no package camera/
-YOLO. Historical 112–152 s unloaded flights include different source/sensor/runtime
+The separate navigation-only profile uses an unloaded envelope and pauses package-camera
+capture; it runs no YOLO. Historical 112–152 s unloaded flights include different source/sensor/runtime
 conditions and requested speeds up to 2 m/s. They are context, not a matched target.
 The 1800 s carry timeout permits slow completion; it is not a performance fix.
 

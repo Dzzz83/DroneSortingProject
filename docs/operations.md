@@ -94,6 +94,10 @@ The separate `--course-delivery` option selects `course_delivery.launch` and
 `course_delivery.yaml`. It composes one endpoint, package perception node, ordinary
 delivery mission and movement controller. Depth avoidance is the default; explicit
 `--avoidance depth` retains it and starts the mapper with `course_delivery_depth.yaml`.
+That profile now selects `fixed_lidar_rgbd`: one fixed top LiDAR and calibrated
+package-camera depth, with no moving-view fallback. Its coverage gate has not
+passed; see [limitations](LIMITATIONS.md). Previous depth delivery results describe
+the former camera arrangement, not this experimental profile.
 `--avoidance heuristic` selects the existing seven-distance rule-based system
 without starting a mapper. The option is supported only for full course delivery;
 unknown modes are rejected. Both modes use avoidance for travel and precise
@@ -103,8 +107,8 @@ controller updates. Depth uses ordered trajectories; heuristic uses the existing
 immediate point commands. The project author reports a successful manual depth demo at
 2 m/s; earlier recorded physical acceptance used 0.5 m/s. See
 [verification](verification.md#readme-illustrations) for provenance. The navigation-only
-mission is absent and the package camera stays enabled. Existing commands and
-profiles retain their behavior.
+mission is absent and the package camera stays enabled. Commands retain their
+syntax; the combined depth profile's sensing source has changed.
 
 One heuristic full delivery with preference recovery has passed physical validation
 on this scene; see [recorded results](verification.md#heuristic-recovery-physical-trial--2026-12-06).
@@ -162,9 +166,10 @@ with `lost_locked_package`; neither padding nor grasp tolerance permits blind
 pickup. Failures publish `FAILED` on `/drone/mission_state`, with the reason in
 `/drone/pickup_trial_status`. Restart the demo for a fresh attempt after failure.
 
-The combined profile now configures measured unloaded/carried bounds with at least
-0.25 m margins. Its attached-solid filter and calibrated centre/side depth views
-preserve package occlusion while observing loaded clearance. See
+The combined profile configures measured unloaded/carried bounds with at least
+0.25 m margins, including the added sensor housing. LiDAR and camera self returns
+terminate at the vehicle/load; suppressing their endpoints never clears shadows.
+The older calibrated centre/side views remain a separate camera workflow. See
 [geometry and sensing details](depth-motion.md#geometry-gate--required-before-allowing-movement).
 The project endpoint preserves healthy ROS transports when Unity repeats identical
 publisher/subscriber registrations; recreating them caused a live camera connection
@@ -447,6 +452,110 @@ For payload fields, transport bounds and recovery behavior, see
 [dashboard telemetry and transport](architecture.md#dashboard-telemetry-and-transport).
 
 ## Mapping-only and offline replay
+
+### Fixed LiDAR and package-camera checks
+
+The moving front-sensor prototype is a separate custom Editor workflow. Save and
+close Unity and stop normal demo launchers first. With a fresh evidence name, run:
+
+```bash
+FRONT_MATRIX_NAME=placement-study-new bash ROS1/tools/run_front_trial_matrix.sh
+```
+
+It sequentially starts Unity 6000.6.0f1 and a Noetic Python controller, bounds
+actions/trial duration, and stops only its own processes. Normal ROS motion is
+disabled in this fixture. Data go under
+`ROS1/build/fixed-sensor-verification/20261206/<FRONT_MATRIX_NAME>/`; the runner
+refuses existing per-trial directories. `FRONT_MATRIX_CASES` optionally selects a
+text case list with columns `name layout scenario loaded fixed_head warehouse memory`;
+the final memory column defaults to 1. Layouts: `nose`, `high`, `low`, `camera`,
+`pair`, `triple`. Scenarios: `barrier`, `overhang`, `low`, `thin`. Booleans use 0/1.
+The static-memory mode is conditional on static scenes; it is not a production
+ROS configuration. These geometric sensor models do not validate hardware.
+
+`analyze_front_trial_results.py --root <matrix-directory> --output <report.json>`
+verifies recorded goal positions, contact/exec completion and attachment.
+Repeat `--root` for several matrices or use `--trial <single-directory>` for a
+follow-up. Optional `--plot <figure.png>` needs an existing Matplotlib environment;
+the JSON-only report uses the standard library. Read
+[results and limits](verification.md#front-only-closed-loop-placement-experiments)
+before interpreting passes. This command does not run the normal package mission.
+
+Earlier static front-camera captures remain available separately; they do not
+change the live launch profiles below. With Unity closed, set
+`FRONT_SENSOR_OUTPUT` to a new absolute directory and invoke Unity 6000.6.0f1 with
+`-batchmode -projectPath <absolute-Unity-directory> -executeMethod
+FrontSensorCoverageVerification.Begin -logFile <absolute-log-path>`. The fixture
+controls completion; do not add `-quit` or `-nographics` to rendered captures.
+It creates runtime-only front geometry, captures both cameras at 48 static
+pose/headings and exits without publishing movement. Save Editor changes first.
+
+In Noetic with both ROS and the Catkin workspace sourced and
+`ROS1/package/python` on `PYTHONPATH`, run:
+
+```bash
+/usr/bin/python3 ROS1/tools/analyze_front_sensor_coverage.py --input <capture-directory> --output <summary.json>
+```
+
+Replay compares static renderer boxes and includes clearly labeled assumed
+starting priors. These are not surveyed free-space inputs or permission to fly.
+See root `PLAN.md` and [recorded results](verification.md#front-sensor-offline-clearance-experiment--2026-12-06)
+for the incomplete acceptance gates.
+
+The combined profile is experimental and currently fails its full-envelope
+coverage gate. To inspect sensing without starting a mission, detector or motion
+controller, use a terminal with Noetic and the project Catkin workspace sourced:
+
+```bash
+roslaunch drone_sorting depth_mapping.launch \
+  config:="$(rospack find drone_sorting)/config/course_delivery_depth.yaml" \
+  update_rate:=8.0 evidence_lifetime:=6.0 allow_vertical:=true clear_range_evidence:=true
+```
+
+Open the saved course and enter Play. The mapper enables the fixed LiDAR and
+package depth; stop Play and Ctrl+C to end the check. The LiDAR housing is created
+only when this source is enabled, so a fresh heuristic/camera-only Play session
+retains its previous geometry. Changing sensing modes requires a fresh session.
+
+For reproducible offline captures, invoke the Editor's
+`FixedSensorCoverageVerification.Begin` execute method with `FIXED_SENSOR_OUTPUT`
+set to a new absolute directory. `BeginGeometry` checks a known wall, self shadow
+and too-near return. `BeginLiveSmoke` instead runs a 35-second stationary Play
+session against the passive mapper; it must not be paired with a mission/controller.
+`BeginYawStudy` captures eight headings at the initial pose, pickup and yard,
+unloaded/attached. It teleports fixture poses and waits at least 1.5 s between
+45° changes to evaluate a provisional 30°/s observation budget. This is not safe
+autonomous rotation. Replay with the analyzer's `--yaw-study` flag; normally aged
+results and an explicitly optimistic unaged union are reported separately.
+These are custom Editor runtime fixtures, not Unity Test Framework suites.
+
+`ROS1/tools/analyze_fixed_sensor_coverage.py --input <capture-directory>
+--config ROS1/package/config/course_delivery_depth.yaml --output <summary.json>`
+replays measured scans through production decoders and separate/combined maps.
+Run it in Noetic with `ROS1/package/python` on `PYTHONPATH`.
+`ROS1/tools/observe_fixed_sensors.py --output <new-file.jsonl> --seconds 75`
+records source receipt/capture timing, map/planner diagnostics and perception
+outputs without publishing movement commands.
+
+For a stationary check with the normal package-perception workload, start the
+host detector with the documented detector settings, then use
+`roslaunch drone_sorting fixed_sensor_benchmark.launch` instead of mapping alone.
+This launch starts endpoint, mapper and perception only. Pair it with
+`BeginLiveSmoke`, and stop ROS/detector afterwards. Do not run replay/profiling or
+tests concurrently with a timing acceptance check.
+
+To identify outgoing drops, stop Unity and run
+`python3 ROS1/tools/connector_diagnostics.py install`. It embeds an ignored copy
+of the pinned connector with a small, reproducible, rate-limited diagnostic patch;
+`CONNECTOR_DROP` logs include topic, cumulative dropped ROS bytes/messages,
+publish count and elapsed seconds. No queue limits change. Offline/disconnected
+publishing can also overflow; assess only the connected acquisition interval.
+After stopping Unity, run `python3 ROS1/tools/connector_diagnostics.py remove` to
+restore the original pinned lock entry; Unity then resolves its unchanged Git dependency. Do not commit the temporary
+embedded dependency or its generated lock-file change.
+See [LIMITATIONS.md](LIMITATIONS.md) for results and the pending placement decision.
+
+### Existing camera recordings
 
 Mapping diagnostics report wall and worker CPU integration/snapshot times. For a
 bounded diagnostic run, `DEPTH_MAPPING_PROFILE=/absolute/path/to/output.pstats`

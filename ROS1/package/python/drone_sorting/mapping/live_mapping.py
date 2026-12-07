@@ -61,6 +61,10 @@ def decode_observation(depth, info, camera, drone, now, maximum_age):
 
 class DepthMappingNode:
     def __init__(self):
+        self.sensor_profile = rospy.get_param('~sensor_profile', 'camera')
+        if self.sensor_profile not in ('camera', 'fixed_lidar_rgbd'):
+            raise ValueError('unsupported_sensor_profile')
+        self.fixed_sensors = None
         defaults = MapSettings()
         settings = MapSettings(
             resolution=read_float('resolution', defaults.resolution),
@@ -83,6 +87,8 @@ class DepthMappingNode:
         self.default_heading = self.heading
         self.volume_scan = read_bool('volume_scan', False)
         self.coordinated_scan = read_bool('coordinated_scan', self.volume_scan)
+        if self.sensor_profile == 'fixed_lidar_rgbd':
+            self.volume_scan = self.coordinated_scan = False
         if self.coordinated_scan and not self.volume_scan:
             raise ValueError('coordinated_scan requires volume_scan')
         self.view_request = None
@@ -161,16 +167,20 @@ class DepthMappingNode:
         self.reset_subscriber = rospy.Subscriber(topics.COURSE_OBSERVATIONS, String, self.receive_course, queue_size=1)
         streams = [(topics.FORWARD_DEPTH_IMAGE,Image), (topics.FORWARD_CAMERA_INFO,CameraInfo),
                    (topics.FORWARD_CAMERA_POSE,PoseStamped), (topics.FORWARD_DRONE_POSE,PoseStamped)]
-        self.subscribers = [message_filters.Subscriber(topic,kind,queue_size=1,buff_size=2*1024*1024)
-                            for topic,kind in streams]
-        synchronized: List[message_filters.SimpleFilter] = list(self.subscribers)
-        if self.coordinated_scan:
-            self.view_filter = message_filters.SimpleFilter()
-            self.view_subscriber = rospy.Subscriber(topics.FORWARD_VIEW_CAPTURE, String,
-                                                   self.receive_view_capture, queue_size=5)
-            synchronized.append(self.view_filter)
-        self.synchronizer = message_filters.TimeSynchronizer(synchronized,queue_size=5)
-        self.synchronizer.registerCallback(self.receive_bundle)
+        if self.sensor_profile == 'fixed_lidar_rgbd':
+            from drone_sorting.mapping.fixed_sensors import FixedSensorInput
+            self.fixed_sensors = FixedSensorInput(self)
+        else:
+            self.subscribers = [message_filters.Subscriber(topic,kind,queue_size=1,buff_size=2*1024*1024)
+                                for topic,kind in streams]
+            synchronized: List[message_filters.SimpleFilter] = list(self.subscribers)
+            if self.coordinated_scan:
+                self.view_filter = message_filters.SimpleFilter()
+                self.view_subscriber = rospy.Subscriber(topics.FORWARD_VIEW_CAPTURE, String,
+                                                       self.receive_view_capture, queue_size=5)
+                synchronized.append(self.view_filter)
+            self.synchronizer = message_filters.TimeSynchronizer(synchronized,queue_size=5)
+            self.synchronizer.registerCallback(self.receive_bundle)
         self.request_timer = rospy.Timer(rospy.Duration(1), self.request_camera)
         rospy.on_shutdown(self.shutdown)
         self.request_camera()
@@ -179,6 +189,11 @@ class DepthMappingNode:
         # Repeat through ROS-TCP subscription/reconnection timing, not just once.
         with self.lock:
             if self.stopping:
+                return
+            if self.fixed_sensors is not None:
+                self.enabled_publisher.publish(Bool(False))
+                self.view_publisher.publish(String(''))
+                self.fixed_sensors.request()
                 return
             if self.scan_heading_received is not None and rospy.get_time()-self.scan_heading_received > 1.0:
                 self.heading = self.default_heading
@@ -231,6 +246,8 @@ class DepthMappingNode:
         except (ValueError,KeyError,TypeError):
             return
         with self.lock:
+            if self.fixed_sensors is not None:
+                self.fixed_sensors.receive_course(payload)
             if self.coordinated_scan and sequence != self.reset_sequence:
                 self.scan_session = uuid.uuid4().hex
                 self.scan_started_ms = max(int(time.time()*1000), self.scan_started_ms+1)
@@ -304,6 +321,9 @@ class DepthMappingNode:
                 self.latest_camera = None
                 self.problem = "course_reset"
                 self.reset_pending = False
+            if self.fixed_sensors is not None:
+                self.fixed_sensors.process(now, clock)
+                return
             with self.pending_lock:
                 bundle, self.pending = self.pending, None
                 pending_timing, self.pending_timing = self.pending_timing, None
@@ -433,6 +453,17 @@ class DepthMappingNode:
                   "accepted":self.accepted,"rejected":self.rejected,"superseded":self.superseded,
                   "occupied_cells":counts["occupied"],"free_cells":counts["free"],
                   "reset_sequence":self.reset_sequence}
+        if self.fixed_sensors is not None:
+            status['sensor_profile'] = self.sensor_profile
+            status['source_stamps'] = dict(self.fixed_sensors.stamps)
+            status['sensor_error'] = self.fixed_sensors.last_error
+            status['source_timing_ms'] = dict(self.fixed_sensors.source_timings)
+            with self.fixed_sensors.lock:
+                status['camera_part_arrivals'] = dict(self.fixed_sensors.received_parts)
+                status['completed_bundles'] = dict(self.fixed_sensors.completed_bundles)
+                status['superseded_by_source'] = dict(self.fixed_sensors.superseded_by_source)
+                status['incomplete_camera_bundles_evicted'] = self.fixed_sensors.incomplete_bundles
+                status['invalid_capture_metadata'] = self.fixed_sensors.invalid_metadata
         self.status_publisher.publish(String(json.dumps(status,allow_nan=False)))
         self.publish_plan(now, status, evidence, clock)
 
@@ -513,3 +544,5 @@ class DepthMappingNode:
             self.pending_ready.set()
             self.enabled_publisher.publish(Bool(False))
             self.view_publisher.publish(String(''))
+            if self.fixed_sensors is not None:
+                self.fixed_sensors.request(False)
