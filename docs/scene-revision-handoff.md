@@ -48,7 +48,20 @@ Caveats:
 
 ## Not done / needs the team
 
-- No Unity missing-reference check, live drone run, or screenshots recorded.
+- No live drone run recorded (missing-reference check and screenshots: see Visual pass).
 - ROS flight-height policy and M3/M4 walkthrough pending.
 - Racks inside both warehouses were not moved; zones are defined by markings and the existing layout.
 - The Unity-Skills package reference in `Packages/manifest.json` is local to one machine and was not committed.
+
+## Visual pass and check (second commit)
+
+- Containers: group A blue, group B red, with corrugation ribs, top/bottom rails, door ends and steel corner posts.
+- Inspection benches now render as tables (wood top, steel legs, lower shelf). Each keeps its original solid 2.4 x 0.9 x 0.9 box collider, so planning bounds are unchanged.
+- Walkway colour toned down to a muted safety green.
+- All visual detail has its collider disabled; the map export stays at 3164 shapes, the same as before this pass.
+- Editor check after the pass: 0 missing references, 0 missing scripts, 0 console errors.
+
+![Yard](images/scene-revision-yard.jpg)
+![Cargo group A](images/scene-revision-cargo-a.jpg)
+![Cargo group B](images/scene-revision-cargo-b.jpg)
+![Inspection bay](images/scene-revision-inspection.jpg)
