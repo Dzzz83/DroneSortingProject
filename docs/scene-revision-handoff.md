@@ -9,8 +9,6 @@ Unity (X, Y, Z) maps to ROS (X, Z, Y). All figures in metres, measured from the 
 - **Loading yard (Static loading yard root)**
   - Cargo group A at (20, 72) and cargo group B at (47, 104): two 6.13 x 2.59 x 2.44 containers each, 0.4 apart. Each container keeps its 6.13 x 2.59 x 2.44 box collider; the visible model is the Grab3D shipping container (group A blue tint, group B red tint).
   - Existing pallet stack and palletised cargo shifted 1.2 west (x 25 to 23.8) so the gap to the tall box stack is 6.0 instead of 5.0.
-  - 7 marked staging bays (4 west at x=7, 3 east at x=64), each with a tevy wrapped pallet load 0.80 x 1.30 x 1.20 m (below the 1.49 m carried envelope, scenery) and a fitted box collider.
-  - Pedestrian walkway linking both warehouses: painted path x 39.5-42.0 from Warehouse A front wall (z 67.3) to Warehouse B front wall (z 107.3), with zebra crossings x 37.0-42.0 into each doorway apron. Painted only (colliders disabled); 0.96 m from the forklift collider and 1.9 m from cargo group B at ground level.
 - **Warehouse A (Zone markings):** pickup station frame 5 x 5 at (34, 55); rack aisle edge lines x=27 and 33.5; cross aisle edge lines y=50.6 and 59.4.
 - **Warehouse B (Zone markings):** drop-off frame 5 x 5 at (34, 119.5); receiving bay (28, 114.5) with two wrapped pallet loads; inspection bay (48, 119) with two benches 2.4 x 0.9 x 0.9; rack aisle edge lines x=33.8 and 40.0.
 - No racks, doors, walls, drone, package, sensors, ROS components or landmarks were moved. Start, pickup and drop-off positions are unchanged.
@@ -63,7 +61,6 @@ Caveats:
 
 - Containers: group A blue, group B red, with corrugation ribs, top/bottom rails, door ends and steel corner posts.
 - Inspection benches now render as tables (wood top, steel legs, lower shelf). Each keeps its original solid 2.4 x 0.9 x 0.9 box collider, so planning bounds are unchanged.
-- Walkway colour toned down to a muted safety green.
 - All visual detail has its collider disabled; the map export stayed at 3164 shapes. After the asset swap it is 3155, because each pallet load is now one collider instead of two box colliders.
 - Editor check after the pass: 0 missing references, 0 missing scripts, 0 console errors.
 
@@ -72,4 +69,7 @@ Caveats:
 ![Cargo group B](images/scene-revision-cargo-b.jpg)
 ![Inspection bay](images/scene-revision-inspection.jpg)
 
+## Removed after review
+
+- The pedestrian walkway and the 7 yard staging bays with their pallet loads were removed at the team's request. The wrapped pallet load model is still used in the Warehouse B receiving bay.
 
