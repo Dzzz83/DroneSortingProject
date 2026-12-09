@@ -1,6 +1,20 @@
 <launch>
-    <rosparam command="load" file="$(find drone_sorting)/config/demo.yaml" />
-    <include file="$(find drone_sorting)/launch/perception.launch" />
-    <node pkg="drone_sorting" type="mission.py" name="camera_pickup" output="screen" />
-    <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" />
+    <arg name="config" default="$(find drone_sorting)/config/demo.yaml" />
+    <arg name="start_endpoint" default="true" />
+    <arg name="avoidance" default="" />
+    <arg name="require_course_feedback" default="false" />
+    <arg name="obstacle_timeout" default="0.0" />
+    <rosparam command="load" file="$(arg config)" />
+    <include file="$(find drone_sorting)/launch/perception.launch">
+        <arg name="start_endpoint" value="$(arg start_endpoint)" />
+    </include>
+    <node pkg="drone_sorting" type="mission.py" name="camera_pickup" output="screen">
+        <param if="$(eval arg('avoidance') != '')" name="avoidance_mode" value="$(arg avoidance)" />
+    </node>
+    <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen">
+        <param name="use_movement_requests" value="true" />
+        <param if="$(eval arg('avoidance') != '')" name="avoidance_mode" value="$(arg avoidance)" />
+        <param name="require_course_feedback" value="$(arg require_course_feedback)" />
+        <param name="obstacle_timeout" value="$(arg obstacle_timeout)" />
+    </node>
 </launch>

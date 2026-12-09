@@ -7,6 +7,7 @@ find_package(catkin REQUIRED COMPONENTS
   std_msgs
   sensor_msgs
   message_filters
+  nav_msgs
   tf2_msgs
 )
 
@@ -20,20 +21,25 @@ catkin_package(
     std_msgs
     sensor_msgs
     message_filters
+    nav_msgs
     tf2_msgs
 )
 
 # ROS executable nodes
 catkin_install_python(
   PROGRAMS
+    nodes/unity_endpoint.py
+    nodes/navigation_demo.py
+    nodes/depth_mapping.py
     nodes/motion_controller.py
     nodes/perception.py
     nodes/mission.py
+    nodes/dashboard.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
 # Install runtime configuration alongside launch files.
 install(
-  DIRECTORY launch config
+  DIRECTORY launch config web
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )

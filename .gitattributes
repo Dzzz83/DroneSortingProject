@@ -169,3 +169,12 @@ Packages/packages-lock.json linguist-generated
 
 # Exceptions for .asset files such as lightning pre-baking
 LightingData.asset     binary
+
+# Existing imported warehouse binaries and TMP font are stored directly in Git.
+# Keep their storage unchanged so fresh clones do not expect LFS pointers.
+Unity/Assets/UnityWarehouseSceneHDRP/**/*.fbx -filter -diff -merge -text
+Unity/Assets/UnityWarehouseSceneHDRP/**/*.png -filter -diff -merge -text
+Unity/Assets/UnityWarehouseSceneHDRP/**/*.exr -filter -diff -merge -text
+Unity/Assets/UnityWarehouseSceneHDRP/**/*.tga -filter -diff -merge -text
+Unity/Assets/UnityWarehouseSceneHDRP/**/*.tif -filter -diff -merge -text
+"Unity/Assets/TextMesh Pro/Fonts/LiberationSans.ttf" -filter -diff -merge -text

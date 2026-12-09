@@ -1,0 +1,8 @@
+<launch>
+    <!-- Observer only: no endpoint, mission, controller or command publishers. -->
+    <arg name="port" default="10002" />
+    <node pkg="drone_sorting" type="dashboard.py" name="course_dashboard" output="screen">
+        <rosparam command="load" file="$(find drone_sorting)/config/dashboard.yaml" />
+        <param name="port" value="$(arg port)" />
+    </node>
+</launch>

@@ -11,7 +11,7 @@ from drone_sorting.interfaces import ros_topics
 
 
 class DemoMonitor:
-    """Displays and verifies the end-to-end delivery mission."""
+    """Display the mission's result and action acknowledgements."""
 
     def __init__(self):
         self.last_phase = None
@@ -201,7 +201,8 @@ class DemoMonitor:
             flush=True,
         )
         print(
-            "[RESULT]  Pickup and drop acknowledgements confirmed",
+            "[RESULT]  Mission completion accepted; pickup/drop acknowledged. "
+            "Placement criteria are enforced by the selected mission profile.",
             flush=True,
         )
         print(

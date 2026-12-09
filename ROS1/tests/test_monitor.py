@@ -66,6 +66,13 @@ class DeliveryMonitorTests(unittest.TestCase):
         self.shutdown.assert_called_once()
         self.assertEqual(self.monitor.run(), 0)
 
+    def test_acknowledgements_alone_do_not_claim_mission_or_physical_success(self):
+        self.monitor._on_status(SimpleNamespace(data='PICKUP_DONE'))
+        self.monitor._on_status(SimpleNamespace(data='DROP_DONE'))
+        self.shutdown.assert_not_called()
+        messages = [str(call.args[0]) for call in self.print.call_args_list if call.args]
+        self.assertFalse(any('[MISSION] COMPLETE' in message for message in messages))
+
     def test_perception_rejection_is_visible_and_duplicate_is_suppressed(self):
         message = self.message(state='UNRELIABLE', reason='Observation exceeds perception freshness limit')
         self.monitor._on_perception(message)

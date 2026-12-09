@@ -1,0 +1,224 @@
+"""Validate measured motion, run correlation, stale feedback and bounded history."""
+import json
+import math
+from pathlib import Path
+import unittest
+
+from drone_sorting.dashboard.metrics import FlightMetrics
+from drone_sorting.dashboard.telemetry import Telemetry, load_course
+from drone_sorting.interfaces.run_observation import RunObservation
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def sample(sequence=0, elapsed=0., position=(34.,50.,3.), session="session", reset=0):
+    return Telemetry(session,reset,sequence,100.+elapsed,elapsed,elapsed,tuple(position),
+                     (0.,0.,0.,1.),"two_warehouse","revision")
+
+
+class DashboardMetricsTests(unittest.TestCase):
+    def setUp(self):
+        self.now=0.
+        self.metrics=FlightMetrics({},clock=lambda:self.now,utc_clock=lambda:100.+self.now)
+
+    def test_known_three_dimensional_distance_and_speed(self):
+        self.metrics.accept(sample())
+        self.now=.5
+        self.metrics.accept(sample(1,.5,(34.3,50.,3.4)))
+        result=self.metrics.snapshot()
+        self.assertAlmostEqual(result["distance_m"],.5)
+        self.assertAlmostEqual(result["speed_mps"],1.)
+        self.assertAlmostEqual(result["heading_deg"],90.)
+        self.assertAlmostEqual(result["vertical_speed_mps"],.8)
+
+    def test_pure_vertical_motion_has_no_horizontal_direction(self):
+        self.metrics.accept(sample())
+        self.metrics.accept(sample(1,.2,(34.,50.,3.2)))
+        self.assertIsNone(self.metrics.snapshot()["heading_deg"])
+
+    def test_stale_data_does_not_claim_zero_speed(self):
+        self.metrics.accept(sample())
+        self.now=.51
+        result=self.metrics.snapshot()
+        self.assertTrue(result["stale"])
+        self.assertEqual(result["motion"],"unavailable")
+        self.assertIsNone(result["speed_mps"])
+
+    def test_delayed_source_is_stale_even_when_just_received(self):
+        self.now=2.
+        self.metrics.accept(sample())
+        self.assertTrue(self.metrics.snapshot()["stale"])
+
+    def test_stale_physical_observation_cannot_confirm_delivery(self):
+        self.now=2.
+        self.metrics.accept(sample(1,2.))
+        run=RunObservation("delivery",(34,119.5,3),clock=lambda:2.)
+        run.bind(dict(unity_session_id="session",reset_sequence=0))
+        self.metrics.accept_workflow(dict(stamp=102.,run=run.snapshot("COMPLETE",True,102.)))
+        self.metrics.accept_course(dict(unity_session_id="session",reset_sequence=0,stamp_utc_s=100.,
+            delivered=True,package_attached=False,collision_observed=False,contact=""))
+        self.assertFalse(self.metrics.snapshot()["workflow"].get("delivery_confirmed",False))
+
+    def test_observed_startup_hold_is_not_mistaken_for_late_collection(self):
+        self.metrics.accept(sample())
+        run=RunObservation("navigation",(34,51,3),clock=lambda:0.)
+        run.bind(dict(unity_session_id="session",reset_sequence=0))
+        status=run.snapshot("NAVIGATING",True,100.)
+        for index in range(1,11):
+            self.now=index*.1
+            self.metrics.accept(sample(index,self.now))
+            self.metrics.accept_workflow(dict(stamp=100.+self.now,run=status))
+        self.assertFalse(self.metrics.snapshot()["distance_partial"])
+
+    def test_gaps_jumps_and_resets_do_not_inflate_distance(self):
+        self.metrics.accept(sample())
+        self.metrics.accept(sample(1,1.,(35.,50.,3.)))
+        self.metrics.accept(sample(2,1.1,(100.,50.,3.)))
+        result=self.metrics.snapshot()
+        self.assertEqual(result["distance_m"],0.)
+        self.assertTrue(result["distance_partial"])
+        self.assertEqual(len(result["trail"]),3)
+        self.metrics.accept(sample(3,1.2,reset=1))
+        self.assertEqual(self.metrics.snapshot()["distance_m"],0.)
+        self.assertFalse(self.metrics.accept(sample(4,1.3,reset=0)))
+
+    def test_new_play_at_reset_zero_rejects_retired_session(self):
+        self.metrics.accept(sample(reset=5))
+        self.assertTrue(self.metrics.accept(sample(session="new")))
+        self.assertFalse(self.metrics.accept(sample(10,5.,session="session",reset=6)))
+        self.assertEqual(self.metrics.snapshot()["trial"],("new",0))
+
+    def test_duplicate_and_nonprogressing_source_times_are_rejected(self):
+        self.metrics.accept(sample(1,.1))
+        self.assertFalse(self.metrics.accept(sample(1,.2)))
+        self.assertFalse(self.metrics.accept(sample(2,.1)))
+
+    def test_stop_hysteresis_and_distance_independent_of_display(self):
+        self.metrics.accept(sample())
+        self.metrics.accept(sample(1,.1,(34.,50.1,3.)))
+        for index in range(2,25):
+            self.metrics.accept(sample(index,index*.1,(34.,50.1,3.)))
+        self.assertEqual(self.metrics.snapshot()["motion"],"stationary")
+        self.assertAlmostEqual(self.metrics.snapshot()["distance_m"],.1)
+        self.assertLess(len(self.metrics.snapshot()["trail"][0]),5)
+
+    def test_milestones_freeze_and_reset_retains_original_run_identity(self):
+        clock=[0.]
+        observation=RunObservation("delivery",(34,119.5,3),clock=lambda:clock[0])
+        observation.bind(dict(unity_session_id="session",reset_sequence=0))
+        observation.snapshot("PICKUP",True,100.)
+        clock[0]=2.
+        observation.snapshot("TRAVEL_TO_DROPOFF",True,102.)
+        clock[0]=10.
+        observation.snapshot("DROPOFF",True,110.)
+        clock[0]=12.
+        result=observation.snapshot("COMPLETE",True,112.)
+        self.assertEqual(result["navigation_elapsed_wall_s"],8.)
+        self.assertEqual(result["elapsed_wall_s"],12.)
+        clock[0]=100.
+        self.assertEqual(observation.snapshot("COMPLETE",True,200.),result)
+        observation.bind(dict(unity_session_id="session",reset_sequence=1))
+        self.assertEqual(observation.identity,("session",0))
+
+    def test_wrong_run_status_and_unconfirmed_completion_are_not_success(self):
+        self.metrics.accept(sample())
+        run=RunObservation("delivery",(34,119.5,3),clock=lambda:0.)
+        run.bind(dict(unity_session_id="other",reset_sequence=0))
+        self.assertFalse(self.metrics.accept_workflow(dict(stamp=100.,run=run.snapshot("COMPLETE",True,100.))))
+        run.bind(dict(unity_session_id="session",reset_sequence=0),allow_reset=True)
+        self.assertTrue(self.metrics.accept_workflow(dict(stamp=100.,run=run.snapshot("COMPLETE",True,100.))))
+        self.assertFalse(self.metrics.snapshot()["workflow"].get("delivery_confirmed",False))
+        self.metrics.accept_course(dict(unity_session_id="session",reset_sequence=0,stamp_utc_s=100.,
+            delivered=True,package_attached=False,collision_observed=False,contact=""))
+        self.assertTrue(self.metrics.snapshot()["workflow"]["delivery_confirmed"])
+
+    def test_delivery_confirmation_is_recorded_without_a_viewer(self):
+        self.metrics.accept(sample())
+        run=RunObservation("delivery",(34,119.5,3),clock=lambda:0.)
+        run.bind(dict(unity_session_id="session",reset_sequence=0))
+        self.metrics.accept_workflow(dict(stamp=100.,run=run.snapshot("COMPLETE",True,100.)))
+        self.metrics.accept_course(dict(unity_session_id="session",reset_sequence=0,stamp_utc_s=100.,
+            delivered=True,package_attached=False,collision_observed=False,contact=""))
+        # The first viewer connects after Unity stopped; confirmation was already observed.
+        self.now=2.
+        self.assertTrue(self.metrics.snapshot()["workflow"].get("delivery_confirmed",False))
+
+    def test_invalid_workflow_start_does_not_replace_valid_state(self):
+        self.metrics.accept(sample())
+        run=RunObservation("navigation",(34,51,3),clock=lambda:0.)
+        run.bind(dict(unity_session_id="session",reset_sequence=0))
+        status=run.snapshot("NAVIGATING",True,100.)
+        self.metrics.accept_workflow(dict(stamp=100.,run=status))
+        invalid=dict(status,started_stamp_utc_s=float('nan'),stage="FAILED",terminal=True)
+        with self.assertRaises(ValueError):
+            self.metrics.accept_workflow(dict(stamp=100.,run=invalid))
+        result=self.metrics.snapshot()["workflow"]
+        self.assertEqual(result["stage"],"NAVIGATING")
+        json.dumps(result,allow_nan=False)
+
+    def test_avoidance_metadata_and_delivery_metrics_do_not_require_depth_diagnostics(self):
+        for mode in ('depth', 'heuristic', None):
+            with self.subTest(mode=mode):
+                self.setUp()
+                self.metrics.accept(sample())
+                run = RunObservation('delivery', (34, 119.5, 3), clock=lambda: self.now,
+                                     avoidance_mode=mode)
+                run.bind(dict(unity_session_id='session', reset_sequence=0))
+                status = run.snapshot('TRAVEL_TO_DROPOFF', True, 100.)
+                self.metrics.accept_workflow(dict(stamp=100., run=status))
+                invalid = dict(status, avoidance_mode='unknown')
+                with self.assertRaises(ValueError):
+                    self.metrics.accept_workflow(dict(stamp=100., run=invalid))
+                self.now = .2
+                self.metrics.accept(sample(1, .2, (34., 50.2, 3.)))
+                self.metrics.accept_workflow(dict(stamp=100.2, run=run.snapshot('COMPLETE', True, 100.2)))
+                self.metrics.accept_course(dict(unity_session_id='session', reset_sequence=0,
+                    stamp_utc_s=100.2, delivered=True, package_attached=False,
+                    collision_observed=False, contact=''))
+                result = self.metrics.snapshot()
+                self.assertEqual(result['workflow']['avoidance_mode'], mode)
+                self.assertTrue(result['workflow']['delivery_confirmed'])
+                self.assertAlmostEqual(result['workflow']['elapsed_wall_s'], .2)
+                self.assertAlmostEqual(result['workflow']['navigation_elapsed_wall_s'], .2)
+                self.assertAlmostEqual(result['distance_m'], .2)
+                self.assertIsNone(result['diagnostic'])
+
+    def test_motion_is_unknown_until_measured_again_after_a_gap(self):
+        self.metrics.accept(sample())
+        self.now=.1
+        self.metrics.accept(sample(1,.1,(34.,50.1,3.)))
+        self.assertEqual(self.metrics.snapshot()["motion"],"moving")
+        self.now=1.
+        self.metrics.accept(sample(2,1.,(34.,50.1,3.)))
+        result=self.metrics.snapshot()
+        self.assertEqual(result["motion"],"awaiting_motion")
+        self.assertIsNone(result["speed_mps"])
+
+    def test_long_fixture_retains_bounded_trail_and_full_distance(self):
+        for index in range(18001):
+            self.now=index*.05
+            self.metrics.accept(sample(index,self.now,(34.+index*.04,50.,3.)))
+        result=self.metrics.snapshot()
+        self.assertLessEqual(sum(map(len,result["trail"])),5000)
+        self.assertAlmostEqual(result["distance_m"],720.,places=6)
+        self.assertLess(len(json.dumps(result)),2*1024*1024)
+
+    def test_telemetry_validation_rejects_bad_fields(self):
+        valid=dict(schema_version=1,frame_id="warehouse",unity_session_id="session",reset_sequence=0,
+            sample_sequence=0,stamp_utc_s=100.,session_elapsed_s=0.,simulation_time_s=0.,
+            position=dict(x=34.,y=50.,z=3.),orientation=dict(x=0.,y=0.,z=0.,w=1.),
+            layout_id="two_warehouse",layout_revision="")
+        self.assertEqual(Telemetry.decode(json.dumps(valid)).position,(34.,50.,3.))
+        for name,value in (("schema_version",True),("reset_sequence",True),("session_elapsed_s",-1),
+                           ("position",[0,math.nan,3]),("orientation",[0,0,0,2]),("frame_id","unity")):
+            with self.subTest(field=name),self.assertRaises((ValueError,KeyError,TypeError)):
+                Telemetry.decode(json.dumps(dict(valid,**{name:value})))
+
+    def test_committed_map_resource_matches_validated_export(self):
+        path=ROOT/"ROS1/package/config/course_maps/two_warehouse.json"
+        course=load_course(path)
+        self.assertEqual(path.read_bytes(),(ROOT/"Unity/Assets/Resources/CourseMap.json").read_bytes())
+        self.assertEqual(course["landmarks"][0]["position"],dict(x=34.,y=50.,z=3.))
+        lintels=[shape for shape in course["shapes"] if shape["label"]=="Loading lintel"]
+        self.assertEqual(len(lintels),2)
+        self.assertTrue(all(shape["kind"]=="overhead" for shape in lintels))

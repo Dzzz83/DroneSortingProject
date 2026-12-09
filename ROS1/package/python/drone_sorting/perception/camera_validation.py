@@ -21,8 +21,8 @@ def validate_frame(rgb, depth, calibration, camera_pose):
         raise ValueError("Incorrect optical frame")
     if calibration.header.frame_id != rgb.header.frame_id or camera_pose.header.frame_id != "warehouse":
         raise ValueError("Calibration or pose frame mismatch")
-    if len({message.header.seq for message in (rgb, depth, calibration, camera_pose)}) != 1:
-        raise ValueError("Sequence numbers differ")
+    # rospy assigns independent per-topic sequence counters; exact acquisition
+    # timestamps identify a synchronized capture across these messages.
     if any(message.header.stamp != rgb.header.stamp for message in (depth, calibration, camera_pose)):
         raise ValueError("Acquisition timestamps differ")
     age = (rospy.Time.now() - rgb.header.stamp).to_sec()

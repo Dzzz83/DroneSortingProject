@@ -26,6 +26,7 @@ ROS1/logs/
 # Python generated files
 __pycache__/
 *.pyc
+node_modules/
 
 # OS files
 .DS_Store
@@ -33,6 +34,10 @@ Thumbs.db
 
 # Local agent guidance
 /AGENTS.md
+/.agents/
+
+# Local design metadata and runtime artifacts
+/.impeccable/
 
 # Unity crash reports
 mono_crash.*

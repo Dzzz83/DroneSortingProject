@@ -9,6 +9,20 @@ DETECTOR_DEVICE="${DETECTOR_DEVICE:-cpu}"
 ROS_CONTAINER="${ROS_CONTAINER:-ros-noetic}"
 ROS_RUNNER=(bash)
 
+configure_demo_profile() {
+    DEMO_LAUNCH=demo.launch
+    case "${DEMO_PROFILE:-warehouse}" in
+        warehouse) DEMO_SCENE=MainWarehouse; DEMO_CONFIG="$PROJECT_ROOT/ROS1/package/config/demo.yaml" ;;
+        course) DEMO_SCENE=TwoWarehouseDelivery; DEMO_CONFIG="$PROJECT_ROOT/ROS1/package/config/course.yaml" ;;
+        course-delivery)
+            DEMO_SCENE=TwoWarehouseDelivery
+            DEMO_CONFIG="$PROJECT_ROOT/ROS1/package/config/course_delivery.yaml"
+            DEMO_LAUNCH=course_delivery.launch
+            ;;
+        *) fail 'DEMO_PROFILE must be warehouse, course, or course-delivery.' ;;
+    esac
+}
+
 select_ros_environment() {
     case "${ROS_ENVIRONMENT:-auto}" in
         auto|native|distrobox) ;;
@@ -20,6 +34,26 @@ select_ros_environment() {
     [[ "${ROS_ENVIRONMENT:-auto}" != native ]] || fail 'Native ROS Noetic is missing.'
     command -v distrobox >/dev/null || fail 'Install ROS Noetic or Distrobox; see README Linux setup.'
     ROS_RUNNER=(distrobox enter --name "$ROS_CONTAINER" -- bash)
+}
+
+check_ros_python_dependencies() {
+    # Nodes use Noetic's system interpreter, independently of the host detector venv.
+    "${ROS_RUNNER[@]}" -c '/usr/bin/python3 -c "import numpy"' ||
+        fail 'NumPy is missing from the selected ROS environment. Run sudo apt-get update and sudo apt-get install -y python3-numpy inside that environment (omit sudo if root), then retry.'
+}
+
+check_dashboard_dependencies() {
+    local output status=0
+    output="$("${ROS_RUNNER[@]}" -c '
+        export PYTHONPATH="$1/ROS1/package/python:${PYTHONPATH:-}"
+        exec /usr/bin/python3 -m drone_sorting.dashboard.server --check
+    ' bash "$PROJECT_ROOT" 2>&1)" || status=$?
+    printf '%s\n' "$output"
+    if [[ -n "${DASHBOARD_DIAGNOSTIC_LOG:-}" ]]; then
+        python3 "$SCRIPT_DIR/../package/python/drone_sorting/dashboard/diagnostics.py" \
+            --log "$DASHBOARD_DIAGNOSTIC_LOG" event preflight "exit_status=$status; $output"
+    fi
+    ((status == 0)) || fail 'Dashboard preflight failed. Install python3-aiohttp in Noetic, check port 10002, and export the course map in Unity; see README.'
 }
 
 validate_camera_workspace() {

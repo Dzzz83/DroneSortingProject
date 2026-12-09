@@ -1,0 +1,258 @@
+# Architecture and data contracts
+
+ROS owns mission decisions and movement; Unity owns physical execution, sensing
+and package mechanics. The optional dashboard has no movement authority. Source
+paths in code spans are relative to the repository root.
+
+## Component ownership
+
+See the [project context index](project_context.md#ros-components-and-tests) for
+ROS modules, Unity components and their tests. The warehouse is a saved scene;
+some sensor and bridge components are installed when Play begins.
+`DeliveryRotor.cs` supplies rotor visuals, separate from movement execution.
+
+## Current Data Flow
+
+```mermaid
+flowchart LR
+    Sensor[Unity RGB-depth sensor] --> Perception[ROS perception]
+    Perception <--> Detector[YOLO detector service]
+    Perception --> Mission[ROS mission]
+    Mission --> Controller[ROS motion controller]
+    Depth[Unity physics depth and acquisition poses] --> Mapper[ROS local map and planner]
+    Mapper -->|Approved paths| Controller
+    Controller --> Drone[Unity drone]
+    Drone -->|Position and obstacle feedback| Controller
+    Drone -->|Position feedback| Mission
+    Mission -->|PICKUP / DROP| Packages[Unity package mechanics]
+    Packages -->|PICKUP_DONE / DROP_DONE| Mission
+    Drone -->|Physical telemetry| Observer[Optional ROS dashboard observer]
+    Mission -->|Run observations| Observer
+    Layout[Static course display export] --> Observer
+    Observer --> Browser[Local browser map and metrics]
+```
+
+| ROS topics | Data / purpose |
+| --- | --- |
+| `/drone/movement_request` | `String` JSON: authoritative ROS-only movement method, target, speed, issue time, package requirement and course run |
+| `/drone/{current_position,target_position,command_position}` | `geometry_msgs/Point`: feedback → mission target → applied movement |
+| `/drone/command_speed`, `/drone/travel_heading` | `Float32` speed and `Vector3` sensor heading |
+| `/drone/obstacle_distances` | `Float32MultiArray`, ordered seven-sensor distances |
+| `/drone/{package_action,package_action_status}` | `String` pickup/drop requests and physical-operation confirmations |
+| `/drone/{mission_state,pickup_trial_status}` | `String` public mission state and detailed guidance JSON |
+| `/drone/camera/{rgb/image_raw,depth/image_raw,camera_info,pose}` | RGB8, metric 32FC1 depth, calibration and camera pose |
+| `/drone/current_pose`, `/tf`, `/drone/package_candidates` | Drone pose, transforms and perception JSON |
+| `/drone/forward_camera/{rgb/image_raw,depth/image_raw,camera_info,pose,drone_pose}` | `Image` RGB8/32FC1 depth, `CameraInfo` calibration and `PoseStamped` camera/drone poses sharing a capture timestamp |
+| `/drone/forward_camera/range_max` | `Float32`: maximum optical-axis depth, 15 m |
+| `/drone/avoidance/{camera_enabled,camera_heading}` | `Bool` enable request and `Vector3` heading in ROS warehouse axes; XYZ supports six-direction sensing |
+| `/drone/avoidance/depth_view_request` | `String` JSON: mapper session/start time, course reset, request number and view index 0–23; empty selects legacy heading control |
+| `/drone/forward_camera/view_capture` | `String` JSON: echoed view request, producer capture sequence and acquisition seconds/nanoseconds; joined by exact timestamp with depth/calibration/poses |
+| `/drone/local_map/{occupied,free}` | Separate `sensor_msgs/PointCloud2` voxel centres in ROS `warehouse`; unknown cells are absent |
+| `/drone/local_map/status` | `String` JSON: observation age, processing time, cell counts, reset sequence and wait/rejection reason |
+| `/drone/telemetry` | Camera-independent physical pose, source clocks and session/reset/layout identity; [dashboard contract](operations.md#live-course-dashboard) |
+| `/drone/course/observations` | Physical attachment/delivery/contact and package position, with reset/session identity and acquisition time |
+
+Runtime node names `camera_pickup` and `package_perception` match the YAML sections.
+They are ROS identities; the readable entry points are `mission.py` and `perception.py`.
+Package perception synchronizes RGB, depth, calibration and camera pose by exact
+acquisition timestamp. Noetic assigns independent per-topic `header.seq` counters,
+so equality across those counters is not a capture-validity requirement. Frame,
+image layout, calibration, transform and freshness checks still apply. The detector
+must echo the RGB sequence from its own request; that request/response correlation
+is separate from camera bundle synchronization.
+Delivery failures publish terminal `FAILED` on `/drone/mission_state`; the detailed
+guidance JSON supplies the cause. The dashboard prioritizes that cause over
+planner hold diagnostics when the mission has failed.
+
+To read mission control, start at `DeliveryGuidance.update_command()`. It selects
+the active travel, pickup or dropoff handler; those handlers own their internal steps. Initial
+travel includes ascent and observation-point hover. Pickup owns selection, alignment,
+descent, attachment acknowledgement and lift. After verified pickup, the coordinator
+selects travel to the configured destination or the requested pickup-only hold.
+
+For movement execution, start at `MotionController._update_command()`: handle a
+course reset, accept the movement request, confirm execution readiness, check
+feedback, then use configured avoidance for `TRAVEL` or direct steps for `POSITION`.
+`HOLD` stops movement. The controller does not interpret pickup diagnostic phases.
+`TrajectoryExecution` owns STOP identity, retries, confirmation and execution timing;
+it produces messages and the controller alone publishes movement.
+
+The launchers set `use_movement_requests: true`. `/drone/movement_request` carries
+`mode` (`TRAVEL`, `POSITION`, `HOLD`), `target` (ROS X/Y horizontal, Z up, metres),
+`speed` (m/s), `issued_time` (ROS seconds), `requires_package` and `reset_sequence`.
+A request expires after 0.5 seconds; malformed requests stop movement, older issue
+times cannot replace newer instructions, and depth execution rejects other course
+runs. Full heuristic delivery enables `require_course_feedback`: its controller
+also rejects other runs, contact, missing required attachment and course feedback
+older than 0.5 s. `obstacle_timeout: 0.5` gates heuristic travel on valid, fresh
+seven-distance readings; precise positioning does not use that gate. Both options
+default to disabled for legacy workflows. Heuristic execution uses immediate point
+commands, with no depth mapper or trajectory queue. With trajectory execution enabled,
+method changes wait for confirmed stopping
+before switching. Target/speed and pickup-status topics remain diagnostic outputs
+for existing consumers; they
+cannot override movement requests. Without this option, the controller retains
+legacy target/speed input for standalone tools and configured travel avoidance.
+
+For heuristic recovery, the controller passes fresh physical pose and monotonic
+seconds through `PositionNavigation.observe_progress` to `HeuristicAvoidance`.
+The latter owns the credited best horizontal distance, eligible no-progress time
+and preferred side. A 0.5 m improvement credits progress; 30 seconds without it
+alternates the preference. Bypass-local clearing retains this travel-leg history;
+target/method/course resets clear it. Invalid/inactive intervals pause observation,
+while valid clearance holds still count. Command lead limits remain enforced after
+progress observation, so a stuck command frontier does not disable stall recovery.
+The command position remains the origin for movement stepping. Depth approval and
+precise positioning do not use this recovery rule.
+
+The controller owns three distinct ROS warehouse positions: `target_position` is
+the current mission destination, `current_position` is Unity's reported physical
+position, and `command_position` is the last position ROS commanded. Ordinary
+feedback never rewinds the command. Only a matching, fresh STOP acknowledgement
+can reanchor it to Unity's confirmed stopped position. Trajectory execution owns
+all pending STOP messages, retry times and command numbers; navigation owns bypass
+or path progress. Movement-method changes discard old paths through `discard_previous_path()`.
+
+A depth MOVE carries its own `PathApproval`; command preparation does not reread
+mutable follower status. A short remaining approval window waits without cancelling
+already valid queued motion. `local_goal_reached` also lets queued movement finish;
+other depth HOLDs request STOP. Existing plan/observation limits, execution expiry,
+course identities and command-lead limits are preserved.
+
+## Depth-based sensor and local map
+
+The forward camera is separate from the package camera: 320 × 240 RGB/depth at a
+requested 6 Hz, with a 90-degree lens and calibrated centre/corner origins 0.5 m
+below the drone root. Corner views sit 1.25 m behind and beside horizontal viewing
+direction; vertical views use a positive ROS-X offset. Calibration uses optical axes
+X right, Y down, Z forward; camera/drone poses use ROS `warehouse` coordinates
+(X/Y horizontal, Z up). Depth is optical-axis metres in [0.2, 15]. Positive infinity
+means no solid hit within the declared range; NaN means unsampled, invalid or too
+near. Forward depth measures Unity physics surfaces at every eighth row and
+column, shifting that measured grid by four pixels on alternate sweeps. ROS consumes
+both grids at stride four; other pixels remain NaN. Invisible solid collision proxies
+remain visible to sensing.
+Range queries detect mesh backfaces as well as front faces, using per-query
+settings rather than changing global collision behavior. This prevents triangle
+winding from making an opaque surface transparent to the simulated sensor.
+RGB still comes from the renderer. This avoids approving the empty-looking space
+inside conservative forklift collision boxes. Triggers and the drone's own
+colliders are excluded; an attached package remains an occluder. The package
+camera retains its existing rendered depth, settings and NaN convention.
+
+`WarehouseSetup` installs the forward sensor at runtime. It stays idle until a ROS
+consumer requests capture. Consumers should repeat enable/heading requests until
+frames arrive after startup or reconnection. Match bundles by acquisition timestamp,
+not independent per-topic sequence counters. Drone body renderers are hidden only
+during capture; carried-package geometry remains visible as a real occluder. Body
+meshes use a per-renderer CPU fallback so HDRP applies that mask reliably; original
+material properties are restored when the sensor is disabled.
+
+The local map uses 0.25 m voxels in a window approximately 16 × 16 × 6 m centred
+on the drone. Standalone mapping retains observations for 2 seconds; autonomous
+navigation and combined delivery use 6 seconds. ROS samples at stride four to
+consume both sparse measured ray grids. Finite returns mark occupied cells with a configurable 0.1 m
+surface uncertainty band and contribute free-ray evidence before the surface.
+Invalid samples, unseen regions and expired evidence remain unknown. Standalone
+mapping does not clear no-hit rays; the autonomous launches enable bounded
+positive-infinity no-hit evidence using the sensor's declared range.
+Occupied evidence takes priority until it expires. A free-ray cell does not
+certify clearance for the drone/package volume. Call `reset()` for a new trial.
+These defaults are map parameters, not validated flight-clearance margins.
+
+Autonomous volume scans now default to coordinated view requests. The mapper owns
+the six directions × two calibrated mounts × two actual ray grids; extra captures
+repeat the same requested view until integration advances it. Capture counters
+remain independent of ROS transport header counters. The mapper validates request
+identity, actual camera pose/direction and measured pixel grid. In coordinated
+mode it requests the next acquisition after integration, overlapping capture with
+planning while retaining only the newest matching bundle and enforcing the original
+freshness limits. Heading-only mapping retains its separate compatible path.
+
+For mapping-only launch, offline replay and profiling commands, see
+[mapping tools](operations.md#mapping-only-and-offline-replay).
+
+Edit `ROS1/package/config/depth_mapping.yaml` for resolution, horizontal/vertical
+window radii, history age, uncertainty margin, pixel stride, accepted observation
+age, update rate and camera heading (ROS horizontal X/Y). The default map loop is
+4 Hz and accepts observations no older than 0.5 s. Camera requests repeat at 1 Hz
+through startup/reconnection. Synchronization uses acquisition timestamps, not
+per-topic sequence numbers. There is one replaceable pending bundle; newer complete
+observations supersede pending work instead of creating a processing backlog.
+
+Inspect `/drone/local_map/status` with `rostopic echo`. If RViz is available, set
+Fixed Frame to `warehouse` and add PointCloud2 displays for the occupied/free
+topics. Point positions are voxel centres. Clouds are evaluated at their header
+stamp; status separately reports the last accepted observation's age. `ACTIVE`
+means the input is being mapped, not that a route is safe. Free cells remain
+sampled-ray evidence, not clearance for the drone/package volume.
+
+When input stops, status becomes `WAITING` with `stale_observation`. Both clouds
+continue publishing and become empty as evidence exceeds the configured history age.
+A changed course `reset_sequence` clears the map and pending observations; captures
+preceding the received reset are rejected. Recovery after an input gap longer
+than the configured gap limit starts a fresh history (the evidence lifetime for
+volume scans, otherwise the accepted observation age). Course observations
+supply reset identity and attachment state. Attachment selects the unloaded or
+carried planner envelope; package positions and course obstacle geometry are not
+perception inputs for mapping or route selection.
+
+## Dashboard telemetry and transport
+
+The observer subscribes to physical telemetry, structured workflow/course feedback
+and planner status, not images or voxel clouds. It never publishes commands.
+
+| Payload | Current contract |
+| --- | --- |
+| `/drone/telemetry` (`std_msgs/String`) | Version 1 JSON; `frame_id=warehouse`; Unity session/reset/sample identity; layout ID/revision; UTC acquisition `stamp_utc_s`; monotonic `session_elapsed_s`; `simulation_time_s`; physical root `position` and body `orientation` in the ROS basis. |
+| `/drone/course/observations` | Physical package/contact/delivery observations with `unity_session_id`, `reset_sequence` and acquisition `stamp_utc_s`. |
+| `/drone/pickup_trial_status`, `/drone/navigation/status` | Existing diagnostics plus structured `run`: producer/session/reset identity, workflow/stage, final destination, accepted-start stamp, monotonic wall durations and terminal flag. Navigation also supplies `stamp`. |
+
+Unity nominally publishes telemetry every 0.05 s using unscaled time, with one
+current sample per frame and no catch-up burst after a stall. New Play sessions
+and physical resets have separate identities. Validation rejects unsupported
+versions, nonfinite values, invalid orientation, duplicate/out-of-order samples,
+old sessions/resets and regressing source clocks. Reconnection alone is not a
+new physical trial.
+
+ROS producers record start, navigation-stage and terminal milestones when their
+existing state machines change, independently of browser polling. Terminal
+durations freeze; late subscribers can recover milestones, but not unobserved
+distance. Matching physical delivery confirmation is retained even without a
+viewer. A dashboard reset does not restart a failed combined mission.
+
+The same-origin loopback server exposes `/`, `/assets/`, `/api/course`,
+`/api/snapshot` and `/ws`, with no command/reset API. It accepts at most two
+WebSocket clients, validates supplied origins, sends at most 10 updates/s and
+limits encoded snapshots to 2 MiB. A send exceeding one second disconnects that
+client without blocking ROS callbacks.
+
+Each socket begins with a full snapshot at revision 0. Later messages carry
+consecutive per-connection revisions, service/trial/layout identities and either
+a full trail or an append delta with segment/offset checks. Trial changes or
+non-appendable history send a replacement trail. The browser reconnects after
+missing revisions, a changed service or an invalid delta and receives fresh
+state. Active metrics live in the service, not the browser; restarting the
+service loses accumulated history and marks distance partial. Only the active
+trial and one previous summary are retained.
+
+Delivery run observations optionally carry `avoidance_mode` (`depth`, `heuristic`
+or `none`); absent/null remains compatible with older producers. The dashboard
+validates and preserves it in workflow snapshots and the trial label. Heuristic
+runs suppress depth planner diagnostics; physical telemetry and mission timing
+remain independent of the mapper.
+
+Distance accumulates accepted consecutive 3D physical displacements. Speed is
+the displacement sum over up to 12 recent source intervals; smoothing and trail
+simplification never change distance. Intervals above 0.5 s or jumps above
+`maximum_physical_speed × interval + 0.02 m` start a new segment and mark history
+partial. The configured 10 m/s plausibility bound is not a movement command or
+controller ceiling. After a gap, motion waits for a new measurement.
+
+Motion becomes moving above 0.05 m/s, or stationary after 0.3 s below 0.02 m/s.
+Horizontal direction is clockwise from +Y toward +X and is unavailable below
+0.02 m/s horizontal motion. Altitude is root ROS Z. Stale physical telemetry
+(after 0.5 s) dims the marker and makes derived motion unavailable. Display trail
+history is bounded to 5,000 vertices with segment breaks and omitted-history
+warnings. See [measurement rules](operations.md#live-course-dashboard) for
+navigation/delivery timer boundaries and operator-visible warnings.

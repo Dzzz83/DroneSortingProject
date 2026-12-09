@@ -26,6 +26,7 @@ camera_pickup:
   approach_clearance: 1.4
   lift_clearance: 1.0
   arrival_tolerance: 0.03
+  grasp_tolerance: 0.03
   association_radius: 0.25
   stability_tolerance: 0.04
   required_observations: 3

@@ -1,0 +1,29 @@
+name: ROS Python type checking
+on: [push, pull_request]
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    container: ros:noetic-ros-base-focal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install development prerequisites
+        run: |
+          apt-get update
+          apt-get install -y git python3.8-venv python3-numpy python3-aiohttp ros-noetic-message-filters ros-noetic-geometry-msgs ros-noetic-sensor-msgs ros-noetic-nav-msgs
+      - name: Fetch pinned ROS TCP endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_ROOT="$GITHUB_WORKSPACE"
+          source ROS1/scripts/internal/config.sh
+          mkdir -p "$(dirname "$ENDPOINT_SOURCE")"
+          git clone https://github.com/Unity-Technologies/ROS-TCP-Endpoint.git "$ENDPOINT_SOURCE"
+          git -C "$ENDPOINT_SOURCE" checkout --detach "$ENDPOINT_REVISION"
+          test "$(git -C "$ENDPOINT_SOURCE" rev-parse HEAD)" = "$ENDPOINT_REVISION"
+      - name: Install pinned type-check tooling
+        run: bash ROS1/scripts/setup_typecheck.sh
+      - name: Check ROS package and node entry points
+        run: bash ROS1/scripts/run_typecheck.sh

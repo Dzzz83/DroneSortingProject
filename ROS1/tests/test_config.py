@@ -40,6 +40,28 @@ class LinuxConfigurationTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('ROS_ENVIRONMENT must be', result.stderr)
 
+    def test_ros_numpy_check_uses_selected_runner_and_reports_missing_dependency(self):
+        with tempfile.TemporaryDirectory(prefix='ROS project ') as temporary:
+            root = Path(temporary)
+            runner = root / 'selected ROS runner.sh'
+            arguments = root / 'runner arguments'
+            runner.write_text('''#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$CHECK_ARGUMENTS"
+exit "$CHECK_STATUS"
+''')
+            for status in ('0', '1'):
+                with self.subTest(status=status):
+                    result = self.run_config(
+                        temporary, 'ROS_RUNNER=(bash "$CHECK_RUNNER"); check_ros_python_dependencies',
+                        CHECK_RUNNER=str(runner), CHECK_ARGUMENTS=str(arguments), CHECK_STATUS=status)
+                    self.assertEqual(result.returncode == 0, status == '0', result.stderr)
+                    invocation = arguments.read_text()
+                    self.assertIn('/usr/bin/python3', invocation)
+                    self.assertIn('import numpy', invocation)
+                    if status == '1':
+                        self.assertIn('python3-numpy', result.stderr)
+                        self.assertIn('selected ROS environment', result.stderr)
+
     def test_unfetched_lfs_asset_has_actionable_error(self):
         with tempfile.TemporaryDirectory() as temporary:
             asset = Path(temporary) / 'Unity/Assets/model.fbx'
@@ -74,14 +96,33 @@ class LinuxConfigurationTests(unittest.TestCase):
 
 
 class MissionConfigurationTests(unittest.TestCase):
+    def test_delivery_envelopes_contain_runtime_bounds_with_clearance_margins(self):
+        import yaml
+        profile = ROOT / 'ROS1/package/config/course_delivery_depth.yaml'
+        config = yaml.safe_load(profile.read_text())
+        unloaded = config['planner_envelope']
+        carried = config['planner_carried_envelope']
+        # Actual open-gripper and attached-package audits from the source scene.
+        for configured, measured in ((unloaded, (1.300, 1.293, 1.010, .522)),
+                                     (carried, (1.300, 1.150, 1.260, .522))):
+            self.assertEqual(len(configured), 4)
+            for extent, raw in zip(configured, measured):
+                self.assertGreaterEqual(extent + 1e-9, raw + .25)
+        self.assertTrue(all(loaded >= empty for loaded, empty in zip(carried, unloaded)))
+
     def test_supported_mission_settings_are_known_and_valid(self):
+        for profile in ('demo.yaml', 'course.yaml', 'course_delivery.yaml'):
+            with self.subTest(profile=profile):
+                self.check_mission_settings(profile)
+
+    def check_mission_settings(self, profile):
         # Validate editable configuration without requiring it to equal Python fallbacks.
         from dataclasses import fields
         import math
         import yaml
         from drone_sorting.mission.delivery_guidance import DeliverySettings, ObservationAccessSettings
         from drone_sorting.mission.pickup_guidance import PickupSettings
-        config = yaml.safe_load((ROOT / 'ROS1/package/config/demo.yaml').read_text())
+        config = yaml.safe_load((ROOT / 'ROS1/package/config' / profile).read_text())
         mission = config['camera_pickup']
         known_fields = set()
         for kind in (DeliverySettings, ObservationAccessSettings, PickupSettings):
@@ -92,7 +133,12 @@ class MissionConfigurationTests(unittest.TestCase):
             if kind is PickupSettings:
                 self.assertTrue(all(isinstance(value, (int, float)) and math.isfinite(value) and value > 0
                                     for value in values.values()))
-        self.assertEqual(set(mission), known_fields)
+        optional_options = {'stop_after_pickup', 'navigate_after_pickup', 'require_delivery_confirmation'}
+        for name in optional_options:
+            self.assertIsInstance(mission.get(name, False), bool)
+        if mission.get('require_delivery_confirmation', False):
+            self.assertGreater(mission.get('delivery_confirmation_timeout', 10), mission['settle_time'])
+        self.assertEqual(set(mission) - optional_options - {'delivery_confirmation_timeout'}, known_fields)
 
 
 if __name__ == '__main__':

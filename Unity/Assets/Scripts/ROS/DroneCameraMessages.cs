@@ -21,6 +21,7 @@ public static class DroneCameraMessages
         public PoseStampedMsg DronePose;
         public PoseStampedMsg CameraPose;
         public TFMessageMsg Transforms;
+        public StringMsg ViewCapture;
     }
 
     public static TimeMsg UtcStamp()
@@ -31,23 +32,31 @@ public static class DroneCameraMessages
     }
 
     public static Bundle Build(RgbDepthFrame frame, Camera camera, Vector3 dronePosition,
-        Quaternion droneRotation, uint sequence, TimeMsg stamp)
+        Quaternion droneRotation, uint sequence, TimeMsg stamp, string opticalFrame = OpticalFrame)
+        => BuildCore(frame, camera, dronePosition, droneRotation, sequence, stamp, opticalFrame, true);
+
+    // Navigation depth has no RGB acquisition. Never fabricate or publish an RGB image.
+    public static Bundle BuildDepth(RgbDepthFrame frame, Camera camera, Vector3 dronePosition,
+        Quaternion droneRotation, uint sequence, TimeMsg stamp, string opticalFrame = OpticalFrame)
+        => BuildCore(frame, camera, dronePosition, droneRotation, sequence, stamp, opticalFrame, false);
+
+    static Bundle BuildCore(RgbDepthFrame frame, Camera camera, Vector3 dronePosition,
+        Quaternion droneRotation, uint sequence, TimeMsg stamp, string opticalFrame, bool includeRgb)
     {
         int pixelCount = checked(frame.Width * frame.Height);
-        if (frame.Rgb.Length != pixelCount * 3 || frame.DepthMetres.Length != pixelCount)
+        if (frame.DepthMetres.Length != pixelCount ||
+            (includeRgb && (frame.Rgb == null || frame.Rgb.Length != pixelCount * 3)))
             throw new ArgumentException("Frame dimensions do not match its pixel arrays.");
 
         byte[] depthBytes = new byte[pixelCount * sizeof(float)];
         Buffer.BlockCopy(frame.DepthMetres, 0, depthBytes, 0, depthBytes.Length);
-        var opticalHeader = new HeaderMsg(sequence, stamp, OpticalFrame);
+        var opticalHeader = new HeaderMsg(sequence, stamp, opticalFrame);
         Vector3 bodyPosition = ToRosWorld(dronePosition);
         Vector3 cameraPosition = ToRosWorld(frame.CameraPosition);
 
         // Swapping world Y/Z reflects handedness. Convert basis vectors, not
         // quaternion components. Body axes: forward=-Unity Z, left=Unity X, up=Y.
-        Quaternion bodyRotation = Quaternion.LookRotation(
-            ToRosWorld(droneRotation * Vector3.up),
-            ToRosWorld(droneRotation * Vector3.right));
+        Quaternion bodyRotation = ToRosBodyRotation(droneRotation);
         // Optical axes: right=Unity X, down=-Unity Y, forward=Unity Z.
         Quaternion opticalRotation = Quaternion.LookRotation(
             ToRosWorld(frame.CameraRotation * Vector3.forward),
@@ -56,8 +65,8 @@ public static class DroneCameraMessages
 
         return new Bundle
         {
-            Rgb = new ImageMsg(opticalHeader, (uint)frame.Height, (uint)frame.Width,
-                "rgb8", 0, (uint)(frame.Width * 3), frame.Rgb),
+            Rgb = includeRgb ? new ImageMsg(opticalHeader, (uint)frame.Height, (uint)frame.Width,
+                "rgb8", 0, (uint)(frame.Width * 3), frame.Rgb) : null,
             Depth = new ImageMsg(opticalHeader, (uint)frame.Height, (uint)frame.Width,
                 "32FC1", (byte)(BitConverter.IsLittleEndian ? 0 : 1),
                 (uint)(frame.Width * sizeof(float)), depthBytes),
@@ -67,7 +76,7 @@ public static class DroneCameraMessages
             Transforms = new TFMessageMsg(new[]
             {
                 Transform(WorldFrame, BodyFrame, bodyPosition, bodyRotation, sequence, stamp),
-                Transform(BodyFrame, OpticalFrame, inverseBody * (cameraPosition - bodyPosition),
+                Transform(BodyFrame, opticalFrame, inverseBody * (cameraPosition - bodyPosition),
                     inverseBody * opticalRotation, sequence, stamp),
             }),
         };
@@ -76,6 +85,13 @@ public static class DroneCameraMessages
     public static Vector3 ToRosWorld(Vector3 unityPosition)
     {
         return new Vector3(unityPosition.x, unityPosition.z, unityPosition.y);
+    }
+
+    public static Quaternion ToRosBodyRotation(Quaternion unityRotation)
+    {
+        // ROS body axes: forward=-Unity Z, left=Unity X, up=Unity Y.
+        return Quaternion.LookRotation(ToRosWorld(unityRotation * Vector3.up),
+            ToRosWorld(unityRotation * Vector3.right));
     }
 
     private static CameraInfoMsg Calibration(Camera camera, int width, int height, HeaderMsg header)

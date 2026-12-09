@@ -1,0 +1,20 @@
+# Private depth_mapping parameters. ROS warehouse X/Y horizontal, Z up; metres/seconds.
+resolution: 0.25
+radius: 8.0
+vertical_radius: 3.0
+maximum_age: 6.0
+surface_margin: 0.1
+pixel_stride: 4
+maximum_observation_age: 0.5
+update_rate: 8.0
+camera_heading: [0.0, 1.0]
+# Runtime audit: unloaded [1.300, 1.293, 1.010, 0.522], attached
+# [1.300, 1.150, 1.260, 0.522]. Round horizontal extents up and add
+# at least 0.25 m on every side. Loaded bounds also contain the open gripper.
+# Format: [ROS X half-extent, ROS Y half-extent, below root, above root] (metres)
+planner_max_expansions: 4000
+planner_envelope: [1.55, 1.55, 1.26, 0.772]
+planner_carried_envelope: [1.55, 1.55, 1.51, 0.772]
+# Solid package collider: 0.60 m cube, centre 0.95 m below the root.
+# ROS-relative X min/max, Y min/max, Z min/max; no navigation clearance margin.
+carried_package_box: [-0.30, 0.30, -0.30, 0.30, -1.25, -0.65]

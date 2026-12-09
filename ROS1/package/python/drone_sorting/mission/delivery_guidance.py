@@ -1,9 +1,12 @@
-"""Extend camera pickup with one configured delivery destination, without ground truth."""
+"""Coordinate travel, pickup and existing dropoff without Unity ground truth."""
 
 import math
 from dataclasses import dataclass
 
-from drone_sorting.mission.pickup_guidance import PickupGuidance, distance
+from drone_sorting.mission.pickup_guidance import PickupGuidance
+from drone_sorting.mission.travel_guidance import TravelGuidance
+from drone_sorting.mission.dropoff_guidance import DropoffGuidance
+from drone_sorting.navigation.guidance import NavigationGuidance
 
 
 @dataclass
@@ -45,107 +48,178 @@ class ObservationAccessSettings:
             raise ValueError("Observation access limits must be positive")
 
 
-class DeliveryGuidance(PickupGuidance):
-    """Optionally fly to observation, then pick up, carry, and release one package."""
+class DeliveryGuidance:
+    """Own the mission sequence; each handler owns only its active operation.
 
-    DELIVERY_PHASES = ("CARRY_ASCEND", "CARRY", "LOWER", "WAIT_FOR_DROP", "SETTLE", "COMPLETE")
+    Detailed phase names remain diagnostic output. Movement selection uses the
+    explicit movement field, never those names or a history of status messages.
+    """
 
-    def __init__(self, pickup_settings=None, delivery_settings=None, access_settings=None):
-        super().__init__(pickup_settings)
+    def __init__(self, pickup_settings=None, delivery_settings=None, access_settings=None,
+                 stop_after_pickup=False, navigate_after_pickup=False,
+                 require_delivery_confirmation=False, delivery_confirmation_timeout=10.0):
+        self.pickup = PickupGuidance(pickup_settings)
         self.delivery = delivery_settings or DeliverySettings()
-        self.carry_start = None
         self.access = access_settings
-        self.ascent_target = None
-        self.hover_started = None
-        self.observation_ready_at = None
-        if self.access is not None:
-            self.phase = "ASCEND_TO_OBSERVATION"
+        self.stop_after_pickup = stop_after_pickup
+        self.navigate_after_pickup = navigate_after_pickup
+        self.require_delivery_confirmation = require_delivery_confirmation
+        self.stage = "TRAVEL_TO_PICKUP" if access_settings else "PICKUP"
+        self.reason = None
+        self.pickup_started_time = None
+        self.travel = None
+        if access_settings:
+            access = access_settings
+            self.travel = TravelGuidance(
+                (access.observation_x, access.observation_y, access.observation_height),
+                speed=access.access_speed, timeout=access.access_timeout,
+                arrival_tolerance=self.pickup.settings.arrival_tolerance,
+                ascent_phase="ASCEND_TO_OBSERVATION", travel_phase="GO_TO_OBSERVATION",
+                hover_phase="HOVER", hover_time=access.hover_time)
+        self.navigation = None
+        if navigate_after_pickup:
+            settings = self.delivery
+            self.navigation = NavigationGuidance(
+                (settings.dropoff_x, settings.dropoff_y, settings.carry_height),
+                timeout=settings.travel_timeout)
+        self.dropoff = DropoffGuidance(
+            self.delivery, self.pickup.settings.arrival_tolerance,
+            require_delivery_confirmation=require_delivery_confirmation,
+            delivery_confirmation_timeout=delivery_confirmation_timeout)
+
+    @property
+    def center(self):
+        return self.pickup.center
+
+    @property
+    def phase(self):
+        """Existing diagnostic phase, independent of the movement interface."""
+        if self.stage in ("FAILED", "COMPLETE", "HOLD_AT_DROPOFF"):
+            return self.stage
+        if self.stage == "PICKUP" or self.stage == "HOLD_AFTER_PICKUP":
+            return self.pickup.phase
+        if self.stage == "DROPOFF":
+            return self.dropoff.phase
+        if self.stage == "TRAVEL_TO_DROPOFF" and self.navigation is not None:
+            return "NAVIGATE_TO_DROPOFF"
+        return self.travel.phase if self.travel is not None else "OBSERVE"
+
+    def fail(self, reason):
+        # Preserve the first failure cause and a completed mission's final result.
+        if self.stage in ("FAILED", "COMPLETE"):
+            return
+        self.stage, self.reason = "FAILED", reason
 
     def observe(self, payload, now):
-        if self.phase in ("ASCEND_TO_OBSERVATION", "GO_TO_OBSERVATION", "HOVER"):
+        if self.stage != "PICKUP":
             return
-        if self.observation_ready_at is not None:
+        if self.pickup_started_time is not None:
             stamp = payload.get("stamp", {})
             acquired = stamp.get("secs", 0) + stamp.get("nsecs", 0) / 1e9
-            if acquired < self.observation_ready_at:
-                self.invalidate_observation()
+            if acquired < self.pickup_started_time:
+                self.pickup.invalidate_observation()
                 return
-        super().observe(payload, now)
+        self.pickup.observe(payload, now)
 
-    def access_command(self, position, now):
-        settings = self.access
-        if self.phase_started is None:
-            self.phase_started = now
-        if self.ascent_target is None:
-            self.ascent_target = (position[0], position[1], settings.observation_height)
-        observation = (settings.observation_x, settings.observation_y, settings.observation_height)
-        target = self.ascent_target if self.phase == "ASCEND_TO_OBSERVATION" else observation
-        speed = settings.access_speed
-        if now - self.phase_started > settings.access_timeout:
-            self.transition("FAILED", now, "observation_access_timeout")
-            target, speed = position, 0.0
-        elif distance(position, target) <= self.settings.arrival_tolerance:
-            speed = 0.0
-            if self.phase == "ASCEND_TO_OBSERVATION":
-                self.transition("GO_TO_OBSERVATION", now)
-            elif self.phase == "GO_TO_OBSERVATION":
-                self.transition("HOVER", now)
-                self.hover_started = now
-            elif self.hover_started is None:
-                self.hover_started = now
-            elif now - self.hover_started >= settings.hover_time:
-                self.observation_ready_at = now
-                self.transition("OBSERVE", now)
-        elif self.phase == "HOVER":
-            # Require continuous arrival tolerance before enabling package selection.
-            self.hover_started = None
-        return {"target": target, "speed": speed, "action": "", "phase": self.phase, "reason": self.reason}
+    def invalidate_observation(self):
+        self.pickup.invalidate_observation()
 
     def acknowledge(self, status, now):
-        if self.phase == "WAIT_FOR_DROP" and status == "DROP_DONE":
-            self.transition("SETTLE", now)
-        else:
-            super().acknowledge(status, now)
+        if self.stage == "PICKUP":
+            self.pickup.acknowledge(status, now)
+        elif self.stage == "DROPOFF":
+            self.dropoff.acknowledge(status, now)
 
-    def tick(self, position, now):
-        if self.phase in ("ASCEND_TO_OBSERVATION", "GO_TO_OBSERVATION", "HOVER"):
-            return self.access_command(position, now)
-        if self.phase not in self.DELIVERY_PHASES:
-            command = super().tick(position, now)
-            if self.phase == "VERIFIED":
-                # Pickup has reached its lift target. Ascend vertically before lateral travel.
-                self.carry_start = (position[0], position[1], self.delivery.carry_height)
-                self.transition("CARRY_ASCEND", now)
-                command["phase"] = self.phase
-                command["target"], command["speed"] = position, 0.0
-            return command
+    def _hold_command(self, position):
+        return {"target": position, "speed": 0.0, "action": "", "phase": self.phase,
+                "reason": self.reason, "movement": "HOLD", "requires_package": False}
 
-        settings = self.delivery
-        target, speed, action = position, 0.0, ""
-        elapsed = now - self.phase_started
-        if self.phase == "COMPLETE":
-            pass
-        elif self.phase == "SETTLE":
-            # DROP_DONE confirms release, not placement. The physical evaluator checks settling.
-            if elapsed >= settings.settle_time:
-                self.transition("COMPLETE", now)
-        elif elapsed > (settings.drop_timeout if self.phase == "WAIT_FOR_DROP" else settings.travel_timeout):
-            self.transition("FAILED", now, "drop_timeout" if self.phase == "WAIT_FOR_DROP" else "delivery_timeout")
-        elif self.phase == "WAIT_FOR_DROP":
-            pass
-        else:
-            if self.phase == "CARRY_ASCEND":
-                target, speed, next_phase = self.carry_start, settings.carry_speed, "CARRY"
-            elif self.phase == "CARRY":
-                target = (settings.dropoff_x, settings.dropoff_y, settings.carry_height)
-                speed, next_phase = settings.carry_speed, "LOWER"
+    def _start_delivery_travel(self, now):
+        self.stage = "TRAVEL_TO_DROPOFF"
+        if self.navigation is None:
+            settings = self.delivery
+            self.travel = TravelGuidance(
+                (settings.dropoff_x, settings.dropoff_y, settings.carry_height),
+                speed=settings.carry_speed, timeout=settings.travel_timeout,
+                arrival_tolerance=self.pickup.settings.arrival_tolerance,
+                ascent_phase="CARRY_ASCEND", travel_phase="CARRY")
+            self.travel.phase_started = now
+
+    def update_command(self, position, now, delivery_confirmed=False):
+        if self.stage in ("FAILED", "COMPLETE", "HOLD_AFTER_PICKUP", "HOLD_AT_DROPOFF"):
+            return self._hold_command(position)
+        if self.stage == "TRAVEL_TO_PICKUP":
+            return self._travel_to_pickup(position, now)
+        if self.stage == "PICKUP":
+            return self._pick_up(position, now)
+        if self.stage == "TRAVEL_TO_DROPOFF":
+            return self._travel_to_dropoff(position, now)
+        if self.stage == "DROPOFF":
+            return self._drop_off(position, now, delivery_confirmed)
+        raise RuntimeError("Unknown mission stage: " + self.stage)
+
+    def _travel_to_pickup(self, position, now):
+        travel = self.travel
+        if travel is None:
+            raise RuntimeError("Travel to pickup needs observation access settings")
+        command = travel.update_command(position, now)
+        if travel.failure_reason:
+            self.fail(travel.failure_reason)
+            return self._hold_command(position)
+        if travel.is_finished:
+            self.stage = "PICKUP"
+            self.pickup_started_time = now
+            self.pickup.transition("OBSERVE", now)
+            return self._hold_command(position)
+        return dict(command, movement="TRAVEL", requires_package=False)
+
+    def _pick_up(self, position, now):
+        command = self.pickup.update_command(position, now)
+        if self.pickup.phase == "FAILED":
+            self.fail(self.pickup.reason)
+            return self._hold_command(position)
+        if self.pickup.phase == "VERIFIED":
+            if self.stop_after_pickup and not self.navigate_after_pickup:
+                self.stage = "HOLD_AFTER_PICKUP"
             else:
-                target = (settings.dropoff_x, settings.dropoff_y, settings.release_height)
-                speed, next_phase = settings.lowering_speed, "WAIT_FOR_DROP"
-            if distance(position, target) <= self.settings.arrival_tolerance:
-                self.transition(next_phase, now)
-                target, speed = position, 0.0
-                if next_phase == "WAIT_FOR_DROP":
-                    action = "DROP"
-        return {"target": target, "speed": speed, "action": action,
-                "phase": self.phase, "reason": self.reason}
+                self._start_delivery_travel(now)
+            # One stopped update before the next operation supplies its target.
+            return self._hold_command(position)
+        return dict(command, movement="POSITION", requires_package=(
+            self.require_delivery_confirmation and self.pickup.phase == "LIFT"))
+
+    def _travel_to_dropoff(self, position, now):
+        if self.navigation is not None:
+            target, status = self.navigation.update(now)
+            if status["state"] == "FAILED":
+                self.fail(status["reason"])
+                return self._hold_command(position)
+            if status["state"] == "ARRIVED":
+                self.stage, self.reason = "HOLD_AT_DROPOFF", "destination_reached"
+                return self._hold_command(position)
+            return {"target": position if target is None else target,
+                    "speed": 0.0 if target is None else self.delivery.carry_speed,
+                    "action": "", "phase": self.phase, "reason": status["reason"],
+                    "movement": "TRAVEL", "requires_package": True}
+        travel = self.travel
+        if travel is None:
+            raise RuntimeError("Delivery travel was not initialized")
+        command = travel.update_command(position, now)
+        if travel.failure_reason:
+            self.fail(travel.failure_reason)
+            return self._hold_command(position)
+        if travel.is_finished:
+            self.stage = "DROPOFF"
+            self.dropoff.phase_started = now
+            return self._hold_command(position)
+        return dict(command, movement="TRAVEL", requires_package=True)
+
+    def _drop_off(self, position, now, delivery_confirmed):
+        command = self.dropoff.update_command(position, now, delivery_confirmed)
+        if self.dropoff.phase == "FAILED":
+            self.fail(self.dropoff.reason)
+            return self._hold_command(position)
+        if self.dropoff.phase == "COMPLETE":
+            self.stage = "COMPLETE"
+        return dict(command, movement="POSITION", requires_package=(
+            self.require_delivery_confirmation and self.dropoff.phase == "LOWER"))

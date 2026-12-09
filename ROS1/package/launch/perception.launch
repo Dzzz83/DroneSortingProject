@@ -1,7 +1,8 @@
 <launch>
     <!-- Read-only perception: no mission, motion, or gripper command publisher. -->
     <arg name="detector_port" default="10001" />
-    <include file="$(find ros_tcp_endpoint)/launch/endpoint.launch">
+    <arg name="start_endpoint" default="true" />
+    <include if="$(arg start_endpoint)" file="$(find drone_sorting)/launch/unity_endpoint.launch">
         <arg name="tcp_ip" value="0.0.0.0" />
         <arg name="tcp_port" value="10000" />
     </include>

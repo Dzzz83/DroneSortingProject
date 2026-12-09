@@ -1,9 +1,11 @@
+import io
 import struct
 import unittest
 from unittest.mock import patch
 
 try:
     import rospy
+    from rospy.msg import serialize_message
     from geometry_msgs.msg import PoseStamped
     from sensor_msgs.msg import CameraInfo, Image
     from drone_sorting.perception.camera_validation import validate_frame
@@ -36,14 +38,27 @@ class CameraStreamContractTests(unittest.TestCase):
     def test_valid_frame(self):
         self.validate()
 
+    def test_valid_capture_after_ros_assigns_independent_topic_sequences(self):
+        for message, transport_sequence in zip(self.messages, (275, 275, 273, 273)):
+            buffer = io.BytesIO()
+            serialize_message(buffer, transport_sequence, message)
+            # Deserialize the wire payload, excluding ROS's four-byte length prefix.
+            message.deserialize(buffer.getvalue()[4:])
+        self.assertEqual([message.header.seq for message in self.messages],
+                         [275, 275, 273, 273])
+        self.validate()
+
     def test_missing_centre_depth_is_valid_sensor_data(self):
         self.depth.data = struct.pack("<4f", 1, 2, 3, float("nan"))
         self.validate()
 
     def test_reject_unsynchronized_timestamp(self):
-        self.depth.header.stamp = rospy.Time(99, 0)
-        with self.assertRaises(ValueError):
-            self.validate()
+        for message in (self.depth, self.info, self.pose):
+            with self.subTest(message_type=type(message).__name__):
+                message.header.stamp = rospy.Time(100, 1)
+                with self.assertRaisesRegex(ValueError, "Acquisition timestamps differ"):
+                    self.validate()
+                message.header.stamp = rospy.Time(100, 0)
 
     def test_reject_bad_encoding(self):
         self.rgb.encoding = "bgr8"

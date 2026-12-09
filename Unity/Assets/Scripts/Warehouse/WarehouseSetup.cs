@@ -21,10 +21,13 @@ public static class WarehouseSetup
 
         EnsureComponent<DroneCommandSubscriber>(drone);
         EnsureComponent<DroneStatePublisher>(drone);
+        if (drone.GetComponent<WarehouseCourse>() != null)
+            EnsureComponent<DroneTelemetryPublisher>(drone);
         EnsureComponent<DroneObstacleSensorPublisher>(drone);
         EnsureComponent<PackageActionBridge>(drone);
         DroneRgbCamera.EnsureOnDrone(drone);
         EnsureComponent<DroneCameraPublisher>(drone);
+        EnsureComponent<ForwardObstacleCamera>(drone);
 
         Rigidbody body = drone.GetComponent<Rigidbody>();
 
