@@ -56,6 +56,13 @@ start a fresh attempt.
 
 ### Two-warehouse course
 
+The saved scene now uses the revised S-detour layout. See [Plan A results](verification.md#plan-a-scene-integration--2026-12-11)
+for validated scene/package wiring and the evaluator-only route. A root-height
+band of 2.7–2.8 m is a geometric proposal for later navigation work; supported
+mission parameters still specify 3 m. Do not infer autonomous height enforcement
+or route clearance from the existing launcher defaults.
+
+
 Use `bash ROS1/scripts/run_demo.sh --course` after setup. This opens
 `TwoWarehouseDelivery` and loads `ROS1/package/config/course.yaml`; wait for
 `[READY]`, then press Play. ROS owns movement and package actions. The saved scene

@@ -15,6 +15,11 @@ This is a locator, not a replacement for applicable `AGENTS.md` instructions.
 [verification](verification.md) own detailed instructions, contracts and evidence;
 source and launch/configuration files define current behavior.
 
+[Plan A](PLAN_A.md) adopts the revised warehouse scene from `a9ac1a6` after the
+pushed source checkpoint `a947df0`. Its [integration results](verification.md#plan-a-scene-integration--2026-12-11)
+cover scene compatibility, not autonomous delivery. The existing sensor plan is
+preserved; the proposed lower transit band is not yet enforced by the controller.
+
 ## Overview and workflow entry points
 
 DroneSortingProject simulates a drone transporting packages between warehouse

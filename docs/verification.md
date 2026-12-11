@@ -15,6 +15,78 @@ repeatability claim is established.
 The combined depth profile now uses fixed LiDAR + package RGB-D sensing. Its
 coverage gate fails; earlier passes do not apply. See [limitations](LIMITATIONS.md).
 
+## Plan A scene integration — 2026-12-11
+
+Source checkpoint `a947df08c16b81e6f78cedae52f54fad5b7099a8` was committed and
+pushed before replacement. Scene source is
+`a9ac1a62b00e340f9706bc4a58112b5ce63ae977` from `feat/warehouse-map-update`.
+Imported 50 reviewed scene/asset/provenance/image paths; preserved current runtime
+scripts, physics/sensing work and package versions. Git LFS fsck passes. Re-exported
+both display maps: 3,148 shapes, revision
+`63aaf0a2ca44f8f67cf5ec638798cba16fa7f144e501a94609b177b3fd4128d0`.
+
+Unity 6000.6.0f1 imports/compiles the scene with zero missing scripts and zero
+missing serialized references. Visual inspection of the live overview shows the
+blue/red container pairs, shifted forklift and warehouse layout without missing
+materials. Start/pickup/destination remain Unity `(34,3,50)`, `(34,.45,55)` and
+`(34,.45,119.5)`. Saved layout has cargo A `(32,0,80)`, cargo B `(40,0,94)`,
+forklift `(14,0,77)` and tall stack `(19.5,1.8,99)`; the source handoff's older
+positions are historical.
+
+The original diagnostic route is obsolete. A conservative 2.1 m horizontal
+half-extent, 1.51 m below/1.10 m above the root reports steelwork/screw conflicts
+on a centered entry into B. The revised evaluator uses the S-detour and an entry
+at Unity X=33.4; all eight segments and waypoint volumes pass at root Y=2.8 m.
+Separate endpoint-height probes at 2.7/2.8 m pass with that same envelope. Proposed
+**transit root band: ROS Z 2.7–2.8 m**, level travel; at these heights the loaded
+lower allowance remains below container tops, preventing overflight. Pickup/drop
+are separate descent/lift phases. This proposal is not yet controller enforcement
+or an accepted attitude/tracking/stopping envelope. Existing mission settings
+retain their 3 m carry height; later mission integration must reconcile them.
+The surveyed path is evaluator-only and never goes to navigation.
+
+`TwoWarehouseCourseBuilder.DiagnosticRoute` now supplies the revised route to
+both geometry and Play fixtures. The geometry check also rejects occupied initial
+waypoints, since a cast alone can omit initial overlap. An injected cube at the
+first waypoint is rejected; after removal, the route passes again. No obstacle
+or saved scene geometry was altered to pass. Recompilation succeeds.
+
+A live stationary ROS/Unity smoke receives 800x600 rgb8, 32FC1 depth, camera info
+and course feedback; a real reset increments reset_sequence 0 to 1 without contact.
+Separate fixture-initialized gripper alignment followed by real ROS PICKUP/DROP
+messages receives PICKUP_DONE/DROP_DONE. Unity independently confirms attachment,
+then release and settling back at pickup, with no contact. This is package-action
+integration, not perception-guided pickup or destination delivery.
+
+The revised custom TwoWarehouseCourseVerification Play fixture passes **39 checks**,
+including actual gripper attachment, contact-free carried fixture segments,
+release/settled containment in B, boundary rejection and reset. It sends diagnostic
+positions directly; it is not autonomous navigation, a real ROS mission or a
+Unity Test Framework suite. The later evaluator-only initial-overlap addition
+passes its focused positive/negative checks; physical fixture results remain
+applicable because the runtime movement and package code are unchanged.
+Final Console inspection reports zero errors. Warnings include recalculated
+normals for the imported model, the existing lighting-data/Input Manager notices,
+existing obsolete API warnings, and the expected nonfinite-command rejection.
+Visual rendering succeeds; no lighting rebake or package migration was attempted.
+Play/profile/dirty state is false, frame settings are -1/0/false, task-owned
+Editor quits gracefully, and ports 10000/10001/11311 are closed. No project settings
+or prefab changes remain. Disposable probes were archived to JSON then removed.
+No new force-driven warehouse mission, timing acceptance or full delivery claim.
+
+Fresh pre-import checks: **574 Noetic tests without skips**, NumPy 1.17.4 in ROS
+system Python, zero shared type diagnostics. Python/package/runtime sources were
+preserved during scene integration, so those results are reused. No player build
+or full mission was run. Reference physics core is unchanged; its historical
+bench results retain their previous limits. Sensing freshness/coverage, autonomous
+physics integration and height enforcement remain open under PLAN.md.
+
+Evidence is local/ignored under
+`ROS1/build/scene-integration-verification/20261211/`: import manifest, scene and
+clearance reports, ROS reset/image metadata, actual package acknowledgements,
+physical state checks, rendered overview, evaluator boundary result and the
+39-check report. These captures do not accompany a source clone.
+
 ## Plan A checkpoint — 2026-12-11
 
 Before the new scene import, fresh Noetic discovery passes **574 tests without

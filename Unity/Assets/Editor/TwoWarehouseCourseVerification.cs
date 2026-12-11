@@ -431,7 +431,7 @@ public static class TwoWarehouseCourseVerification
             "Drone body collision leaves the package mount unobstructed.");
         Require(drone.HeldPackage==package,"Real gripper attaches through the ROS action handler at the configured 0.15 m grasp tolerance.");
         DepthEnvelopeAudit.Report();
-        Vector3[] route={new Vector3(34,3,55),new Vector3(34,3,71),new Vector3(25,3,71),new Vector3(25,3,87),new Vector3(43,3,87),new Vector3(43,3,103),new Vector3(34,3,103),new Vector3(34,3,119.5f)};
+        Vector3[] route = TwoWarehouseCourseBuilder.DiagnosticRoute();
         foreach(Vector3 point in route)
         {
             Send(command,point); wait=EditorApplication.timeSinceStartup+.15;

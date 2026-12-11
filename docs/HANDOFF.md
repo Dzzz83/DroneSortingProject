@@ -1,5 +1,18 @@
 # Handoff for continuation after compaction
 
+## Plan A integration checkpoint — 2026-12-11
+
+The current work was pushed as `a947df0`; updated scene/assets from `a9ac1a6`
+are integrated on the same branch. [Verification](verification.md#plan-a-scene-integration--2026-12-11)
+records reference checks, the revised geometric route, 39 passing physical fixture
+checks and real stationary ROS sensor/reset/package-action smoke. Integration
+publication and lifecycle cleanup are complete; see PLAN_A.md and branch history.
+The target is the revised saved scene; runtime sensor/physics code is preserved.
+The proposed transit root band is ROS Z 2.7–2.8 m; autonomous enforcement and
+reconciliation with existing 3 m mission settings are future mission work.
+No full autonomous delivery or renewed sensing-timing acceptance is claimed.
+Sensor experiments remain deferred pending the user's next discussion.
+
 ## Plan A execution resumed — 2026-12-11
 
 The user authorized execution of [Plan A](PLAN_A.md): first commit/push the

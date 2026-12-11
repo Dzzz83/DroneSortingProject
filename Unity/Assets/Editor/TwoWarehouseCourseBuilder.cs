@@ -203,6 +203,16 @@ public static class TwoWarehouseCourseBuilder
         label.alignment=TMPro.TextAlignmentOptions.Center; label.rectTransform.sizeDelta=new Vector2(16,2);
     }
 
+    // Evaluator-only route for the revised S-detour scene. Never supplied to ROS.
+    // Root height 2.8 m keeps the loaded assembly below the entrance steelwork.
+    public static Vector3[] DiagnosticRoute() => new[] {
+        new Vector3(34,2.8f,55), new Vector3(34,2.8f,72),
+        new Vector3(43,2.8f,72), new Vector3(43,2.8f,87),
+        new Vector3(27,2.8f,87), new Vector3(27,2.8f,101),
+        new Vector3(33.4f,2.8f,101), new Vector3(33.4f,2.8f,114),
+        new Vector3(34,2.8f,119.5f)
+    };
+
     [MenuItem("Drone Delivery/Verify Two Warehouse Course")]
     public static void Verify()
     {
@@ -210,16 +220,25 @@ public static class TwoWarehouseCourseBuilder
         if(course==null) throw new InvalidOperationException("Open TwoWarehouseDelivery first.");
         if(GameObject.Find("Warehouse A")==null || GameObject.Find("Warehouse B")==null) throw new InvalidOperationException("Both warehouses required.");
         Physics.SyncTransforms();
-        Vector3[] route={new Vector3(34,3,55),new Vector3(34,3,71),new Vector3(25,3,71),new Vector3(25,3,87),new Vector3(43,3,87),new Vector3(43,3,103),new Vector3(34,3,103),new Vector3(34,3,119.5f)};
+        Vector3[] route = DiagnosticRoute();
+        // Includes the declared loaded clearance and all-yaw horizontal allowance.
+        Vector3 centerOffset = new Vector3(0, -.205f, 0);
+        Vector3 halfExtents = new Vector3(2.1f, 1.305f, 2.1f);
         var failures=new System.Collections.Generic.List<string>();
+        // BoxCast does not reliably report an obstacle already overlapping its origin.
+        foreach (Vector3 point in route)
+            foreach (Collider other in Physics.OverlapBox(point + centerOffset, halfExtents,
+                         Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!other.transform.IsChildOf(course.drone.transform) &&
+                    !other.transform.IsChildOf(course.package.transform)) failures.Add("waypoint:" + other.name);
         for(int segment=0;segment<route.Length-1;segment++)
         {
             Vector3 delta=route[segment+1]-route[segment];
-            foreach(var hit in Physics.BoxCastAll(route[segment]+new Vector3(0,-.3f,0),new Vector3(1.5f,1,1.4f),delta.normalized,Quaternion.identity,delta.magnitude,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore))
+            foreach(var hit in Physics.BoxCastAll(route[segment]+centerOffset,halfExtents,delta.normalized,Quaternion.identity,delta.magnitude,Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore))
                 if(!hit.transform.IsChildOf(course.drone.transform) && !hit.transform.IsChildOf(course.package.transform)) failures.Add(segment+":"+hit.collider.name);
         }
         string report="Loaded scene: "+SceneManager.GetActiveScene().path+"\n"+
-            "Carried envelope: 3 x 2 x 2.8 m; sampled route is a fixture, never a flight controller.\n"+
+            "Level carried envelope: horizontal half-extent 2.1 m, below 1.51 m, above 1.10 m; route is evaluator-only, not stopping approval.\n"+
             "Bypass sweep failures: "+string.Join(",",failures.Distinct())+"\n";
         File.WriteAllText("Library/course-verification.txt",report);
         if(failures.Count>0) throw new InvalidOperationException(report);

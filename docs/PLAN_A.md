@@ -1,9 +1,12 @@
 # Plan A: checkpoint current work and integrate the updated warehouse scene
 
-Status: **executing**, resumed by the user on 2026-12-11.
-Checkpoint review is underway; scene integration has not started. Fresh Noetic
-verification passes 574 tests without skips; shared type checking reports zero
-diagnostics. Runtime/scene gates remain pending.
+Status: **completed**, 2026-12-11.
+Checkpoint `a947df0` is pushed. The pinned scene/assets are imported; fresh Unity
+compilation/reference checks, 39 custom Play checks and stationary ROS integration
+checks pass. [Verification](verification.md#plan-a-scene-integration--2026-12-11)
+records exact scope, proposed transit band and remaining mission limitations.
+Both checkpoints are published on `experiment/front-side-sensors`; use its Git
+history for the final integration SHA. Sensor experiments remain deferred.
 
 ## Outcome and boundaries
 
@@ -242,3 +245,18 @@ and restore Editor settings before any recovery.
 On execution, record the checkpoint/source/integration SHAs, numerical transit
 band, imported dependencies, completed gates, check results and unresolved issues
 in the existing verification/handoff documentation. Execution outcomes are recorded in verification.md and HANDOFF.md as work proceeds.
+
+### Execution results
+
+- Step 1: pushed checkpoint `a947df0`, verified matching remote tip before import.
+- Step 2: imported 50 selected paths from pinned source `a9ac1a6`; LFS fsck passes.
+- Step 3: zero missing references/scripts; revised geometric route/band checked;
+  matching display maps regenerated. Saved scene matches source exactly.
+- Step 4: live ROS sensors/reset and actual gripper acknowledgements pass;
+  39 custom physical fixture checks pass. No autonomous delivery claimed.
+- Step 5: focused review and evaluator boundary checks pass; scoped integration
+  committed separately and pushed. Editor/services stopped, settings preserved.
+  Remote CI and player builds were not evaluated.
+
+Next: discuss the sensing/mission strategy on this scene. Keep the unresolved
+freshness/coverage/stopping gates and the unenforced height-band proposal explicit.

@@ -47,6 +47,13 @@ Unity Pipeline is installed for Editor inspection through the Unity CLI.
 *Course Monitor captured from the live service on port 10002. Screenshot provenance
 and capture-run results are recorded in [verification](docs/verification.md#readme-illustrations).*
 
+The updated S-detour warehouse scene is integrated from `feat/warehouse-map-update`.
+[Plan A validation](docs/verification.md#plan-a-scene-integration--2026-12-11)
+records scene/reference checks, physical diagnostic placement and stationary ROS
+integration. Existing mission settings are unchanged; the proposed 2.7–2.8 m
+transit root band still needs enforcement in later mission work. Autonomous full
+delivery on this layout remains the objective.
+
 ## Project structure and components
 
 ```text
