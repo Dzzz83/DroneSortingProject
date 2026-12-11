@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "front-60",
+  "sources": [
+    {
+      "id": "front",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": 0,
+        "z": -1.4
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 0.8660254037844387,
+        "z": -0.49999999999999994,
+        "w": 0
+      },
+      "width": 848,
+      "height": 480,
+      "horizontal_fov_degrees": 87,
+      "vertical_fov_degrees": 56.484915760385,
+      "minimum_range": 0.6,
+      "maximum_range": 6,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    }
+  ]
+}

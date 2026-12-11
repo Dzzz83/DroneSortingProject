@@ -15,7 +15,7 @@ import numpy as np
 
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.depth_map import LocalDepthMap, MapSettings
-from drone_sorting.mapping.fixed_sensors import RayObservation
+from drone_sorting.mapping.observations import RayObservation
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from analyze_front_sensor_coverage import box_cells

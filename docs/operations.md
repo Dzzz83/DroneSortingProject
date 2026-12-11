@@ -4,6 +4,11 @@ Use the [README](../README.md) for a quick start. This reference retains the
 detailed workflow variants, tuning and dashboard operations. All source paths
 in code spans and shell commands are relative to the repository root.
 
+For force-driven flight, use the separate [reference physics bench](physics-flight.md#selection-and-operation).
+Select its Unity profile before Play and launch `physics_demo.launch` in Noetic;
+the normal demo launchers continue to select legacy movement. The bench starts
+no mapper/detector/mission and cannot authorize autonomous obstacle avoidance.
+
 ## Run the demo
 
 Use a **host terminal**, outside the ROS container, without `sudo`. Run the commands
@@ -499,7 +504,7 @@ In Noetic with both ROS and the Catkin workspace sourced and
 
 Replay compares static renderer boxes and includes clearly labeled assumed
 starting priors. These are not surveyed free-space inputs or permission to fly.
-See root `PLAN.md` and [recorded results](verification.md#front-sensor-offline-clearance-experiment--2026-12-06)
+See [historical front-sensor study](plans/front-sensor-direct-executor-study.md) and [recorded results](verification.md#front-sensor-offline-clearance-experiment--2026-12-06)
 for the incomplete acceptance gates.
 
 The combined profile is experimental and currently fails its full-envelope

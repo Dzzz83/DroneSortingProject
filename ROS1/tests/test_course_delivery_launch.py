@@ -17,6 +17,24 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipIf(roslaunch is None, "Requires ROS Noetic launch packages")
 class CourseDeliveryLaunchTests(unittest.TestCase):
+    def test_physics_bench_can_omit_only_its_default_intent_source(self):
+        baseline = self.resolve('physics_demo.launch')
+        checked = self.resolve('physics_demo.launch', ['start_intent:=false'])
+        self.assertCountEqual([node.name for node in baseline.nodes],
+                              ['unity_endpoint', 'motion_controller', 'physics_demo'])
+        self.assertCountEqual([node.name for node in checked.nodes],
+                              ['unity_endpoint', 'motion_controller'])
+        self.assertEqual(checked.params['/motion_controller/flight_profile'].value, 'physics_bench')
+
+    def test_physics_sensing_workload_has_one_endpoint_and_no_package_mission(self):
+        checked = self.resolve('physics_demo.launch', ['start_intent:=false', 'sensing_workload:=true'])
+        self.assertCountEqual([node.name for node in checked.nodes],
+                              ['unity_endpoint', 'motion_controller', 'depth_mapping', 'package_perception'])
+        self.assertEqual(checked.params['/motion_controller/flight_profile'].value, 'physics_bench')
+        standalone = self.resolve('fixed_sensor_benchmark.launch')
+        self.assertCountEqual([node.name for node in standalone.nodes],
+                              ['unity_endpoint', 'depth_mapping', 'package_perception'])
+
     def test_dashboard_is_optional_nonfatal_and_does_not_change_movement_parameters(self):
         for launch in ('course_delivery.launch', 'navigation_demo.launch'):
             with self.subTest(launch=launch):

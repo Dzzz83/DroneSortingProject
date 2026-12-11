@@ -167,7 +167,7 @@ public static class FixedSensorCoverageVerification
     static ClearanceCell[] ClassifyClearance(Transform drone, Camera camera, Vector3 lidar, bool loaded)
     {
         const float resolution = .25f;
-        Vector3 root = DroneCameraMessages.ToRosWorld(drone.position);
+        Vector3 root = DroneRosFrames.ToRosWorld(drone.position);
         var result = new System.Collections.Generic.List<ClearanceCell>();
         var boxes = drone.GetComponentsInChildren<BoxCollider>();
         for (int x = Mathf.FloorToInt((root.x-2.2f)/resolution); x <= Mathf.FloorToInt((root.x+2.2f)/resolution); x++)
@@ -292,10 +292,10 @@ public static class FixedSensorCoverageVerification
                     File.WriteAllText(Path.Combine(folder,"camera.json"),JsonUtility.ToJson(new CameraRecord {
                         seconds=stamp.sec,nanoseconds=stamp.nanosec,
                         position=new Vector3((float)p.position.x,(float)p.position.y,(float)p.position.z),
-                        root=DroneCameraMessages.ToRosWorld(drone.transform.position),
+                        root=DroneRosFrames.ToRosWorld(drone.transform.position),
                         rotation=new Quaternion((float)p.orientation.x,(float)p.orientation.y,(float)p.orientation.z,(float)p.orientation.w),
-                        body_rotation=DroneCameraMessages.ToRosBodyRotation(drone.transform.rotation),
-                        gripper=DroneCameraMessages.ToRosWorld(drone.packageMount.position),
+                        body_rotation=DroneRosFrames.ToRosBodyRotation(drone.transform.rotation),
+                        gripper=DroneRosFrames.ToRosWorld(drone.packageMount.position),
                         intrinsics=bundle.Calibration.K,capture_ms=(float)watch.Elapsed.TotalMilliseconds,
                         self_geometry=drone.GetComponent<DroneCameraPublisher>().CaptureSelfGeometry(stamp),
                         unity_yaw_degrees=drone.transform.eulerAngles.y,

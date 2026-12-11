@@ -1,0 +1,25 @@
+<launch>
+    <!-- Passive study workload: no command publisher or detector. -->
+    <arg name="configuration" default="$(find drone_sorting)/config/sensor_study/combined-30.json" />
+    <arg name="loaded" default="false" />
+    <arg name="map_radius" default="8.0" />
+    <arg name="accelerated_rays" default="false" />
+    <arg name="rgb_source" default="" />
+    <arg name="detector_port" default="10001" />
+    <arg name="start_endpoint" default="true" />
+    <include if="$(arg start_endpoint)" file="$(find drone_sorting)/launch/unity_endpoint.launch" />
+    <node pkg="drone_sorting" type="study_mapping.py" name="study_mapping" output="screen" required="true">
+        <param name="configuration" value="$(arg configuration)" />
+        <param name="loaded" type="bool" value="$(arg loaded)" />
+        <param name="map_radius" type="double" value="$(arg map_radius)" />
+        <param name="accelerated_rays" type="bool" value="$(arg accelerated_rays)" />
+    </node>
+    <!-- Optional pixel inference only; this adds no camera, localization or commands. -->
+    <node if="$(eval arg('rgb_source') != '')" pkg="drone_sorting" type="study_detection.py"
+          name="study_detection" output="screen" required="true">
+        <param name="configuration" value="$(arg configuration)" />
+        <param name="loaded" type="bool" value="$(arg loaded)" />
+        <param name="source" value="$(arg rgb_source)" />
+        <param name="detector_port" type="int" value="$(arg detector_port)" />
+    </node>
+</launch>

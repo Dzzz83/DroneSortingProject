@@ -1,5 +1,11 @@
 public static class DroneRosTopics
 {
+    public const string StudyCapture = "/drone/study/capture";
+    public const string StudySamples = "/drone/study/samples";
+    public const string StudySetup = "/drone/study/setup";
+    public const string StudyRgb = "/drone/study/rgb";
+    public const string FlightCommand = "/drone/flight_command";
+    public const string FlightState = "/drone/flight_state";
     public const string LidarPoints = "/drone/lidar/points";
     public const string LidarCapture = "/drone/lidar/capture";
     public const string LidarEnabled = "/drone/lidar/enabled";

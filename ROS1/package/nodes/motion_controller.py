@@ -2,13 +2,13 @@
 
 import rospy
 
-from drone_sorting.control.motion_controller import MotionController
+from drone_sorting.control.motion_node import create_motion_coordinator
 
 
 def main():
     rospy.init_node("motion_controller")
 
-    controller = MotionController()
+    controller = create_motion_coordinator()
     controller.run()
 
 

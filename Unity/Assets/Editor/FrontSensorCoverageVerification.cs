@@ -134,8 +134,8 @@ public static class FrontSensorCoverageVerification
                         position = new Vector3((float)pose.position.x, (float)pose.position.y, (float)pose.position.z),
                         rotation = new Quaternion((float)pose.orientation.x, (float)pose.orientation.y,
                             (float)pose.orientation.z, (float)pose.orientation.w),
-                        root = DroneCameraMessages.ToRosWorld(root),
-                        body_rotation = DroneCameraMessages.ToRosBodyRotation(drone.transform.rotation),
+                        root = DroneRosFrames.ToRosWorld(root),
+                        body_rotation = DroneRosFrames.ToRosBodyRotation(drone.transform.rotation),
                         loaded = loaded == 1, unity_yaw_degrees = heading * 45,
                         intrinsics = bundle.Calibration.K,
                         self_geometry = drone.GetComponent<DroneCameraPublisher>().CaptureSelfGeometry(stamp)

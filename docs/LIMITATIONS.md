@@ -17,7 +17,7 @@ sensor-data freshness holds; the processing bottleneck has not been isolated.
 Endpoint arrival remains unverified, and autonomous pickup/drop was not tested.
 Those results do not change
 this production fixed-LiDAR baseline or establish full ROS delivery/real flight.
-Root `PLAN.md` records the remaining work and ideal-sensor assumptions.
+[Historical front-sensor study](plans/front-sensor-direct-executor-study.md) records the remaining work and ideal-sensor assumptions.
 
 The sensors produce usable measurements, and combining them improves coverage.
 **The tested arrangement does not yet provide enough observed free space for the

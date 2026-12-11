@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "id": "ranges",
+  "sources": [
+    {
+      "id": "top",
+      "kind": "lidar",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": 0.85,
+        "z": 0
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 1,
+        "z": 0,
+        "w": 0
+      },
+      "width": 128,
+      "height": 16,
+      "horizontal_fov_degrees": 360,
+      "vertical_fov_degrees": 90,
+      "minimum_range": 0.3,
+      "maximum_range": 15,
+      "interval_seconds": 0.1,
+      "mass_kg": 0.15
+    },
+    {
+      "id": "near",
+      "kind": "tof",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": -0.4,
+        "z": -1.4
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 1,
+        "z": 0,
+        "w": 0
+      },
+      "width": 8,
+      "height": 8,
+      "horizontal_fov_degrees": 45,
+      "vertical_fov_degrees": 45,
+      "minimum_range": 0.05,
+      "maximum_range": 4,
+      "interval_seconds": 0.1,
+      "mass_kg": 0.02
+    }
+  ]
+}

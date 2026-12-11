@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "downward-85",
+  "sources": [
+    {
+      "id": "package-view",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": -0.55,
+        "z": -0.6
+      },
+      "mount_rotation": {
+        "x": 0.6755902076156602,
+        "y": 0,
+        "z": 0,
+        "w": 0.737277336810124
+      },
+      "width": 800,
+      "height": 600,
+      "horizontal_fov_degrees": 124.58707264740345,
+      "vertical_fov_degrees": 110,
+      "minimum_range": 0.2,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    }
+  ]
+}

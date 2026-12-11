@@ -9,83 +9,14 @@ from geometry_msgs.msg import Point, Vector3
 from std_msgs.msg import Float32, String
 
 from drone_sorting.interfaces import ros_topics
-from drone_sorting.mission.delivery_guidance import (
-    DeliveryGuidance,
-    DeliverySettings,
-    ObservationAccessSettings,
+from drone_sorting.mission.delivery_guidance import DeliveryGuidance
+from drone_sorting.mission.physical_delivery import CourseFeedback, DeliveryPhase, PhysicalDelivery
+from drone_sorting.mission.mission_settings import (
+    _load_pickup_settings, _load_delivery_settings, _load_access_settings,
+    _read_float_parameter,
 )
-from drone_sorting.mission.pickup_guidance import PickupSettings
 from drone_sorting.interfaces.movement_request import MovementRequest
 from drone_sorting.interfaces.run_observation import RunObservation
-
-
-def _read_float_parameter(name: str, default: float, *, positive: bool = False) -> float:
-    value = rospy.get_param("~" + name, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("Parameter ~" + name + " must be a number")
-    number = float(value)
-    if not math.isfinite(number):
-        raise ValueError("Parameter ~" + name + " must be finite")
-    if positive and number <= 0:
-        raise ValueError("Parameter ~" + name + " must be positive")
-    return number
-
-
-def _read_positive_integer_parameter(name: str, default: int) -> int:
-    value = rospy.get_param("~" + name, default)
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError("Parameter ~" + name + " must be a positive integer")
-    return value
-
-
-def _load_pickup_settings() -> PickupSettings:
-    defaults = PickupSettings()
-    arrival_tolerance = _read_float_parameter("arrival_tolerance", defaults.arrival_tolerance, positive=True)
-    return PickupSettings(
-        mount_offset=_read_float_parameter("mount_offset", defaults.mount_offset, positive=True),
-        approach_clearance=_read_float_parameter("approach_clearance", defaults.approach_clearance, positive=True),
-        lift_clearance=_read_float_parameter("lift_clearance", defaults.lift_clearance, positive=True),
-        arrival_tolerance=arrival_tolerance,
-        grasp_tolerance=_read_float_parameter("grasp_tolerance", arrival_tolerance, positive=True),
-        association_radius=_read_float_parameter("association_radius", defaults.association_radius, positive=True),
-        stability_tolerance=_read_float_parameter("stability_tolerance", defaults.stability_tolerance, positive=True),
-        required_observations=_read_positive_integer_parameter("required_observations", defaults.required_observations),
-        maximum_age=_read_float_parameter("maximum_age", defaults.maximum_age, positive=True),
-        observation_timeout=_read_float_parameter("observation_timeout", defaults.observation_timeout, positive=True),
-        loss_timeout=_read_float_parameter("loss_timeout", defaults.loss_timeout, positive=True),
-        phase_timeout=_read_float_parameter("phase_timeout", defaults.phase_timeout, positive=True),
-        pickup_timeout=_read_float_parameter("pickup_timeout", defaults.pickup_timeout, positive=True),
-        approach_speed=_read_float_parameter("approach_speed", defaults.approach_speed, positive=True),
-        descent_speed=_read_float_parameter("descent_speed", defaults.descent_speed, positive=True),
-        lift_speed=_read_float_parameter("lift_speed", defaults.lift_speed, positive=True),
-    )
-
-
-def _load_delivery_settings() -> DeliverySettings:
-    defaults = DeliverySettings()
-    return DeliverySettings(
-        dropoff_x=_read_float_parameter("dropoff_x", defaults.dropoff_x),
-        dropoff_y=_read_float_parameter("dropoff_y", defaults.dropoff_y),
-        release_height=_read_float_parameter("release_height", defaults.release_height),
-        carry_height=_read_float_parameter("carry_height", defaults.carry_height),
-        carry_speed=_read_float_parameter("carry_speed", defaults.carry_speed),
-        lowering_speed=_read_float_parameter("lowering_speed", defaults.lowering_speed),
-        travel_timeout=_read_float_parameter("travel_timeout", defaults.travel_timeout),
-        drop_timeout=_read_float_parameter("drop_timeout", defaults.drop_timeout),
-        settle_time=_read_float_parameter("settle_time", defaults.settle_time),
-    )
-
-
-def _load_access_settings() -> ObservationAccessSettings:
-    defaults = ObservationAccessSettings()
-    return ObservationAccessSettings(
-        observation_x=_read_float_parameter("observation_x", defaults.observation_x),
-        observation_y=_read_float_parameter("observation_y", defaults.observation_y),
-        observation_height=_read_float_parameter("observation_height", defaults.observation_height),
-        access_speed=_read_float_parameter("access_speed", defaults.access_speed),
-        access_timeout=_read_float_parameter("access_timeout", defaults.access_timeout),
-        hover_time=_read_float_parameter("hover_time", defaults.hover_time),
-    )
 
 
 def horizontal_heading(position, target):
@@ -127,20 +58,7 @@ class DeliveryMission:
         self.run_observation = RunObservation("delivery", (
             delivery_settings.dropoff_x, delivery_settings.dropoff_y, delivery_settings.carry_height),
             avoidance_mode=rospy.get_param("~avoidance_mode", None))
-        self.course_run_number = None
-        self.package_attached = False
-        self.package_received_time = None
-        self.course_received_time = None
-        self.collision_observed = False
-        self.delivered = False
-        self.delivery_confirmed = False
-        self.mission_started = False
-        self.startup_ready_since = None
-        self.mission_course_run_number = None
-        self.rejected_course_run_number = None
-        self.pickup_request_time = None
-        self.pickup_acknowledged_time = None
-        self.drop_request_time = None
+        self.physical = PhysicalDelivery()
         self.lock = threading.Lock()
         self.position = None
         self.position_received_time = None
@@ -178,61 +96,33 @@ class DeliveryMission:
             navigation = self.navigation
             try:
                 data = json.loads(message.data)
-                sequence = data["reset_sequence"]
-                if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
-                    raise ValueError("invalid reset sequence")
-                if self.require_delivery_confirmation and any(
-                        type(data.get(field)) is not bool
-                        for field in ("package_attached", "delivered", "collision_observed")):
-                    raise ValueError("invalid physical feedback")
+                feedback = CourseFeedback.decode(data, require_confirmation=self.require_delivery_confirmation)
+                sequence = feedback.reset_sequence
             except (ValueError, TypeError, KeyError):
                 if self.require_delivery_confirmation:
-                    self.course_received_time = None
-                    self.startup_ready_since = None
-                    self.delivery_confirmed = False
-                    if self.mission_started:
-                        self.guidance.fail("course_feedback_unavailable")
+                    failure = self.physical.invalidate_feedback()
+                    if failure:
+                        self.guidance.fail(failure)
                 return
             now = rospy.get_time()
             self.run_observation.bind(data)
-            previous_sequence = self.course_run_number
-            self.course_run_number = sequence
-            self.course_received_time = now
-            if self.require_delivery_confirmation:
-                if previous_sequence != sequence:
-                    self.collision_observed = False
-                self.collision_observed |= data["collision_observed"]
-                self.delivered = data["delivered"]
-                if not self.mission_started and (
-                        data["package_attached"] or self.delivered or self.collision_observed):
-                    self.rejected_course_run_number = sequence
-                # This callback must follow our release publication; receipt time
-                # alone can equal an earlier callback in the same ROS clock tick.
-                self.delivery_confirmed = (
-                    self.drop_request_time is not None
-                    and now >= self.drop_request_time
-                    and sequence == self.mission_course_run_number
-                    and not data["package_attached"] and self.delivered)
+            previous_sequence = self.physical.course_run_number
+            failure = self.physical.receive_course(
+                feedback, now, self.phase_snapshot(), require_confirmation=self.require_delivery_confirmation)
             if navigation is not None:
                 navigation.receive_course(sequence, data.get("collision_observed") is True, now)
             if previous_sequence is not None and previous_sequence != sequence:
-                self.startup_ready_since = None
+                self.physical.startup_ready_since = None
                 # Reset releases the package. Never resume travel with an old pickup result.
                 if not self.require_delivery_confirmation:
                     self.position = None
                 self.position_received_time = None
-                if not self.require_delivery_confirmation or self.mission_started:
+                if not self.require_delivery_confirmation or self.physical.mission_started:
                     self.guidance.fail("course_reset_during_mission")
             elif navigation is not None and navigation.has_collision:
                 self.guidance.fail("contact_detected")
-            if self.require_delivery_confirmation and self.mission_started and self.collision_observed:
-                self.guidance.fail("contact_detected")
-            attached = data.get("package_attached")
-            self.package_attached = attached is True
-            self.package_received_time = now if type(attached) is bool else None
-            if (self.require_delivery_confirmation and self.mission_started
-                    and self._requires_attachment() and not self.package_attached):
-                self.guidance.fail("attached_package_feedback_unavailable")
+            if failure:
+                self.guidance.fail(failure)
 
     def receive_candidates(self, message):
         with self.lock:
@@ -244,25 +134,9 @@ class DeliveryMission:
     def receive_status(self, message):
         with self.lock:
             status, now = message.data.strip().upper(), rospy.get_time()
-            if self.require_delivery_confirmation:
-                # Bare action statuses have no run or acquisition timestamp. Only
-                # accept them in the requested phase with current same-run feedback.
-                if (not self.mission_started or self.course_received_time is None
-                        or not 0 <= now - self.course_received_time <= 0.5
-                        or self.course_run_number != self.mission_course_run_number):
-                    return
-                if (status == "PICKUP_DONE" and self.guidance.stage == "PICKUP"
-                        and self.guidance.pickup.phase == "WAIT_FOR_PICKUP"
-                        and self.pickup_request_time is not None
-                        and 0 <= now - self.pickup_request_time <= self.guidance.pickup.settings.pickup_timeout):
-                    if self.pickup_acknowledged_time is None:
-                        self.pickup_acknowledged_time = now
-                    return
-                if (status != "DROP_DONE" or self.guidance.stage != "DROPOFF"
-                        or self.guidance.dropoff.phase != "WAIT_FOR_DROP"
-                        or self.drop_request_time is None
-                        or not 0 <= now - self.drop_request_time <= self.guidance.delivery.drop_timeout):
-                    return
+            if (self.require_delivery_confirmation
+                    and not self.physical.accept_status(status, now, self.phase_snapshot())):
+                return
             self.guidance.acknowledge(status, now)
 
     def report_phase(self, phase, reason):
@@ -303,11 +177,7 @@ class DeliveryMission:
 
         if command["action"] != self.last_action:
             self.action.publish(String(data=command["action"]))
-            if command["action"] == "PICKUP":
-                self.pickup_request_time = now
-            elif command["action"] == "DROP":
-                self.drop_request_time = now
-                self.delivery_confirmed = False
+            self.physical.action_published(command["action"], now)
             self.last_action = command["action"]
 
         status = {
@@ -319,7 +189,7 @@ class DeliveryMission:
             "stamp": now,
             "run": self.run_observation.snapshot(
                 self.guidance.stage,
-                self.mission_started if self.require_delivery_confirmation else True, now),
+                self.physical.mission_started if self.require_delivery_confirmation else True, now),
         }
         self.status.publish(String(data=json.dumps(status, allow_nan=False)))
 
@@ -329,72 +199,38 @@ class DeliveryMission:
             return self._select_confirmed_delivery_command(position, now)
         if (self.navigation is not None
                 and self.guidance.stage in ("TRAVEL_TO_DROPOFF", "HOLD_AT_DROPOFF")
-                and (not self.package_attached or self.package_received_time is None
-                     or not 0 <= now - self.package_received_time <= 0.5)):
+                and (not self.physical.package_attached or self.physical.package_received_time is None
+                     or not 0 <= now - self.physical.package_received_time <= 0.5)):
             self.guidance.fail("attached_package_feedback_unavailable")
         # Snapshot the run alongside the command while the feedback lock is held.
-        return dict(self.guidance.update_command(position, now), reset_sequence=self.course_run_number)
+        return dict(self.guidance.update_command(position, now), reset_sequence=self.physical.course_run_number)
 
     def _select_confirmed_delivery_command(self, position, now):
         guidance = self.guidance
         if guidance.stage in ("FAILED", "COMPLETE"):
-            return dict(guidance.update_command(position, now), reset_sequence=self.course_run_number)
-        fresh_course = (self.course_received_time is not None
-                        and 0 <= now - self.course_received_time <= 0.5)
-        if not self.mission_started:
-            fresh_position = (self.position_received_time is not None
-                              and 0 <= now - self.position_received_time <= self.position_timeout)
-            if not fresh_course or not fresh_position:
-                reason = "awaiting_fresh_position_and_course"
-            elif (self.package_attached or self.delivered or self.collision_observed
-                  or self.course_run_number == self.rejected_course_run_number):
-                self.rejected_course_run_number = self.course_run_number
-                reason = "physical_reset_required"
-            else:
-                reason = None
-            if reason:
-                self.startup_ready_since = None
-            else:
-                # Initial Play/camera warmup can stall after the first feedback.
-                # Hold until the streams stay fresh; active failures remain latched.
-                if self.startup_ready_since is None:
-                    self.startup_ready_since = now
-                if now - self.startup_ready_since < 1.0:
-                    reason = "awaiting_stable_startup_feedback"
-            if reason:
-                return {"target": position, "speed": 0.0, "action": "", "movement": "HOLD",
-                        "requires_package": False, "phase": "WAITING_FOR_FRESH_TRIAL",
-                        "reason": reason, "reset_sequence": self.course_run_number}
-            self.mission_started = True
-            self.mission_course_run_number = self.course_run_number
-
-        if not fresh_course:
-            guidance.fail("course_feedback_unavailable")
-        elif self.course_run_number != self.mission_course_run_number:
-            guidance.fail("course_reset_during_mission")
-        elif self.collision_observed:
-            guidance.fail("contact_detected")
-
-        pickup = guidance.pickup
-        if (guidance.stage == "PICKUP" and pickup.phase == "WAIT_FOR_PICKUP"
-                and self.pickup_acknowledged_time is not None):
-            if (self.pickup_request_time is None
-                    or not 0 <= now - self.pickup_request_time <= pickup.settings.pickup_timeout):
-                guidance.fail("pickup_attachment_timeout")
-            elif self.package_attached:
-                guidance.acknowledge("PICKUP_DONE", now)
-
-        if self._requires_attachment() and not self.package_attached:
+            return dict(guidance.update_command(position, now), reset_sequence=self.physical.course_run_number)
+        reason = self.physical.startup_reason(now, self.position_received_time, self.position_timeout)
+        if reason:
+            return {"target": position, "speed": 0.0, "action": "", "movement": "HOLD",
+                    "requires_package": False, "phase": "WAITING_FOR_FRESH_TRIAL",
+                    "reason": reason, "reset_sequence": self.physical.course_run_number}
+        failure = self.physical.feedback_failure(now)
+        if failure:
+            guidance.fail(failure)
+        failure, acknowledge = self.physical.pickup_decision(now, self.phase_snapshot())
+        if failure:
+            guidance.fail(failure)
+        elif acknowledge:
+            guidance.acknowledge("PICKUP_DONE", now)
+        if self.physical.requires_attachment(self.phase_snapshot()) and not self.physical.package_attached:
             guidance.fail("attached_package_feedback_unavailable")
-        command = guidance.update_command(position, now, delivery_confirmed=self.delivery_confirmed)
-        return dict(command, reset_sequence=self.mission_course_run_number)
+        command = guidance.update_command(position, now, delivery_confirmed=self.physical.delivery_confirmed)
+        return dict(command, reset_sequence=self.physical.mission_course_run_number)
 
-    def _requires_attachment(self):
-        """Release ends the attachment requirement; lowering still carries a load."""
+    def phase_snapshot(self):
         guidance = self.guidance
-        return ((guidance.stage == "PICKUP" and guidance.pickup.phase in ("LIFT", "VERIFIED"))
-                or guidance.stage == "TRAVEL_TO_DROPOFF"
-                or (guidance.stage == "DROPOFF" and self.drop_request_time is None))
+        return DeliveryPhase(guidance.stage, guidance.pickup.phase, guidance.dropoff.phase,
+                             guidance.pickup.settings.pickup_timeout, guidance.delivery.drop_timeout)
 
     def run(self):
         rate = rospy.Rate(20)
@@ -414,7 +250,7 @@ class DeliveryMission:
                         self.navigation is not None and self.guidance.stage != "FAILED"
                     )
                     if (needs_position and not fresh_position
-                            and (not self.require_delivery_confirmation or self.mission_started)):
+                            and (not self.require_delivery_confirmation or self.physical.mission_started)):
                         self.guidance.fail("position_feedback_unavailable")
                     command = self.select_command(position, now)
                 center = self.guidance.center

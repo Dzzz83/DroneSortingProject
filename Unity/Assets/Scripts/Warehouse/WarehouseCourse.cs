@@ -68,14 +68,29 @@ public sealed class WarehouseCourse : MonoBehaviour
     // Opt-in sensor housing/bracket participate in the same contact sweeps.
     public void RefreshFlightColliders() => flightColliders = drone.GetComponentsInChildren<BoxCollider>();
 
+    // Explicit physics-bench initialization; never called by a movement command.
+    public void SetBenchStart(Vector3 position)
+        => SetBenchStart(position, position + new Vector3(0, -9.5f, 4));
+
+    // Fixture initialization only, before attachment and any measured motion.
+    public void SetBenchStart(Vector3 position, Vector3 packagePosition)
+    {
+        if (drone.HasPackage) throw new InvalidOperationException("Detach before setting a fixture start.");
+        drone.transform.SetPositionAndRotation(position, Quaternion.identity);
+        package.transform.SetPositionAndRotation(packagePosition, Quaternion.identity);
+        droneStart = drone.transform.position;
+        droneRotation = drone.transform.rotation;
+        packageStart = package.transform.position;
+        packageRotation = package.transform.rotation;
+    }
+
     public void ResetTrial()
     {
         var flight = GetComponent<HardcodedWarehouseFlight>();
         if (flight != null) flight.CancelFlight();
         drone.GetComponent<PackageActionBridge>().ResetForTrial();
-        // Disabling the existing handler cancels pickup and safely releases its package.
-        drone.enabled = false;
-        drone.enabled = true;
+        // Retire a dynamic load constraint synchronously, before teleporting either body.
+        drone.ResetForTrial();
         drone.transform.SetPositionAndRotation(droneStart, droneRotation);
         package.transform.SetPositionAndRotation(packageStart, packageRotation);
         packageBody.linearVelocity = Vector3.zero;
@@ -85,6 +100,8 @@ public sealed class WarehouseCourse : MonoBehaviour
         ContactName = "";
         settled = 0;
         ResetSequence++;
+        var physicsFlight = drone.GetComponent<PhysicsFlightController>();
+        if (physicsFlight != null && physicsFlight.Initialized) physicsFlight.ResetFlight();
         // Cancel expiring ROS segments synchronously with the physical reset.
         GetComponent<DroneCommandSubscriber>()?.ResetForTrial();
         Physics.SyncTransforms();

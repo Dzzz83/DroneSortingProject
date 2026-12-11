@@ -49,13 +49,13 @@ public sealed class DroneTelemetryPublisher : MonoBehaviour
     public Sample Capture(double elapsedSeconds, double simulationSeconds)
     {
         // Use the same reflected basis conversion as camera-independent body poses.
-        Quaternion bodyRotation = DroneCameraMessages.ToRosBodyRotation(transform.rotation);
+        Quaternion bodyRotation = DroneRosFrames.ToRosBodyRotation(transform.rotation);
         return new Sample {
             unity_session_id = course.UnitySessionId, reset_sequence = course.ResetSequence,
             sample_sequence = sequence++, stamp_utc_s = UtcSeconds(),
             session_elapsed_s = elapsedSeconds, simulation_time_s = simulationSeconds,
             layout_id = LayoutId, layout_revision = LayoutRevisionValidated ? layoutRevision : "",
-            position = DroneCameraMessages.ToRosWorld(transform.position), orientation = bodyRotation
+            position = DroneRosFrames.ToRosWorld(transform.position), orientation = bodyRotation
         };
     }
 

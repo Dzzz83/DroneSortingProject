@@ -11,6 +11,40 @@ ROS modules, Unity components and their tests. The warehouse is a saved scene;
 some sensor and bridge components are installed when Play begins.
 `DeliveryRotor.cs` supplies rotor visuals, separate from movement execution.
 
+The opt-in [physics bench](physics-flight.md#bench-protocol) adds a separate
+motion-node execution profile: bench intent → expiring flight command →
+Unity Rigidbody/controller, with camera-independent physical flight state.
+`Scripts/Flight/` owns motor dynamics, force allocation, control and contact checks;
+the package remains a separate dynamic Rigidbody connected by a FixedJoint.
+`FlightSettings.inertia` contains principal moments; `inertiaRotation` locates
+their axes in the body frame. Default reference axes remain identity. The rate
+controller and gyroscopic term use the full body tensor, and force allocation
+uses the configured COM. Study initialization composes an unsaved settings clone
+from assumed sensor/housing masses through `StudyMassProperties`; it does not
+fold the separate package into aircraft mass. `ConfigureStudyModel` permits that
+change only during unloaded trial initialization and rebuilds allocation/state.
+The legacy trajectory/position contracts below retain their existing semantics.
+ROS world angular velocity uses the negative Y/Z swap because it is an axial
+vector. Position and linear velocity retain the existing ordinary swap.
+
+`physics_demo.py` validates numeric/vector parameters and the full request contract
+before publication. The optional `start_intent:=false` bench launch lets
+`ROS1/tools/check_physics_bench.py` be the sole intent source for live checks;
+`control/motion_node.py` selects `PhysicsRos` as the sole flight-command publisher;
+legacy selection constructs a complete `MotionController` instead. The Editor fixture
+`PhysicsFlightRosChecks.cs` observes physical outcomes independently and never
+injects flight packets. Its warm-up and optional load placement are fixture setup,
+not sensor-guided mission behavior.
+
+The physical controller generates yaw rate from measured heading and braking
+distance, accounting for available torque, motor lag and the joint-system yaw
+inertia. It limits rate error using motor torque room, damps world yaw rate during
+HOLD braking and captures the settled physical heading. Unity alone integrates
+momentum. A changed physical stop identity forces a new ROS HOLD handshake even
+if ROS missed the local braking interval. Completed runs and remaining readiness
+gates are recorded in [verification](verification.md#plan-execution-checkpoint--2026-12-10)
+and the [bench reference](physics-flight.md).
+
 ## Current Data Flow
 
 ```mermaid
@@ -72,7 +106,16 @@ travel includes ascent and observation-point hover. Pickup owns selection, align
 descent, attachment acknowledgement and lift. After verified pickup, the coordinator
 selects travel to the configured destination or the requested pickup-only hold.
 
-For movement execution, start at `MotionController._update_command()`: handle a
+`mission/physical_delivery.py` owns physical startup readiness, same-run feedback,
+attachment and action-confirmation safeguards using explicit event times and a
+`DeliveryPhase` snapshot. It has no ROS dependency and never selects phases.
+`DeliveryMission` decodes feedback, applies returned failures/acknowledgements to
+`DeliveryGuidance`, and keeps command selection, action publication and recording
+of its publication time under the mission lock. Parameter composition lives in
+`mission/mission_settings.py`; domain validation and defaults remain unchanged.
+
+The motion entry point selects its coordinator before creating publishers.
+For legacy movement execution, start at `MotionController._update_command()`: handle a
 course reset, accept the movement request, confirm execution readiness, check
 feedback, then use configured avoidance for `TRAVEL` or direct steps for `POSITION`.
 `HOLD` stops movement. The controller does not interpret pickup diagnostic phases.
@@ -125,9 +168,23 @@ course identities and command-lead limits are preserved.
 
 ### Fixed LiDAR and package-camera input
 
+Known assembly ownership includes a separately jointed held package as well as
+child objects. Camera self-geometry metadata includes its actual renderer bounds;
+LiDAR classifies its first return as self. Release retires that ownership. This
+suppresses own endpoints without extending free rays behind the load. Existing
+world-axis carried-volume/envelope assumptions remain separate and do not validate
+arbitrary-attitude autonomous flight.
+
 The combined course profile selects `sensor_profile: fixed_lidar_rgbd`. Runtime
-course wiring adds `FixedLidar`; `fixed_sensors.py` validates its observations and
-package-camera depth before integrating the shared `LocalDepthMap`. The planner
+course wiring adds `FixedLidar`; `fixed_sensors.py` owns subscriptions, bounded live inboxes, source decoding and
+committed source order. `DepthMappingNode.process_fixed_sensors` owns integration
+into `LocalDepthMap`, aggregate processing state and publication. It takes one live
+slot at a time and commits source order only after successful integration. The
+mapping lock owns map/goal/run state; the adapter's acquisition lock owns inboxes
+and arrival counters. Reset/session changes are applied under the mapping lock;
+subscriber callbacks never integrate. Diagnostic snapshots hide acquisition locks
+and dictionaries. The ROS-independent `mapping/observations.py` supplies rays and
+coordinate calculations to both mapping and offline studies. The planner
 and controller retain their existing ownership and safety limits. The camera
 workflow described below remains the separate legacy/navigation-only source.
 
@@ -167,6 +224,10 @@ separately from LiDAR Euclidean ranges. Self bounding boxes suppress endpoints
 only; they never certify interior free space.
 
 The bounded inbox holds one capture per LiDAR sector and one camera capture.
+The worker selects from live slots, alternating ready sources while preserving
+LiDAR timestamp order, and yields between integrations after 100 ms or five
+captures. Integrations are atomic and can exceed that processing budget; fresh
+age checks remain authoritative. Waiting slots remain replaceable and signalled.
 Per-source timestamps reject replay; older arrivals from one source cannot rewind
 another source's voxel evidence. Both sources must have fresh accepted input;
 one cannot refresh the other's age. A course/session reset clears the inbox,
@@ -181,6 +242,61 @@ LiDAR synchronization wait is unmeasured and reported as null; the camera value
 measures the interval from its first received bundle part to completion.
 
 Measured coverage gaps and simulation assumptions are in [LIMITATIONS.md](LIMITATIONS.md).
+
+The opt-in [configurable sensor study](sensor-study.md) uses separate file and live
+capture contracts. `StudySensorRig` owns declared body mounts and actual camera/ray
+acquisitions; its physics-compatible Editor fixture owns the small test area and
+physical traces. Optional loaded low-post, body-height-bar and overhang fixtures
+exercise ideal geometric visibility. Initialized phase poses additionally record evaluator-only target
+bounds in the physical trace. `analyze_study_visibility.py` matches their capture
+frame and counts only measured ray/endpoint samples and finite map states; no
+known target geometry enters the observation decoder or supplies navigation.
+`analyze_study_live.py` relates recorded status publications to retained source
+sequences/acquisition stamps and the physical trace. It reports sampled passive
+freshness and natural source shutdown; it cannot grant movement admission.
+`mapping/study_capture.py` validates each source against the
+frozen configuration, transforms rays with the actual sensor pose and preserves
+invalid/clear/self-return semantics. Per-source acquisition ages remain separate.
+The replay analyzer checks known wall/floor geometry outside mapping and fuses
+only declared sensor rays into the finite-history map. `StudyCaptureMessages` and
+`StudyCapturePublisher` send native sampled images and metadata through the existing
+ROS-TCP connection. `mapping/study_transport.py` pairs exact source frame/stamp
+identities into bounded per-head slots. ROS rewrites Image header sequences;
+source ordering comes from capture metadata. The passive `nodes/study_mapping.py`
+keeps 0.1 m resolution and records its declared local window (horizontal radius
+parameter default 8 m, vertical radius 3 m) in status. Changing window size
+changes available evidence and requires separate coverage/timing evaluation.
+Its opt-in `accelerated_rays` backend calls the Catkin-built
+`src/depth_raytrace.c` CPython helper to union exactly the same traversed voxels.
+The NumPy path remains default and handles outside-window origins. Backend
+identity is recorded; requesting an unavailable native helper fails startup. It
+validates the setup/configuration hash, pins one run/attachment shape, integrates
+each head fairly and publishes capture readiness on `/drone/study/status`.
+A changed setup latches unready and requires a fresh node/map. This path has no
+movement publisher or admission authority. An opt-in same-camera RGB stream and
+`nodes/study_detection.py` add read-only detector inference. `StudyRgbTransport`
+requires exact RGB/depth/metadata acquisition identity, retaining original source
+sequence/stamp independently of ROS topic counters. Pixel boxes are bounded and
+rechecked for freshness at publication; source expiry/setup changes hold health.
+There is no study 3D localization or grasp/movement consumer yet. Production fixed-mount
+decoders above retain their validation and supported launch behavior.
+
+`StudyGeometryAudit` exports conservative body-relative collider boxes, including
+rotor regions, gripper, housings and the jointed load. Replay's `AssemblyShape`
+converts Unity-local coordinates to ROS FLU and encloses intermediate poses with
+bounded translation/SLERP sampling error and oriented projection checks. Unknown
+and occupied evidence block a sweep. A separately surveyed static startup sphere
+can cover required solids inside its original bounds; occupied measurements still
+win, reset/configuration mismatch invalidates it, and no outside voxel is marked
+free. Sensor-only and prior-assisted results are reported separately.
+
+The Editor's `BeginYaw` and `BeginResponse` use independently surveyed clear
+geometry for physical diagnostics, not sensor-authorized autonomous travel.
+The response observer checks peak braking excursion against physical traces,
+including speed, timing, settling and joint error. Live study topic/payload details
+are in the study document. The live setup carries own assembly geometry; the
+surveyed bay is still confined to diagnostic replay. No study
+navigation graph is implemented.
 
 ### Camera input used by earlier depth workflows
 
@@ -219,6 +335,19 @@ positive-infinity no-hit evidence using the sensor's declared range.
 Occupied evidence takes priority until it expires. A free-ray cell does not
 certify clearance for the drone/package volume. Call `reset()` for a new trial.
 These defaults are map parameters, not validated flight-clearance margins.
+
+For fixed input, `FixedSensorInput.oldest_source_stamp()` returns the older of
+the latest successfully integrated camera and LiDAR stream timestamps.
+`DepthMappingNode` uses that aggregate acquisition time for freshness reporting
+and approval. The mapper checks age again after planning/diagnostics; the path
+follower checks observation age separately from the 0.35 s plan-age limit, and
+`ApprovedTrajectoryStream` bounds execution by both deadlines. The existing
+observation cap is 0.5 s. This aggregate does not bound the age of every LiDAR
+sector or every map cell used by a route; finite map history is a separate policy.
+Neither a fresh aggregate nor a physics-bench command alone establishes a
+sensor-approved stopping corridor. The
+[freshness research](research/sensing-freshness-budget.md) discusses that limit's
+unresolved safety basis; [PLAN](PLAN.md) owns proposed admission work.
 
 Autonomous volume scans now default to coordinated view requests. The mapper owns
 the six directions × two calibrated mounts × two actual ray grids; extra captures

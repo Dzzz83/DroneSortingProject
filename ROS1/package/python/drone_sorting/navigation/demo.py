@@ -4,6 +4,7 @@ import math
 from typing import Any, Dict
 
 import rospy
+from drone_sorting.interfaces.parameters import read_number
 from geometry_msgs.msg import Point
 from std_msgs.msg import Bool, String
 from drone_sorting.interfaces import ros_topics as topics
@@ -12,20 +13,13 @@ from drone_sorting.interfaces.movement_request import MovementRequest
 from drone_sorting.interfaces.run_observation import RunObservation
 
 
-def _read_float_parameter(name: str, default: float) -> float:
-    value = rospy.get_param("~" + name, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("Parameter ~" + name + " must be a number")
-    return float(value)
-
-
 class NavigationDemo:
     def __init__(self):
         self.guidance = NavigationGuidance(
             destination=rospy.get_param('~destination', [34., 119.5, 3.]),
-            timeout=_read_float_parameter('timeout', 900.),
-            stall_timeout=_read_float_parameter('stall_timeout', 90.),
-            arrival_tolerance=_read_float_parameter('arrival_tolerance', .15),
+            timeout=read_number('timeout', 900.),
+            stall_timeout=read_number('stall_timeout', 90.),
+            arrival_tolerance=read_number('arrival_tolerance', .15),
         )
         reset_on_start = rospy.get_param('~reset_on_start', True)
         self.run_observation = RunObservation("navigation", self.guidance.destination)
@@ -35,7 +29,7 @@ class NavigationDemo:
         self.reset_requested_sequence = None
         self.reset_sent_time = -math.inf
         self.movement_publisher = rospy.Publisher(topics.MOVEMENT_REQUEST, String, queue_size=1)
-        self.movement_speed = _read_float_parameter("speed", 2.0)
+        self.movement_speed = read_number("speed", 2.0)
         if not math.isfinite(self.movement_speed) or not 0 < self.movement_speed <= 10:
             raise ValueError("~speed must be finite and between 0 and 10 m/s")
         self.target_publisher = rospy.Publisher(topics.TARGET_POSITION, Point, queue_size=1)

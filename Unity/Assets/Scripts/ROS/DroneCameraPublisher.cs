@@ -24,14 +24,19 @@ public class DroneCameraPublisher : MonoBehaviour
     // Known vehicle geometry classifies self returns; it never measures external obstacles.
     public SelfGeometry CaptureSelfGeometry(RosMessageTypes.BuiltinInterfaces.TimeMsg stamp)
     {
-        var renderers = GetComponentsInChildren<Renderer>();
+        var renderers = new System.Collections.Generic.List<Renderer>(GetComponentsInChildren<Renderer>());
+        var handling = GetComponent<DroneDelivery.PackageHandling>();
+        // A physical gripper uses a joint rather than parenting. The held load
+        // is still part of our known assembly and must keep its own shadows.
+        if (handling != null && handling.HasPackage && !handling.HeldPackage.transform.IsChildOf(transform))
+            renderers.AddRange(handling.HeldPackage.GetComponentsInChildren<Renderer>());
         var minimum = new System.Collections.Generic.List<Vector3>();
         var maximum = new System.Collections.Generic.List<Vector3>();
         foreach (var renderer in renderers)
         {
             if (!renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
-            minimum.Add(DroneCameraMessages.ToRosWorld(renderer.bounds.min));
-            maximum.Add(DroneCameraMessages.ToRosWorld(renderer.bounds.max));
+            minimum.Add(DroneRosFrames.ToRosWorld(renderer.bounds.min));
+            maximum.Add(DroneRosFrames.ToRosWorld(renderer.bounds.max));
         }
         var course = GetComponent<WarehouseCourse>();
         return new SelfGeometry {

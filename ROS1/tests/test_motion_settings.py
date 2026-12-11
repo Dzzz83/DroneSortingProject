@@ -5,13 +5,21 @@ from unittest.mock import patch
 
 try:
     import rospy
-    from drone_sorting.control.motion_settings import load_motion_settings
+    from drone_sorting.control.motion_settings import load_flight_profile, load_motion_settings
 except ImportError:
     rospy = None
 
 
 @unittest.skipIf(rospy is None, "Requires ROS Noetic")
 class MotionSettingsTests(unittest.TestCase):
+    def test_flight_profile_is_explicit_and_validated(self):
+        for value in ("legacy", "physics_bench"):
+            with patch.object(rospy, "get_param", return_value=value):
+                self.assertEqual(load_flight_profile(), value)
+        for value in (None, True, 1, [], "physics", "depth"):
+            with patch.object(rospy, "get_param", return_value=value), self.assertRaises(ValueError):
+                load_flight_profile()
+
     def load(self, **values):
         with patch.object(rospy, "get_param", side_effect=lambda name, default: values.get(name, default)):
             return load_motion_settings()

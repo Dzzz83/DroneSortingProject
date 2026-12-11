@@ -407,7 +407,7 @@ class MissionTransportTests(unittest.TestCase):
     def test_command_keeps_the_course_run_captured_during_selection(self):
         self.enable_navigation()
         command = self.mission.select_command((34, 55, 2.25), self.now)
-        self.mission.course_run_number = 2
+        self.mission.physical.course_run_number = 2
         self.mission.publish_command(command, (34, 55, 2.25), None, self.now)
         request = json.loads(self.messages(delivery.ros_topics.MOVEMENT_REQUEST)[-1].data)
         self.assertEqual(request["reset_sequence"], 1)
@@ -479,36 +479,36 @@ class MissionTransportTests(unittest.TestCase):
 
     def test_confirmed_delivery_waits_for_fresh_clean_trial(self):
         self.enable_confirmed_delivery()
-        self.assertTrue(self.mission.mission_started)
+        self.assertTrue(self.mission.physical.mission_started)
         self.enable_confirmed_delivery(start=False)
         self.course(delivered=True)
         self.run_ticks(1)
-        self.assertFalse(self.mission.mission_started)
+        self.assertFalse(self.mission.physical.mission_started)
         self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
         status = json.loads(self.messages(delivery.ros_topics.PICKUP_TRIAL_STATUS)[-1].data)
         self.assertEqual(status["reason"], "physical_reset_required")
         self.course()
         self.run_ticks(1)
-        self.assertFalse(self.mission.mission_started, "A clean flag alone cannot replace a physical reset")
+        self.assertFalse(self.mission.physical.mission_started, "A clean flag alone cannot replace a physical reset")
         self.course(reset_sequence=2)
         self.mission.receive_position(Point(34, 50, 3))
         self.stabilize_startup(reset_sequence=2)
-        self.assertTrue(self.mission.mission_started)
-        self.assertEqual(self.mission.mission_course_run_number, 2)
+        self.assertTrue(self.mission.physical.mission_started)
+        self.assertEqual(self.mission.physical.mission_course_run_number, 2)
 
     def test_startup_stall_restarts_readiness_without_starting_or_failing(self):
         self.enable_confirmed_delivery(start=False)
         self.run_ticks(1)
         self.now += .6
         self.run_ticks(1)
-        self.assertFalse(self.mission.mission_started)
-        self.assertIsNone(self.mission.startup_ready_since)
+        self.assertFalse(self.mission.physical.mission_started)
+        self.assertIsNone(self.mission.physical.startup_ready_since)
         self.assertNotEqual(self.mission.guidance.phase, "FAILED")
         self.assertTrue(all(m.data == 0 for m in self.messages(delivery.ros_topics.COMMAND_SPEED)))
         self.course()
         self.mission.receive_position(Point(34, 25, 1.25))
         self.stabilize_startup()
-        self.assertTrue(self.mission.mission_started)
+        self.assertTrue(self.mission.physical.mission_started)
         self.now += .501
         self.course()
         self.run_ticks(1)
@@ -537,7 +537,7 @@ class MissionTransportTests(unittest.TestCase):
     def test_confirmation_cannot_use_pre_release_or_attached_delivery_feedback(self):
         self.request_confirmed_pickup()
         self.course(package_attached=True, delivered=True)
-        self.assertFalse(self.mission.delivery_confirmed)
+        self.assertFalse(self.mission.physical.delivery_confirmed)
         self.request_confirmed_drop()
         self.mission.receive_status(String("DROP_DONE"))
         self.now += 2
@@ -564,7 +564,7 @@ class MissionTransportTests(unittest.TestCase):
     def test_confirmed_pickup_attachment_wait_is_bounded_and_old_ack_is_ignored(self):
         self.enable_confirmed_delivery()
         self.mission.receive_status(String("PICKUP_DONE"))
-        self.assertIsNone(self.mission.pickup_acknowledged_time)
+        self.assertIsNone(self.mission.physical.pickup_acknowledged_time)
         self.request_confirmed_pickup()
         self.mission.receive_status(String("PICKUP_DONE"))
         self.now += 5.01
@@ -637,7 +637,7 @@ class MissionTransportTests(unittest.TestCase):
     def test_course_freshness_boundary_and_premature_drop_acknowledgement(self):
         self.enable_confirmed_delivery()
         self.mission.receive_status(String("DROP_DONE"))
-        self.assertIsNone(self.mission.drop_request_time)
+        self.assertIsNone(self.mission.physical.drop_request_time)
         self.now += .5
         self.mission.receive_position(Point(34, 25, 1.25))
         self.run_ticks(1)

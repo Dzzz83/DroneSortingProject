@@ -6,20 +6,26 @@ from typing import List, Optional, Sequence
 import rospy
 
 
-def read_float(name: str, default: float, *, positive: bool = False) -> float:
+def read_number(name: str, default: float) -> float:
+    """Read a numeric value; callers retain their domain-specific finite checks."""
     value = rospy.get_param('~' + name, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError('Parameter ~' + name + ' must be a number')
-    number = float(value)
+    return float(value)
+
+
+def read_float(name: str, default: float, *, positive: bool = False) -> float:
+    number = read_number(name, default)
     if not math.isfinite(number) or (positive and number <= 0):
         raise ValueError('Parameter ~' + name + ' must be finite' + (' and positive' if positive else ''))
     return number
 
 
-def read_int(name: str, default: int) -> int:
+def read_int(name: str, default: int, *, positive: bool = False) -> int:
     value = rospy.get_param('~' + name, default)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError('Parameter ~' + name + ' must be an integer')
+    if isinstance(value, bool) or not isinstance(value, int) or (positive and value <= 0):
+        requirement = 'a positive integer' if positive else 'an integer'
+        raise ValueError('Parameter ~' + name + ' must be ' + requirement)
     return value
 
 

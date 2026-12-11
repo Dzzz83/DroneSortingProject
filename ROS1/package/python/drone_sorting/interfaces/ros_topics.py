@@ -1,6 +1,16 @@
 """ROS topic names shared by the drone sorting nodes."""
 
+STUDY_CAPTURE = "/drone/study/capture"
+STUDY_SAMPLES = "/drone/study/samples"
+STUDY_SETUP = "/drone/study/setup"
+STUDY_STATUS = "/drone/study/status"
+STUDY_RGB = "/drone/study/rgb"
+STUDY_DETECTIONS = "/drone/study/detections"
+
 CURRENT_POSITION = "/drone/current_position"
+FLIGHT_REQUEST = "/drone/flight_request"
+FLIGHT_COMMAND = "/drone/flight_command"
+FLIGHT_STATE = "/drone/flight_state"
 LIDAR_POINTS = "/drone/lidar/points"
 LIDAR_CAPTURE = "/drone/lidar/capture"
 LIDAR_ENABLED = "/drone/lidar/enabled"

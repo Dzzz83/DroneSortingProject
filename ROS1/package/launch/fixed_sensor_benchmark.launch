@@ -1,11 +1,13 @@
 <launch>
     <!-- Stationary sensing/perception workload: no mission, controller or package actions.
          Start the host detector separately, then FixedSensorCoverageVerification.BeginLiveSmoke. -->
+    <arg name="start_endpoint" default="true" />
     <rosparam command="load" file="$(find drone_sorting)/config/course_delivery.yaml" />
     <include file="$(find drone_sorting)/launch/perception.launch">
         <arg name="start_endpoint" value="false" />
     </include>
     <include file="$(find drone_sorting)/launch/depth_mapping.launch">
+        <arg name="start_endpoint" value="$(arg start_endpoint)" />
         <arg name="config" value="$(find drone_sorting)/config/course_delivery_depth.yaml" />
         <arg name="update_rate" value="8.0" />
         <arg name="evidence_lifetime" value="6.0" />

@@ -11,6 +11,12 @@ See [limitations](LIMITATIONS.md) and the
 [fixed-sensor contract](architecture.md#fixed-lidar-and-package-camera-input).
 Navigation-only and manual camera experiments retain their separate profiles.
 
+The new [reference flight physics bench](physics-flight.md) is isolated from
+these depth executors. Its force-driven attitude, payload and braking require
+new clearance/authorization work before depth navigation can use it. Existing
+world-axis load filtering and short segment lead limits do not establish safety
+for a tilting vehicle. Do not enable depth travel in the physics bench.
+
 ## Scope and authority
 
 Depth avoidance is **not enabled in the default package profiles**; it is enabled

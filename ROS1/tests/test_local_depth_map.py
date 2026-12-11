@@ -158,7 +158,8 @@ class LocalDepthMapTests(unittest.TestCase):
     def test_batched_surface_boxes_match_reference_at_bounds_and_self_returns(self):
         random = np.random.default_rng(271)
         points = np.vstack((random.uniform(-3,3,(300,3)),
-                            [[0,0,0],[-.25,.25,.5],[.301,0,0],[2.2,2.2,2.2]]))
+                            [[0,0,0],[-.25,.25,.5],[.301,0,0],[2.2,2.2,2.2]],
+                            np.repeat([[.25,-.25,.5]], 100, axis=0)))
         for margin in (.1,.4):
             local = LocalDepthMap(MapSettings(surface_margin=margin))
             local.bounds = ((-8,8),)*3
@@ -172,7 +173,9 @@ class LocalDepthMapTests(unittest.TestCase):
                     upper = local.cell_at(point+margin)
                     expected.update(cell for cell in itertools.product(*(range(a,b+1) for a,b in zip(lower,upper)))
                                     if local._inside(cell))
-                self.assertEqual(set(local._occupied_cells(points, attached)), expected)
+                actual = local._occupied_cells(points, attached)
+                self.assertEqual(set(actual), expected)
+                self.assertEqual(actual, sorted(expected))
 
     def test_grid_evidence_matches_sparse_ages_priority_and_snapshot_ownership(self):
         local = self.local()

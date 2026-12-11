@@ -10,6 +10,34 @@ demo uses **TwoWarehouseDelivery**, with a live browser map for following progre
 execution, sensors and package mechanics.** The read-only dashboard shows actual
 position, observed trail, measured speed, distance and mission timing.
 
+An opt-in [reference physics bench](docs/physics-flight.md) adds force-driven
+flight, motor response, braking and a dynamic rigidly gripped package before
+further sensor experiments. It has separate controls and verification gates;
+the existing warehouse demos remain kinematic. The refactored revision passes six physical ROS/Unity benches, the rendered
+matrix and one real legacy delivery. Strict sensing acceptance remains open after
+one 0.544 s publication-age sample exceeded 0.5 s; historical freshness passes
+apply to their earlier revision. See the
+[verification checkpoint](docs/verification.md#refactoring-checkpoint--2026-12-10).
+The [original plan](docs/PLAN.md) remains unfinished. Its first
+[configurable sensing increment](docs/sensor-study.md) captures rendered depth and
+ideal range rays while the physics drone hovers in a small test area, including
+a jointed payload. It now also has a passive live ROS transport/mapping path; moving readiness still
+requires freshness, audited geometry and stopping/admission evidence.
+The [latest study checkpoint](docs/verification.md#sensor-mass-geometry-and-response--2026-12-11)
+adds reference sensor mass/inertia, physical yaw and peak-braking diagnostics.
+The [static phase audit](docs/verification.md#static-phase-visibility--2026-12-11)
+now checks package/gripper/support views across candidate mounts. An opt-in
+native 4 m mapper passed three depth/range-only freshness runs before the recorder
+change; added RGB/YOLO
+processing still has no combined accepted timing result. Sensor-only clearance
+and stopping bounds remain open. Implementation is paused at the user's request;
+[HANDOFF](docs/HANDOFF.md) records the exact continuation point.
+The passive study mapper exposes an explicit `map_radius` sensitivity parameter
+(default 8 m); [study operation](docs/sensor-study.md#live-transport-contract)
+explains how its recorded bounds differ from a timing/deadline change.
+Official
+Unity Pipeline is installed for Editor inspection through the Unity CLI.
+
 ![Unity overview of the two-warehouse delivery course](docs/images/warehouse-delivery.png)
 
 *The actual Unity course: pickup in Warehouse A, a loading yard, and delivery in Warehouse B.*
@@ -74,7 +102,11 @@ flowchart LR
     Mission -->|Status| Dashboard
 ```
 
-The controller sends movement to Unity; physical feedback closes the loop. A ROS
+The motion node selects one complete legacy or physics coordinator before creating
+publishers. The mapping worker owns integration and publication; sensor adapters
+own acquisition. Physical delivery safeguards are separate from ROS transport,
+while guidance retains mission sequencing. The controller sends movement to
+Unity; physical feedback closes the loop. A ROS
 observer supplies the browser. Its static display map never supplies obstacle
 layout to the planner. See [architecture](docs/architecture.md) and the detailed
 [source/test index](docs/project_context.md).
@@ -86,6 +118,8 @@ layout to the planner. See [architecture](docs/architecture.md) and the detailed
 Use x86-64 Linux with working graphics, an activated **Unity 6000.6.0f1** Editor,
 **ROS Noetic** (native Ubuntu 20.04 or Distrobox `ros-noetic`), host **Python 3.11**,
 Git and Git LFS. Unity and YOLO run on the host; ROS uses its own system Python.
+The Catkin build requires `python3-dev` in Noetic to compile the opt-in study
+ray-traversal helper; the default mapper still uses NumPy.
 These launchers do not support Windows/WSL. Noetic is end-of-life.
 
 Install the dashboard dependency **inside the selected Noetic environment**:

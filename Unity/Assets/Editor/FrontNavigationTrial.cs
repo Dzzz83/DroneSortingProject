@@ -89,6 +89,7 @@ public static class FrontNavigationTrial
     static FrontNavigationTrial() => EditorApplication.update += Tick;
     public static void Begin()
     {
+        if (PhysicsFlightProfile.Selected) throw new InvalidOperationException("Front trial uses direct motion; select legacy flight first.");
         if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play first.");
         string output = Environment.GetEnvironmentVariable("FRONT_TRIAL_OUTPUT");
         if (string.IsNullOrEmpty(output) || Directory.Exists(output)) throw new InvalidOperationException("Use a new FRONT_TRIAL_OUTPUT.");

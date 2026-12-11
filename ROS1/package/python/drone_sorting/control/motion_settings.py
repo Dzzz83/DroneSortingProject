@@ -7,6 +7,13 @@ import rospy
 from drone_sorting.interfaces.parameters import read_bool, read_float
 
 
+def load_flight_profile() -> str:
+    profile = rospy.get_param("~flight_profile", "legacy")
+    if not isinstance(profile, str) or profile not in ("legacy", "physics_bench"):
+        raise ValueError("flight_profile must be legacy or physics_bench")
+    return profile
+
+
 @dataclass(frozen=True)
 class MotionSettings:
     maximum_speed: float

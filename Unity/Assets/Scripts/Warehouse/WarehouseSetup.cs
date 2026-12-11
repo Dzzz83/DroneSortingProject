@@ -31,6 +31,12 @@ public static class WarehouseSetup
         if (drone.GetComponent<WarehouseCourse>() != null)
             EnsureComponent<FixedLidar>(drone);
 
+        if (PhysicsFlightProfile.Selected)
+        {
+            PhysicsFlightProfile.Configure(drone);
+            return;
+        }
+
         Rigidbody body = drone.GetComponent<Rigidbody>();
 
         if (body != null)

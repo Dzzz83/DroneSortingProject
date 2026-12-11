@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "downward-ranges",
+  "sources": [
+    {
+      "id": "package-view",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": -0.55,
+        "z": -0.6
+      },
+      "mount_rotation": {
+        "x": 0.6755902076156602,
+        "y": 0,
+        "z": 0,
+        "w": 0.737277336810124
+      },
+      "width": 800,
+      "height": 600,
+      "horizontal_fov_degrees": 124.58707264740345,
+      "vertical_fov_degrees": 110,
+      "minimum_range": 0.2,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    },
+    {
+      "id": "top",
+      "kind": "lidar",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": 0.85,
+        "z": 0
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 1,
+        "z": 0,
+        "w": 0
+      },
+      "width": 128,
+      "height": 16,
+      "horizontal_fov_degrees": 360,
+      "vertical_fov_degrees": 90,
+      "minimum_range": 0.3,
+      "maximum_range": 15,
+      "interval_seconds": 0.1,
+      "mass_kg": 0.15
+    },
+    {
+      "id": "near",
+      "kind": "tof",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": -0.4,
+        "z": -1.4
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 1,
+        "z": 0,
+        "w": 0
+      },
+      "width": 8,
+      "height": 8,
+      "horizontal_fov_degrees": 45,
+      "vertical_fov_degrees": 45,
+      "minimum_range": 0.05,
+      "maximum_range": 4,
+      "interval_seconds": 0.1,
+      "mass_kg": 0.02
+    }
+  ]
+}

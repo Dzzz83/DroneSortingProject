@@ -169,7 +169,7 @@ class DepthMappingNode:
                    (topics.FORWARD_CAMERA_POSE,PoseStamped), (topics.FORWARD_DRONE_POSE,PoseStamped)]
         if self.sensor_profile == 'fixed_lidar_rgbd':
             from drone_sorting.mapping.fixed_sensors import FixedSensorInput
-            self.fixed_sensors = FixedSensorInput(self)
+            self.fixed_sensors = FixedSensorInput(self.pending_ready)
         else:
             self.subscribers = [message_filters.Subscriber(topic,kind,queue_size=1,buff_size=2*1024*1024)
                                 for topic,kind in streams]
@@ -247,7 +247,10 @@ class DepthMappingNode:
             return
         with self.lock:
             if self.fixed_sensors is not None:
-                self.fixed_sensors.receive_course(payload)
+                if self.fixed_sensors.update_run(payload.get('unity_session_id'), sequence):
+                    self.reset_pending = True
+                    self.reset_barrier = rospy.get_time()
+                    self.local_goal = None
             if self.coordinated_scan and sequence != self.reset_sequence:
                 self.scan_session = uuid.uuid4().hex
                 self.scan_started_ms = max(int(time.time()*1000), self.scan_started_ms+1)
@@ -322,7 +325,7 @@ class DepthMappingNode:
                 self.problem = "course_reset"
                 self.reset_pending = False
             if self.fixed_sensors is not None:
-                self.fixed_sensors.process(now, clock)
+                self.process_fixed_sensors(clock)
                 return
             with self.pending_lock:
                 bundle, self.pending = self.pending, None
@@ -410,6 +413,48 @@ class DepthMappingNode:
                 # not spend its freshness budget waiting behind this plan.
                 self.request_next_view(clock())
 
+    def process_fixed_sensors(self, clock):
+        """Own integration/publication while the input keeps waiting slots replaceable.
+
+        Called with the map/goal/run lock held. The inbox lock is used only to
+        select each live capture. Five captures or 100 ms yield to publication;
+        an individual integration remains atomic and may exceed that budget.
+        """
+        adapter = self.fixed_sensors
+        if adapter is None:
+            return
+        started = time.perf_counter()
+        for index in range(5):
+            if index and time.perf_counter()-started >= .1:
+                break
+            pending = adapter.take_next()
+            if pending is None:
+                break
+            try:
+                now = clock()
+                capture = adapter.decode(pending, now, self.maximum_age,
+                                         self.reset_sequence, self.reset_barrier)
+                observation = capture.observation
+                integration_started = time.perf_counter()
+                bounds = None
+                if self.package_attached and self.carried_package_box is not None:
+                    bounds = tuple(value+observation.drone_position[index//2]
+                                   for index, value in enumerate(self.carried_package_box))
+                self.map.integrate(observation, now, attached_bounds=bounds, source=capture.source)
+                integration_ms = (time.perf_counter()-integration_started)*1000
+                adapter.record_integration(capture, integration_ms, clock())
+                if self.map.last_stamp is not None and observation.stamp >= self.map.last_stamp:
+                    self.latest_position = observation.drone_position
+                self.latest_camera = None
+                self.accepted += 1
+            except (ValueError, KeyError, TypeError, IndexError) as error:
+                self.rejected += 1
+                adapter.record_rejection(error)
+        self.last_stamp = adapter.oldest_source_stamp()
+        self.problem = None if self.last_stamp is not None else 'waiting_for_fixed_sensors'
+        self.processing_ms = (time.perf_counter()-started)*1000
+        self.publish(clock(), clock)
+
     def request_next_view(self, requested_at):
         with self.pending_lock:
             self.view_requested_after = requested_at
@@ -455,15 +500,10 @@ class DepthMappingNode:
                   "reset_sequence":self.reset_sequence}
         if self.fixed_sensors is not None:
             status['sensor_profile'] = self.sensor_profile
-            status['source_stamps'] = dict(self.fixed_sensors.stamps)
-            status['sensor_error'] = self.fixed_sensors.last_error
-            status['source_timing_ms'] = dict(self.fixed_sensors.source_timings)
-            with self.fixed_sensors.lock:
-                status['camera_part_arrivals'] = dict(self.fixed_sensors.received_parts)
-                status['completed_bundles'] = dict(self.fixed_sensors.completed_bundles)
-                status['superseded_by_source'] = dict(self.fixed_sensors.superseded_by_source)
-                status['incomplete_camera_bundles_evicted'] = self.fixed_sensors.incomplete_bundles
-                status['invalid_capture_metadata'] = self.fixed_sensors.invalid_metadata
+            diagnostics = self.fixed_sensors.diagnostics()
+            adapter_superseded = self.fixed_sensors.superseded_count()
+            status.update(diagnostics)
+            status['superseded'] += adapter_superseded
         self.status_publisher.publish(String(json.dumps(status,allow_nan=False)))
         self.publish_plan(now, status, evidence, clock)
 

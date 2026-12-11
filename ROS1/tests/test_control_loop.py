@@ -9,6 +9,7 @@ try:
     from geometry_msgs.msg import Point
     from std_msgs.msg import Float32
     from drone_sorting.control.motion_controller import MotionController
+    from drone_sorting.control.motion_node import create_motion_coordinator
     from drone_sorting.control.position_navigation import calculate_target_distance_and_direction
     from drone_sorting.control.depth_follower import FollowDecision, PathApproval
     from drone_sorting.mission.delivery import DeliveryMission
@@ -18,6 +19,24 @@ except ImportError:
 
 @unittest.skipIf(rospy is None, "Requires ROS Noetic message packages")
 class ControlLoopTests(unittest.TestCase):
+    def test_physics_profile_does_not_create_legacy_publishers(self):
+        with patch.object(rospy, "get_param", return_value="physics_bench"), \
+                patch.object(rospy, "Publisher") as publisher, \
+                patch("drone_sorting.control.motion_node.PhysicsRos") as adapter:
+            node = create_motion_coordinator()
+            node.run()
+        publisher.assert_not_called()
+        adapter.return_value.run.assert_called_once_with()
+
+    def test_invalid_profile_creates_no_transport(self):
+        with patch.object(rospy, "get_param", return_value="invalid"), \
+                patch.object(rospy, "Publisher") as publisher, \
+                patch.object(rospy, "Subscriber") as subscriber:
+            with self.assertRaises(ValueError):
+                create_motion_coordinator()
+        publisher.assert_not_called()
+        subscriber.assert_not_called()
+
     def test_target_distance_and_direction_include_height_and_signed_axes(self):
         distance, direction = calculate_target_distance_and_direction(
             (10, 20, 3), (8, 23, 9)

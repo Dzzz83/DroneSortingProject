@@ -26,6 +26,8 @@ public sealed class HardcodedWarehouseFlight : MonoBehaviour
 
     public void StartFlight()
     {
+        if (GetComponent<PhysicsFlightController>() != null)
+            throw new System.InvalidOperationException("Hardcoded flight cannot control the physics bench.");
         course.ResetTrial();
         previousCommands = commands.enabled;
         previousActions = actions.enabled;

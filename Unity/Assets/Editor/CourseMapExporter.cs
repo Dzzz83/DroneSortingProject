@@ -139,7 +139,7 @@ public static class CourseMapExporter
             var marker = GameObject.Find(item.Item1);
             if (marker == null) throw new InvalidOperationException("Missing course landmark: " + item.Item1);
             landmarks.Add(new Landmark { kind = item.Item2, label = item.Item3,
-                position = DroneCameraMessages.ToRosWorld(marker.transform.position) });
+                position = DroneRosFrames.ToRosWorld(marker.transform.position) });
         }
         var points = shapes.SelectMany(s => s.points).ToArray();
         if (points.Length == 0) throw new InvalidOperationException("No course geometry exported.");

@@ -6,6 +6,32 @@ using UnityEngine;
 /// <summary>Read-only editor audit of the actual in-scene drone envelope.</summary>
 public static class DepthEnvelopeAudit
 {
+    // Samples only geometry, never supplies free-space evidence to navigation.
+    public static Bounds FlightAttitudeEnvelope(GameObject drone, GameObject payload = null)
+    {
+        var points = new System.Collections.Generic.List<Vector3>();
+        var boxes = new System.Collections.Generic.List<BoxCollider>(drone.GetComponentsInChildren<BoxCollider>());
+        if (payload != null) boxes.AddRange(payload.GetComponentsInChildren<BoxCollider>());
+        foreach (var box in boxes)
+        {
+            if (!box.enabled || box.isTrigger) continue;
+            for (int x = -1; x <= 1; x += 2)
+            for (int y = -1; y <= 1; y += 2)
+            for (int z = -1; z <= 1; z += 2)
+                points.Add(drone.transform.InverseTransformPoint(box.transform.TransformPoint(box.center +
+                    Vector3.Scale(box.size * .5f, new Vector3(x, y, z)))));
+        }
+        Bounds envelope = new Bounds(Vector3.zero, Vector3.zero);
+        foreach (float pitch in new[] { -15f, 0, 15f })
+        foreach (float roll in new[] { -15f, 0, 15f })
+        {
+            if (Mathf.Abs(pitch) + Mathf.Abs(roll) > 15) continue;
+            for (int yaw = 0; yaw < 360; yaw += 15)
+                foreach (var point in points) envelope.Encapsulate(Quaternion.Euler(pitch, yaw, roll) * point);
+        }
+        return envelope;
+    }
+
     [MenuItem("Drone Delivery/Report Depth Planner Envelope")]
     public static void Report()
     {

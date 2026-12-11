@@ -5,10 +5,17 @@ regions remain unknown. A free voxel records a sampled ray, not certified vehicl
 clearance; occupied evidence wins until it expires. This module issues no commands.
 """
 from dataclasses import dataclass
+import importlib
 import itertools
 import math
 
 import numpy as np
+
+try:
+    # The Catkin-built extension is optional in source-only/host environments.
+    _drone_sorting_raytrace = importlib.import_module('_drone_sorting_raytrace')
+except ImportError:
+    _drone_sorting_raytrace = None
 
 from drone_sorting.perception.camera_geometry import transform_point
 
@@ -78,6 +85,7 @@ class MapSettings:
     surface_margin: float = .1
     pixel_stride: int = 8
     clear_range_evidence: bool = False
+    accelerated_rays: bool = False
 
     def __post_init__(self):
         dimensions = (self.resolution, self.radius, self.vertical_radius, self.maximum_age, self.surface_margin)
@@ -88,6 +96,8 @@ class MapSettings:
             raise ValueError("Invalid map sampling or window")
         if not isinstance(self.clear_range_evidence, bool):
             raise ValueError("clear_range_evidence must be boolean")
+        if not isinstance(self.accelerated_rays, bool):
+            raise ValueError("accelerated_rays must be boolean")
 
 
 class EvidenceGrid:
@@ -129,6 +139,8 @@ class EvidenceGrid:
 class LocalDepthMap:
     def __init__(self, settings=None):
         self.settings = settings or MapSettings()
+        if self.settings.accelerated_rays and _drone_sorting_raytrace is None:
+            raise ValueError("Native ray traversal requested but unavailable; build the Catkin workspace first")
         # Each cell retains independent free/occupied acquisition times.
         self.cells = {}
         self.bounds = None
@@ -192,6 +204,15 @@ class LocalDepthMap:
         """Batch the same DDA traversal as _ray_cells, without per-ray Python loops."""
         if not len(endpoints):
             return []
+        if (self.settings.accelerated_rays and _drone_sorting_raytrace is not None
+                and self.bounds is not None and self._inside(self.cell_at(start))):
+            points = np.require(endpoints, dtype=np.float64, requirements=['C', 'A'])
+            bounds = tuple(value for pair in self.bounds for value in pair)
+            mask = _drone_sorting_raytrace.free_mask(points, start, self.settings.resolution, bounds)
+            lower, upper = np.asarray(self.bounds).T
+            visited = np.frombuffer(mask, dtype=np.uint8).reshape(tuple(upper-lower+1))
+            unique = np.argwhere(visited)+lower
+            return list(zip(*unique.T.tolist()))
         resolution = self.settings.resolution
         direction = endpoints - np.asarray(start)
         step = np.sign(direction).astype(np.int64)
@@ -207,33 +228,41 @@ class LocalDepthMap:
         exit_boundary = np.where(step > 0, (upper+1)*resolution, lower*resolution)
         with np.errstate(divide='ignore', invalid='ignore'):
             window_exit = np.min(np.where(step != 0, (exit_boundary-start)/direction, np.inf), axis=1)
-        cells = []
+        # Mark each visited voxel once in the bounded window. Dense depth rays
+        # overlap heavily; retaining and sorting every visit wastes worker time.
+        shape = upper-lower+1
+        visited = np.zeros(tuple(shape), dtype=bool)
         maximum_steps = 1 + int(np.max(np.abs(current-final).sum(axis=1)))
         for _ in range(maximum_steps):
-            exit_time = crossing.min(axis=1)
-            inside = np.all((current >= lower) & (current <= upper), axis=1)
+            # Explicit XYZ operations avoid row-wise reductions over temporary
+            # arrays on every traversal step; the same three axes are checked.
+            exit_time = np.minimum(np.minimum(crossing[:, 0], crossing[:, 1]), crossing[:, 2])
+            inside = ((current[:, 0] >= lower[0]) & (current[:, 0] <= upper[0])
+                      & (current[:, 1] >= lower[1]) & (current[:, 1] <= upper[1])
+                      & (current[:, 2] >= lower[2]) & (current[:, 2] <= upper[2]))
             visible = inside & (exit_time > 0)
             if visible.any():
-                cells.append(current[visible].copy())
-            active = ~np.all(current == final, axis=1) & (exit_time < 1) & (exit_time < window_exit)
+                offsets = current[visible]-lower
+                visited[tuple(offsets.T)] = True
+            unfinished = ((current[:, 0] != final[:, 0]) | (current[:, 1] != final[:, 1])
+                          | (current[:, 2] != final[:, 2]))
+            active = unfinished & (exit_time < 1) & (exit_time < window_exit)
             if not active.any():
                 break
-            # Compact finished rays instead of walking their arrays through the
-            # longest remaining ray. Preserve DDA ties and every measured ray.
-            current, final, step = current[active], final[active], step[active]
-            crossing, increment = crossing[active], increment[active]
-            window_exit, exit_time = window_exit[active], exit_time[active]
+            # Compact only after enough rays finish to justify copying all
+            # traversal arrays. Retained finished rays stay fixed; marking their
+            # cells again is idempotent in the voxel mask.
+            if np.count_nonzero(active) < .8 * len(active):
+                current, final, step = current[active], final[active], step[active]
+                crossing, increment = crossing[active], increment[active]
+                window_exit, exit_time = window_exit[active], exit_time[active]
+                active = np.ones(len(current), dtype=bool)
             with np.errstate(invalid='ignore'):
                 tied = np.abs(crossing-exit_time[:, None]) < 1e-12
+            tied &= active[:, None]
             current += tied*step
             crossing = np.where(tied, crossing+increment, crossing)
-        if not cells:
-            return []
-        # A one-dimensional cell key avoids sorting three-column records.
-        shape = upper-lower+1
-        offsets = np.concatenate(cells)-lower
-        keys = np.ravel_multi_index(offsets.T, shape)
-        unique = np.column_stack(np.unravel_index(np.unique(keys), shape))+lower
+        unique = np.argwhere(visited)+lower
         # Three column lists avoid allocating a temporary Python list per voxel.
         return list(zip(*unique.T.tolist()))
 
@@ -255,17 +284,19 @@ class LocalDepthMap:
         low, high = low[valid], high[valid]
         if not len(low):
             return []
-        # Nearby rays often hit the same surface voxels. Expand their small
-        # uncertainty boxes in NumPy and refresh each distinct voxel only once.
+        # Nearby rays often hit the same surface voxels. Union their inclusive
+        # uncertainty boxes in the bounded window, avoiding a large duplicate
+        # coordinate array and sort. The output retains XYZ lexicographic order.
         widths = np.max(high-low+1, axis=0)
-        blocks = []
+        # A sparse near-field head should not scan the whole mapping window.
+        union_low = low.min(axis=0)
+        shape = high.max(axis=0)-union_low+1
+        occupied = np.zeros(tuple(shape), dtype=bool)
         for offset in itertools.product(*(range(int(width)) for width in widths)):
             cells = low+offset
-            blocks.append(cells[np.all(cells <= high, axis=1)])
-        cells = np.concatenate(blocks)
-        shape = bound_high-bound_low+1
-        keys = np.ravel_multi_index((cells-bound_low).T, shape)
-        unique = np.column_stack(np.unravel_index(np.unique(keys), shape))+bound_low
+            cells = cells[np.all(cells <= high, axis=1)]-union_low
+            occupied[tuple(cells.T)] = True
+        unique = np.argwhere(occupied)+union_low
         return list(zip(*unique.T.tolist()))
 
     def _refresh_cells(self, cells, stamp, occupied):

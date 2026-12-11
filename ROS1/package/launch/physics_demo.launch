@@ -1,0 +1,25 @@
+<launch>
+    <!-- Clear physics bench only; no mapper, detector or delivery mission. -->
+    <arg name="mode" default="HOLD" />
+    <arg name="target" default="[-200.0, -200.0, 10.0]" />
+    <arg name="velocity" default="[0.0, 0.0, 0.0]" />
+    <arg name="heading" default="[0.0, -1.0, 0.0]" />
+    <arg name="duration" default="10.0" />
+    <arg name="start_intent" default="true" />
+    <arg name="sensing_workload" default="false" />
+    <include file="$(find drone_sorting)/launch/unity_endpoint.launch" />
+    <!-- Passive sensing only; the physics controller still owns all movement. -->
+    <include if="$(arg sensing_workload)" file="$(find drone_sorting)/launch/fixed_sensor_benchmark.launch">
+        <arg name="start_endpoint" value="false" />
+    </include>
+    <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">
+        <param name="flight_profile" value="physics_bench" />
+    </node>
+    <node if="$(arg start_intent)" pkg="drone_sorting" type="physics_demo.py" name="physics_demo" output="screen" required="true">
+        <param name="mode" value="$(arg mode)" />
+        <rosparam param="target" subst_value="true">$(arg target)</rosparam>
+        <rosparam param="velocity" subst_value="true">$(arg velocity)</rosparam>
+        <rosparam param="heading" subst_value="true">$(arg heading)</rosparam>
+        <param name="duration" value="$(arg duration)" />
+    </node>
+</launch>

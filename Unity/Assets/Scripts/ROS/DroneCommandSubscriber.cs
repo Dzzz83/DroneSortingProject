@@ -63,7 +63,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     {
         // The old package and heuristic workflows retain immediate point commands.
         if (!enabled || trajectoryMode) return;
-        Vector3 target = new Vector3((float)message.x, (float)message.z, (float)message.y);
+        Vector3 target = DroneRosFrames.FromRos(new Vector3((float)message.x, (float)message.y, (float)message.z));
         if (!Finite(target))
         {
             Debug.LogWarning("Ignored non-finite ROS position command.");
@@ -73,7 +73,6 @@ public class DroneCommandSubscriber : MonoBehaviour
         transform.position = target;
     }
 
-    static Vector3 FromRos(Vector3 point) => new Vector3(point.x, point.z, point.y);
     static bool Finite(Vector3 p) => float.IsFinite(p.x) && float.IsFinite(p.y) && float.IsFinite(p.z);
     static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -97,7 +96,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             trajectoryMode = true;
             return;
         }
-        Vector3 start = FromRos(packet.start), end = FromRos(packet.end);
+        Vector3 start = DroneRosFrames.FromRos(packet.start), end = DroneRosFrames.FromRos(packet.end);
         if (!Finite(start) || !Finite(end) || !float.IsFinite(packet.speed) ||
             packet.speed <= 0f || packet.speed > 10f ||
             packet.issued_ms > now + 50 || now - packet.issued_ms > 500 ||

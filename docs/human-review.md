@@ -34,7 +34,7 @@ The initial front-camera coverage work is offline only:
 `ROS1/tools/analyze_front_sensor_coverage.py` and
 `ROS1/tests/test_front_sensor_coverage.py`. Inspect the static component versus
 enclosing sweep, explicit assumed-start priors, occupied-evidence precedence and
-the distinction between fixture headings and safe executed yaw. Root `PLAN.md`
+the distinction between fixture headings and safe executed yaw. [Historical front-sensor study](plans/front-sensor-direct-executor-study.md)
 and the front-sensor verification section record the partial result and open gates.
 
 The later moving study uses `Unity/Assets/Editor/FrontNavigationTrial.cs`,

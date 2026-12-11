@@ -2,8 +2,13 @@
 
 Compact source map for AI agents. Paths are repository-relative unless a table
 states a shorter base directory. Front-sensor results documentation checked against
-retained evidence on 2026-12-07; latest recorded ROS/Unity runtime verification is
-from 2026-12-06.
+retained evidence on 2026-12-07. Legacy mission acceptance is from 2026-12-06;
+the separate [reference physics bench](physics-flight.md) has numerical checks and
+repeated passing isolated ROS/Unity benches and rendered comparisons from
+2026-12-10. Pre-refactoring sensing freshness passed; the refactored revision has
+one publication-age outlier and its timing gate remains open. A new legacy smoke
+passes, while the historical route collision remains unresolved. [DEBUG](DEBUG.md)
+explains the worker/throughput repair and current verification limits.
 This is a locator, not a replacement for applicable `AGENTS.md` instructions.
 [README](../README.md) is the illustrated introduction and quick start.
 [Operations](operations.md), [architecture](architecture.md) and
@@ -24,6 +29,7 @@ separate host YOLO service; ROS calls it over HTTP (default port 10001).
 | Course package pickup | Same launcher with `--course` → same launch, `ROS1/package/config/course.yaml` | `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`: currently `stop_after_pickup: true`; lift and hold |
 | Combined course delivery | Same launcher with `--course-delivery [--avoidance depth\|heuristic]` → `ROS1/package/launch/course_delivery.launch`, shared `ROS1/package/config/course_delivery.yaml`; depth also uses `course_delivery_depth.yaml` | TwoWarehouseDelivery: physical delivery confirmation; depth is default; one heuristic delivery with preference recovery passed |
 | Navigation only | `ROS1/scripts/run_navigation.sh` → `ROS1/package/launch/navigation_demo.launch` → `depth_mapping.launch`, `ROS1/package/config/depth_mapping.yaml` | TwoWarehouseDelivery: unloaded A-to-B depth navigation; no detector or package mission |
+| Reference flight physics | Unity Flight Profile menu + `ROS1/package/launch/physics_demo.launch` | TwoWarehouseDelivery runtime clear bench; force-driven flight/rigid load; no autonomous navigation; [operation and remaining gates](physics-flight.md) |
 
 The combined depth profile now uses one fixed top LiDAR plus package-camera depth;
 its coverage gate fails, a bounded mission held before pickup, and later timing/yaw
@@ -43,7 +49,36 @@ for payload/recovery contracts. Its layout never supplies planner geometry.
 Browser presentation lives in `ROS1/package/web/dashboard/`, including local
 fonts. [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md) describe that interface;
 `.impeccable/` contains ignored local metadata. [Human review](human-review.md)
-indexes implemented changes. Root `PLAN.md` now tracks the authorized front-sensor
+indexes implemented changes. The active [physics plan](PLAN.md) defines the
+prerequisite for further sensor trials and includes the planned
+[sensor-configuration study](PLAN.md#planned-next-study-sensor-types-mounts-and-combinations)
+comparing sensor types, mount poses, counts and combinations with an attached load
+and physical body turns. Its final target is sufficient sensing for complete
+warehouse pickup, obstacle-avoiding transport and safe drop-off; loaded travel
+courses are intermediate checks. The research-informed sequence separates geometric
+and sensor-model evidence, screens pickup/drop-off early, includes near-field
+ranging, and defines a separate later dynamic-obstacle gate. Capture/replay,
+assumed sensor mass/inertia composition and surveyed diagnostic yaw/response
+checks are implemented; autonomous moving comparisons have not started. Work
+resumed on 2026-12-11 with passive live transport/mapping; its first combined-head
+measurements exceed the 0.5 s freshness gate. Static phase fixtures and calibrated
+mount candidates are checked separately. Opt-in native traversal at a declared
+4 m radius passed three passive depth/range runs before the recorder change; the added RGB/inference workload
+is not jointly accepted. Implementation is paused again at the user's request. See the
+[handoff](HANDOFF.md) for exact pending checks and continuation authority.
+Pre-refactoring reference freshness checks passed. The
+[refactoring plan](REFACTOR_PLAN.md) is implemented, with its final timing gate
+open after one publication-age outlier; see
+[verification](verification.md#refactoring-checkpoint--2026-12-10).
+[The original plan](PLAN.md) is the active unfinished plan. The user agreed that
+capture/test-area development can resume at sensor-study step 2 with the timing
+failure retained; moving readiness still requires freshness, geometry and measured
+stopping/admission evidence. [Study capture](sensor-study.md) documents the new
+isolated capture/replay path and its remaining gates. [Freshness research](research/sensing-freshness-budget.md)
+does not validate a replacement for 500 ms. Official CLI/Pipeline are installed for this checkout; the Unity
+and Unity Essentials plugins guide that workflow. A
+downward-tilted front camera is one candidate in that study.
+[Historical front-sensor study](plans/front-sensor-direct-executor-study.md) retains the front-sensor
 experiment, controlled moving passes and incomplete warehouse endpoint. Earlier
 fixed-LiDAR timing/yaw results remain in verification and limitations; production
 ROS front-sensor yaw is not implemented.
@@ -92,20 +127,20 @@ Test filenames are relative to **`ROS1/tests/`**. Entry-point filenames are unde
 | --- | --- | --- |
 | Stable Unity transport registrations | `interfaces/endpoint.py`; entry `unity_endpoint.py`, launch `unity_endpoint.launch` | `test_endpoint.py`, `test_course_delivery_launch.py` |
 | Coordinated depth view request/capture identity | `interfaces/depth_scan.py`; capture synchronization/advancement in `mapping/live_mapping.py` | `test_live_depth_mapping.py`; Unity sensor checks |
-| Package mission transport, targets and actions | `mission/delivery.py` (`DeliveryMission`); entry `mission.py`, runtime name `camera_pickup` | `test_delivery_mission.py`, `test_control_loop.py` |
+| Package mission transport, targets and actions | `mission/delivery.py` (`DeliveryMission`), `physical_delivery.py` safeguards, `mission_settings.py` parameter composition; entry `mission.py`, runtime name `camera_pickup` | `test_delivery_mission.py`, `test_control_loop.py` |
 | Mission phase selection | `mission/delivery_guidance.py` (`DeliveryGuidance.update_command`) | `test_delivery_guidance.py`, `test_mission_phases.py` |
 | Travel ascent, arrival and observation hover | `mission/travel_guidance.py`; experimental destination progress uses `navigation/guidance.py` | `test_delivery_guidance.py`, `test_navigation_guidance.py` |
 | Package selection, alignment, descent and lift | `mission/pickup_guidance.py` | `test_pickup_guidance.py`, `test_mission_phases.py` |
 | Lowering, release acknowledgement, settling and optional physical confirmation | `mission/dropoff_guidance.py` | `test_delivery_guidance.py`, `test_dropoff_guidance.py` |
 | Navigation destination, arrival, progress and failure; startup reset | `navigation/guidance.py` (`NavigationGuidance`), `navigation/demo.py`; entry `navigation_demo.py` | `test_navigation_guidance.py`, `test_navigation_demo.py` |
-| Movement coordination and ROS publishers | `control/motion_controller.py` (`MotionController._update_command`); entry `motion_controller.py` | `test_control_loop.py` |
+| Movement coordination and ROS publishers | `control/motion_node.py` selects one complete coordinator; legacy `motion_controller.py` (`MotionController._update_command`); entry `motion_controller.py`; opt-in bench `control/physics_execution.py`, `physics_ros.py`, intent entry `physics_demo.py` | `test_control_loop.py`, `test_physics_execution.py`, `test_physics_demo.py`, `test_physics_bench_check.py` |
 | Controller parameter loading/validation | `control/motion_settings.py`; shared readers `interfaces/parameters.py` | `test_motion_settings.py`, `test_parameters.py`, `test_config.py` |
 | Ordinary position steps and heuristic bypass/recovery | `control/position_navigation.py`, `control/heuristic_avoidance.py`; physical progress supplied by `control/motion_controller.py` | `test_position_navigation.py`, `test_heuristic_avoidance.py`, `test_control_loop.py` |
 | Coherent movement requests and movement-method changes | `interfaces/movement_request.py`; `control/motion_controller.py` waits for execution readiness without tracking pickup phases | `test_movement_request.py`, `test_control_loop.py` |
 | Depth path requests and approved on-path steps | `control/depth_navigation.py` (`DepthNavigation.update`), `control/depth_follower.py` (`FollowDecision`, `PathApproval`) | `test_depth_navigation.py`, `test_depth_follower.py` |
 | Unity STOP/restart, status validation, execution timing and message encoding | `control/trajectory_execution.py`, `control/approved_trajectory.py` | `test_trajectory_execution.py`, `test_approved_trajectory.py`, `test_control_loop.py` |
 | Depth observation ingestion, voxel evidence, local planning and clearance | `mapping/live_mapping.py`, `depth_map.py`, `local_planner.py`, `local_goals.py`, `clearance.py` (all under `mapping/`); entry `depth_mapping.py` | `test_live_depth_mapping.py`, `test_local_depth_map.py`, `test_live_local_planner.py`, `test_local_planner.py`, `test_local_goals.py`, `test_clearance.py` |
-| Fixed LiDAR and package-camera input, self returns and independent source ages | `mapping/fixed_sensors.py`, shared `mapping/live_mapping.py` and `depth_map.py` | `test_fixed_sensors.py` |
+| Fixed LiDAR and package-camera input, self returns and independent source ages | `mapping/fixed_sensors.py` acquisition/decoding, pure `observations.py`, shared `mapping/live_mapping.py` and `depth_map.py` | `test_fixed_sensors.py` |
 | Package camera synchronization, localization and grasp selection | `perception/package_perception.py`, `camera_validation.py`, `camera_geometry.py`, `package_localization.py`, `package_grasp.py` (all under `perception/`); entry `perception.py`, runtime name `package_perception` | `test_package_perception.py`, `test_camera_geometry.py`, `test_package_localization.py`, `test_package_grasp.py` |
 | Detector service and startup/process management | `ROS1/tools/detector.py` and `ROS1/scripts/` (repository-relative) | `test_detector.py`, `test_launcher.py`, `test_course_delivery_launch.py`, `test_processes.py` |
 | Read-only course dashboard and metrics | `dashboard/{telemetry,metrics,observer,server}.py`; entry `dashboard.py`; assets `ROS1/package/web/dashboard/`, map `ROS1/package/config/course_maps/two_warehouse.json`; observational producer clocks `interfaces/run_observation.py` | `test_dashboard_metrics.py`, `test_dashboard_server.py`, `test_course_delivery_launch.py` |
@@ -117,19 +152,34 @@ Runtime paths below are relative to **`Unity/Assets/Scripts/`**.
 | Responsibility | Files |
 | --- | --- |
 | Apply absolute positions or ordered trajectory segments; report STOP/position | `ROS/DroneCommandSubscriber.cs`; feedback also in `ROS/DroneStatePublisher.cs` |
+| Force-driven reference bench, motors, control, expiry, physical state and swept contacts | `Flight/{PhysicsFlightProfile,FlightSettings,FlightMath,FlightGeometry,PhysicsFlightController,PhysicsFlightBridge,FlightContactObserver}.cs`; settings `Unity/Assets/Settings/Flight/Resources/ReferenceFlight.asset` |
 | Camera messages, seven-distance readings and topic definitions | `ROS/DroneCameraPublisher.cs`, `ROS/DroneCameraMessages.cs`, `ROS/DroneObstacleSensorPublisher.cs`, `ROS/DroneRosTopics.cs` |
 | Package RGB/depth capture; navigation forward/six-direction observations | `Sensors/DroneRgbCamera.cs`, `Sensors/RgbDepthCapture.cs`, `Sensors/RgbDepthFrame.cs`, `Sensors/ForwardObstacleCamera.cs`, `Sensors/PhysicsObstacleDepth.cs` |
 | Fixed top LiDAR range sectors, opt-in physical mount | `Sensors/FixedLidar.cs`; package clearance/self geometry in `ROS/DroneCameraPublisher.cs` |
 | Package requests, acknowledgements, attachment and release | `ROS/PackageActionBridge.cs`; `Packages/PackageHandling.cs`, `Packages/GripperController.cs`, `Packages/DeliveryPackage.cs` |
 | MainWarehouse runtime wiring; course reset, contact and delivery evaluation | `Warehouse/WarehouseBootstrap.cs`, `Warehouse/WarehouseSetup.cs`, `Warehouse/WarehouseCourse.cs` |
 | Spectator views; separate offline flight demonstration | `Warehouse/SpectatorCamera.cs`, `Warehouse/WarehouseCourseViews.cs`, `Warehouse/HardcodedWarehouseFlight.cs` |
-| Independent physical telemetry and display layout | `ROS/DroneTelemetryPublisher.cs`, shared coordinate helpers `ROS/DroneCameraMessages.cs`; generated resource at repository path `Unity/Assets/Resources/CourseMap.json` |
+| Independent physical telemetry and display layout | `ROS/DroneTelemetryPublisher.cs`, shared coordinate helpers `ROS/DroneRosFrames.cs`; generated resource at repository path `Unity/Assets/Resources/CourseMap.json` |
 
 Editor code is in **`Unity/Assets/Editor/`**: `DemoLauncher.cs` opens/validates a
 scene; `TwoWarehouseCourseBuilder.cs` prepares the saved course;
 `TwoWarehouseCourseVerification.cs` contains course/executor checks;
 `DepthEnvelopeAudit.cs` measures runtime clearance extents. Scene/prefab references
 and runtime-added components matter alongside the C# source.
+`PhysicsFlightVerification.cs` checks the reference model and repeated loaded/unloaded
+response with manual physics stepping; `PhysicsFlightPlayChecks.cs` checks normal
+profile startup, gripper actions, wall-clock braking and reset in Play Mode.
+`PhysicsVerificationSession.cs` shares their lifecycle/settings restoration while
+keeping scenarios and physical assertions separate. These are custom fixtures, and direct fixture packets do not establish ROS integration.
+`PhysicsFlightRosChecks.cs` records independent physical traces of the real ROS
+bench, with an explicit renderer warm-up and optional fixture-attached load.
+`ROS1/tools/check_physics_bench.py` supplies its sole intent source through
+the selected motion coordinator and tests source loss, command expiry and reset. Its dwell uses
+simulation time and deadlines use wall time; boundary tests are in
+`ROS1/tests/test_physics_bench_check.py`. Optional `BeginSensing`/`BeginLoadedSensing`
+and `sensing_workload:=true` compose passive mapping/perception with that bench. Launch
+`physics_demo.launch start_intent:=false` for that check; the default launch still
+uses `physics_demo.py`. See [commands and evidence](physics-flight.md).
 `CourseMapExporter.cs` exports/validates the saved scene for display;
 `CourseDashboardVerification.cs` checks physical telemetry and bounded nearby ROS
 navigation/reset separately. `CourseDeliveryVerification.cs` runs a read-only observer of the real ROS mission
@@ -153,7 +203,7 @@ fixture/replay tool and never supplies production free-space evidence.
 `ROS1/tools/analyze_front_sensor_coverage.py` are separate offline-only front-depth
 experiments. They compare enclosing/static component clearance, aged observations
 and explicitly assumed starting priors; they do not implement yaw or a live
-front-sensor profile. See root `PLAN.md` for the execution checkpoint and remaining
+front-sensor profile. See [historical front-sensor study](plans/front-sensor-direct-executor-study.md) for the execution checkpoint and remaining
 geometry/startup gates, and verification for recorded results.
 
 `FrontNavigationTrial.cs` is the separate moving test executor.
@@ -164,14 +214,59 @@ outcomes and plots recorded paths. The existing production planner/map are reuse
 but the prototype's static-memory policy and surveyed start are explicit test
 assumptions. No scene obstacle layout supplies navigation. Tests are
 `ROS1/tests/test_front_navigation_trial.py` and `test_front_trial_results.py`; results and remaining integration
-limits are in verification and root `PLAN.md`.
+limits are in verification and [historical front-sensor study](plans/front-sensor-direct-executor-study.md).
+
+`Unity/Assets/Scripts/Sensors/StudySensorRig.cs` is the configurable camera/LiDAR/ToF capture rig for the new
+physics study. `StudySensorCaptureVerification.cs` owns its opt-in test area,
+initialization, physical load, stationary/yaw/response probes and frame traces.
+`Flight/StudyMassProperties.cs` composes reference sensor masses and full inertia;
+`Flight/StudyGeometryAudit.cs` exports assembly solids and surveys diagnostic
+space. `Editor/StudyModelVerification.cs` checks independent mass/tensor vectors.
+Configurations live in
+`ROS1/package/config/sensor_study/`; `mapping/study_capture.py` validates replay
+identities, actual mount transforms, returns and per-source readiness.
+`ROS/StudyCaptureMessages.cs` selects binary camera/range samples and
+`ROS/StudyCapturePublisher.cs` publishes them on the existing connection.
+`mapping/study_transport.py` joins frame/exact stamps with bounded per-head slots;
+`nodes/study_mapping.py` pins one run/shape and owns passive live integration/status.
+An optional `src/depth_raytrace.c` CPython kernel accelerates the existing mapper
+ray union only when requested by the study launch; NumPy remains default. Catkin
+builds `_drone_sorting_raytrace` with `python3-dev`, independently of NumPy headers.
+`test_native_raytrace.py` covers exact equivalence, bounds, availability and expiry.
+`launch/study_mapping.launch` starts that node and an optional endpoint, with no
+motion or detector nodes. `Editor/StudyTransportVerification.cs` checks independent
+wire vectors. Opt-in `BeginLiveRgb` adds native RGB from the same camera;
+`mapping/study_transport.py:StudyRgbTransport` joins it with validated depth/metadata.
+`nodes/study_detection.py` and `perception/study_detection.py` perform bounded
+HTTP inference and publish pixel boxes/health only; no localization or commands.
+`test_study_detection.py` covers identity, bounded work, detector replies and stale
+publication/setup holds. `test_study_transport.py` covers joins, ROS header rewriting, setup
+changes, actual map evidence and source expiry.
+`mapping/study_geometry.py` encloses intermediate body/load sweeps and validates
+bounded startup-prior provenance. `ROS1/tools/analyze_study_capture.py` compares
+fixture wall/floor measurements, replays finite map evidence and independently
+checks peak braking traces. It never supplies movement approval.
+`ROS1/tools/analyze_study_live.py` checks recorded passive publication ages against
+retained capture identities, including never-ready runs and observed source expiry.
+`ROS1/tests/test_study_live_analysis.py` covers its failure/window semantics.
+`ROS1/tools/analyze_study_detection.py` checks same-camera pixel-inference timing,
+saved RGB byte counts and health holds; `test_study_detection_analysis.py` covers
+its current gates. Truncated status recordings are not workload acceptance.
+`ROS1/tools/analyze_study_visibility.py` audits frame-matched evaluator regions
+from the independent `BeginVisibility` poses; these targets never enter sensor
+or ROS mapping data. `BeginVisibilityChallenge` adds loaded low-post/bar/overhang
+fixtures with the same evaluator-only boundary. `BeginCalibration` parks the
+package beyond each head's full sensing sphere, including camera far corners,
+for mount-specific independent plane checks. Tests include `test_study_visibility.py`,
+`test_study_capture.py`, `test_study_capture_analysis.py` and `test_study_geometry.py`;
+[study documentation](sensor-study.md) owns the format, commands and limits.
 
 ## Task lookup
 
 | Change or investigate | Start here, then inspect |
 | --- | --- |
 | Movement, drift, stopping or feedback loss | `MotionController._update_command` → `TrajectoryExecution` for trajectory state, or `PositionNavigation` for ordinary steps → `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` |
-| Fixed-sensor stall, timing or body-yaw coverage | `docs/LIMITATIONS.md`, `docs/verification.md` and root `PLAN.md` → fixed-source mapping and fixtures; moving front-sensor prototype is separate from the production translation-only executor |
+| Fixed-sensor stall, timing or body-yaw coverage | `docs/LIMITATIONS.md`, `docs/verification.md` and [historical front-sensor study](plans/front-sensor-direct-executor-study.md) → fixed-source mapping and fixtures; moving front-sensor prototype is separate from the production translation-only executor |
 | Historical moving-camera delivery slowdown | `docs/FINDINGS.md` and `docs/plans/completed-delivery-performance.md` → measured coverage holds, scan coordination, shared evidence grids and acceptance for that earlier profile |
 | Live course dashboard | `docs/operations.md#live-course-dashboard`, `docs/verification.md#dashboard-acceptance` → `dashboard/metrics.py`, observer/server, map exporter and independent telemetry; browser renderer/style and presentation review for UI work; no movement authority |
 | Obstacles, route holds or clearance | `DepthNavigation.update` → `DepthPathFollower.next_step` → `mapping/live_mapping.py` and planner/clearance modules → `config/depth_mapping.yaml` or combined `config/course_delivery_depth.yaml` and launch overrides |
@@ -263,6 +358,14 @@ above. Locate the relevant tests in the component table before broad repository 
 
 ## Detailed references
 
+- [Warehouse drone sensing research](research/warehouse-drone-sensing.md): sensor
+  families, documented drone layouts, active perception, manipulation visibility,
+  static/dynamic distinctions and experiment-design recommendations. No new flight
+  tests; candidate sufficiency remains unverified.
+- [Drone physics reuse research](research/drone-physics-reuse.md): source-based
+  comparison of reusable dynamics, Unity/PX4 integration and licenses. Selected
+  Flightmare calculations are now adapted in the [reference physics bench](physics-flight.md);
+  this is not a complete Flightmare or PX4 integration.
 - [README](../README.md): illustrated overview, component summary and quick start.
 - [Operations](operations.md): workflows, tuning, dashboard and recording;
   [architecture](architecture.md): topics, data flow and sensing;

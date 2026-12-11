@@ -13,7 +13,8 @@ from geometry_msgs.msg import PoseStamped
 from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
 from std_msgs.msg import Header
 
-from drone_sorting.mapping.fixed_sensors import decode_lidar, decode_package_depth, vector
+from drone_sorting.mapping.fixed_sensors import decode_lidar, decode_package_depth
+from drone_sorting.mapping.observations import vector
 from drone_sorting.mapping.depth_map import LocalDepthMap, MapSettings
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
 

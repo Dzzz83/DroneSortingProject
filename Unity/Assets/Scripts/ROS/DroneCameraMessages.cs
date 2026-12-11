@@ -76,16 +76,16 @@ public static class DroneCameraMessages
         byte[] depthBytes = new byte[pixelCount * sizeof(float)];
         Buffer.BlockCopy(frame.DepthMetres, 0, depthBytes, 0, depthBytes.Length);
         var opticalHeader = new HeaderMsg(sequence, stamp, opticalFrame);
-        Vector3 bodyPosition = ToRosWorld(dronePosition);
-        Vector3 cameraPosition = ToRosWorld(frame.CameraPosition);
+        Vector3 bodyPosition = DroneRosFrames.ToRosWorld(dronePosition);
+        Vector3 cameraPosition = DroneRosFrames.ToRosWorld(frame.CameraPosition);
 
         // Swapping world Y/Z reflects handedness. Convert basis vectors, not
         // quaternion components. Body axes: forward=-Unity Z, left=Unity X, up=Y.
-        Quaternion bodyRotation = ToRosBodyRotation(droneRotation);
+        Quaternion bodyRotation = DroneRosFrames.ToRosBodyRotation(droneRotation);
         // Optical axes: right=Unity X, down=-Unity Y, forward=Unity Z.
         Quaternion opticalRotation = Quaternion.LookRotation(
-            ToRosWorld(frame.CameraRotation * Vector3.forward),
-            ToRosWorld(frame.CameraRotation * Vector3.down));
+            DroneRosFrames.ToRosWorld(frame.CameraRotation * Vector3.forward),
+            DroneRosFrames.ToRosWorld(frame.CameraRotation * Vector3.down));
         Quaternion inverseBody = Quaternion.Inverse(bodyRotation);
 
         return new Bundle
@@ -105,18 +105,6 @@ public static class DroneCameraMessages
                     inverseBody * opticalRotation, sequence, stamp),
             }),
         };
-    }
-
-    public static Vector3 ToRosWorld(Vector3 unityPosition)
-    {
-        return new Vector3(unityPosition.x, unityPosition.z, unityPosition.y);
-    }
-
-    public static Quaternion ToRosBodyRotation(Quaternion unityRotation)
-    {
-        // ROS body axes: forward=-Unity Z, left=Unity X, up=Unity Y.
-        return Quaternion.LookRotation(ToRosWorld(unityRotation * Vector3.up),
-            ToRosWorld(unityRotation * Vector3.right));
     }
 
     private static CameraInfoMsg Calibration(Camera camera, int width, int height, HeaderMsg header)

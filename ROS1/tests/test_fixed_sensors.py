@@ -11,7 +11,7 @@ from geometry_msgs.msg import PoseStamped
 from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
 from std_msgs.msg import Header, String
 
-from drone_sorting.mapping.fixed_sensors import decode_lidar, decode_package_depth
+from drone_sorting.mapping.fixed_sensors import CaptureMetadata, decode_lidar, decode_package_depth
 from drone_sorting.mapping.depth_map import LocalDepthMap, MapSettings
 from drone_sorting.mapping.live_mapping import DepthMappingNode
 import test_live_depth_mapping as legacy_tests
@@ -80,6 +80,26 @@ class FixedSensorTests(unittest.TestCase):
         self.assertTrue(np.allclose(masked.points,points),'Mask must not extend a ray')
         original=np.frombuffer(messages[0].data,dtype='<f4')
         self.assertEqual(np.isfinite(original).sum(),1,'Perception stream must retain the return')
+
+    def test_many_self_boxes_preserve_endpoint_classification_and_rays(self):
+        messages = self.camera()
+        pixels = np.full((600, 800), 2.5, dtype='<f4')
+        messages[0].data = pixels.tobytes()
+        observation = decode_package_depth(*messages, 100, .5)
+        points, _, _ = observation.sampled_rays(4)
+        selected = points[::500]
+        low, high = selected - .01, selected + .01
+        geometry = dict(seconds=100, nanoseconds=0,
+                        self_min=[dict(zip('xyz', point)) for point in low],
+                        self_max=[dict(zip('xyz', point)) for point in high])
+        masked = decode_package_depth(*messages, 100, .5, geometry)
+        expected = np.ones(len(points), dtype=bool)
+        for minimum, maximum in zip(low, high):
+            expected &= ~((points >= minimum-.002) & (points <= maximum+.002)).all(axis=1)
+        np.testing.assert_array_equal(masked.hits, expected)
+        np.testing.assert_array_equal(masked.points, points)
+        self.assertTrue(masked.hits.any())
+        self.assertTrue((~masked.hits).any())
 
     def test_camera_rejects_changed_mount_lens_stale_or_undeclared_clear_depth(self):
         for issue in ('mount','rotation','lens','stamp','clear'):
@@ -212,6 +232,23 @@ class FixedSensorNodeTests(unittest.TestCase):
         node.process_once(100.2)
         self.assertEqual(node.map.snapshot(100.2),[])
 
+    def test_failed_integration_does_not_commit_source_order(self):
+        node = self.create_fixed_node()
+        adapter = node.fixed_sensors
+        cloud, metadata = FixedSensorTests.lidar(100.1)
+        adapter.receive_metadata(String(json.dumps(metadata)))
+        adapter.cloud_filter.signalMessage(cloud)
+        with patch.object(node.map, 'integrate', side_effect=ValueError('rejected integration')):
+            node.process_once(100.1)
+        self.assertEqual(adapter.stamps, {})
+        self.assertEqual(adapter.sequences, {})
+        self.assertEqual(node.rejected, 1)
+        adapter.receive_metadata(String(json.dumps(metadata)))
+        adapter.cloud_filter.signalMessage(cloud)
+        node.process_once(100.1)
+        self.assertEqual(node.accepted, 1)
+        self.assertEqual(adapter.sequences, {'lidar': 1})
+
     def test_worker_receives_all_four_sectors_without_an_unbounded_queue(self):
         node=self.create_fixed_node()
         adapter=node.fixed_sensors
@@ -224,6 +261,128 @@ class FixedSensorNodeTests(unittest.TestCase):
         node.process_once(100.2)
         self.assertEqual(node.accepted,4)
         self.assertEqual(node.rejected,0)
+
+    def test_arrival_during_integration_replaces_waiting_sector(self):
+        node = self.create_fixed_node()
+        adapter = node.fixed_sensors
+
+        def enqueue(stamp, sector, sequence):
+            cloud, metadata = FixedSensorTests.lidar(stamp, sector=sector)
+            metadata['capture_sequence'] = sequence
+            adapter.receive_metadata(String(json.dumps(metadata)))
+            adapter.cloud_filter.signalMessage(cloud)
+
+        enqueue(100.1, 0, 1)
+        enqueue(100.2, 1, 2)
+        integrate = node.map.integrate
+        processed = []
+
+        def integrate_with_arrival(observation, *args, **kwargs):
+            processed.append(observation.stamp)
+            if len(processed) == 1:
+                enqueue(100.3, 1, 3)
+            return integrate(observation, *args, **kwargs)
+
+        with patch.object(node.map, 'integrate', side_effect=integrate_with_arrival):
+            node.process_once(100.4)
+        np.testing.assert_allclose(processed, [100.1, 100.3], rtol=0, atol=1e-8)
+        self.assertEqual(adapter.superseded_by_source, {'lidar': 1})
+        self.assertEqual(node.rejected, 0)
+        self.assertFalse(node.pending_ready.is_set())
+
+    def test_replaced_camera_slot_is_serviced_before_another_lidar_sector(self):
+        node = self.create_fixed_node()
+        adapter = node.fixed_sensors
+        camera_stamp = [100.03]
+
+        def enqueue_camera():
+            messages = FixedSensorTests.camera()
+            stamp = rospy.Time.from_sec(camera_stamp[0])
+            for message in messages:
+                message.header.stamp = stamp
+            geometry = dict(session='a'*32, reset_sequence=0,
+                            seconds=stamp.secs, nanoseconds=stamp.nsecs,
+                            self_min=[dict(x=0, y=0, z=0)],
+                            self_max=[dict(x=.01, y=.01, z=.01)])
+            adapter.enqueue('package', (*messages, CaptureMetadata(Header(stamp=stamp), geometry)))
+
+        for sector in range(3):
+            cloud, metadata = FixedSensorTests.lidar(100.01 + sector * .01, sector=sector)
+            metadata['capture_sequence'] = sector + 1
+            adapter.receive_metadata(String(json.dumps(metadata)))
+            adapter.cloud_filter.signalMessage(cloud)
+        enqueue_camera()
+        integrate = node.map.integrate
+        sources = []
+
+        def integrate_with_new_camera(observation, *args, **kwargs):
+            sources.append(kwargs['source'])
+            if kwargs['source'] == 'lidar':
+                camera_stamp[0] += .01
+                enqueue_camera()
+            return integrate(observation, *args, **kwargs)
+
+        with patch('drone_sorting.mapping.live_mapping.time.perf_counter', return_value=0), \
+                patch.object(node.map, 'integrate', side_effect=integrate_with_new_camera):
+            node.process_once(100.2)
+        self.assertEqual(sources[:2], ['lidar', 'package'])
+        self.assertEqual(node.rejected, 0)
+
+    def test_long_integration_yields_to_publication_with_remaining_work_signalled(self):
+        node = self.create_fixed_node()
+        adapter = node.fixed_sensors
+        for sector in range(2):
+            cloud, metadata = FixedSensorTests.lidar(100.1 + sector * .01, sector=sector)
+            metadata['capture_sequence'] = sector + 1
+            adapter.receive_metadata(String(json.dumps(metadata)))
+            adapter.cloud_filter.signalMessage(cloud)
+        elapsed = [0.0]
+        integrate = node.map.integrate
+
+        def slow_integration(observation, *args, **kwargs):
+            result = integrate(observation, *args, **kwargs)
+            elapsed[0] = .2
+            return result
+
+        with patch('drone_sorting.mapping.live_mapping.time.perf_counter',
+                   side_effect=lambda: elapsed[0]), patch.object(
+                       node.map, 'integrate', side_effect=slow_integration):
+            node.process_once(100.2)
+        self.assertEqual(node.accepted, 1)
+        self.assertEqual(len(adapter.pending), 1)
+        self.assertTrue(node.pending_ready.is_set())
+        self.assertEqual(json.loads(node.status_publisher.publish.call_args[0][0].data)['accepted'], 1)
+        node.process_once(100.2)
+        self.assertEqual(node.accepted, 2)
+        self.assertFalse(adapter.pending)
+
+    def test_continuous_arrivals_leave_work_signalled_after_bounded_pass(self):
+        node = self.create_fixed_node()
+        adapter = node.fixed_sensors
+        sequence = 0
+
+        def enqueue():
+            nonlocal sequence
+            sequence += 1
+            cloud, metadata = FixedSensorTests.lidar(100 + sequence * .01)
+            metadata['capture_sequence'] = sequence
+            adapter.receive_metadata(String(json.dumps(metadata)))
+            adapter.cloud_filter.signalMessage(cloud)
+
+        enqueue()
+        integrate = node.map.integrate
+
+        def integrate_with_arrival(observation, *args, **kwargs):
+            enqueue()
+            return integrate(observation, *args, **kwargs)
+
+        # Isolate the capture-count bound from the separately tested time budget.
+        with patch('drone_sorting.mapping.live_mapping.time.perf_counter', return_value=0), \
+                patch.object(node.map, 'integrate', side_effect=integrate_with_arrival):
+            node.process_once(100.2)
+        self.assertEqual(node.accepted, 5)
+        self.assertEqual(len(adapter.pending), 1)
+        self.assertTrue(node.pending_ready.is_set())
 
     def test_incomplete_camera_bundles_do_not_refresh_evidence(self):
         node = self.create_fixed_node()

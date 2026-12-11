@@ -65,6 +65,13 @@ class DepthNavigationTests(unittest.TestCase):
                  'rospy':rospy,'geometry_msgs':geometry,'geometry_msgs.msg':geommsg,
                  'nav_msgs':nav,'nav_msgs.msg':navmsg,'std_msgs':std,'std_msgs.msg':stdmsg}
         with patch.dict(sys.modules,sources):
+            # Load the shared reader against this test's ROS stub as well.
+            reader_source = Path(__file__).parents[1]/'package/python/drone_sorting/interfaces/parameters.py'
+            reader_spec = importlib.util.spec_from_file_location('drone_sorting.interfaces.parameters', reader_source)
+            readers = importlib.util.module_from_spec(reader_spec)
+            reader_spec.loader.exec_module(readers)
+            sources['drone_sorting.interfaces.parameters'] = readers
+        with patch.dict(sys.modules,sources):
             source=Path(__file__).parents[1]/'package/python/drone_sorting/control/depth_navigation.py'
             spec=importlib.util.spec_from_file_location('depth_nav_test_'+self._testMethodName,source)
             self.module=importlib.util.module_from_spec(spec)

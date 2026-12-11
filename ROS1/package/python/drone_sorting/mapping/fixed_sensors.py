@@ -1,5 +1,6 @@
 """Fixed LiDAR and package-camera acquisition adapters; no movement authority."""
 from dataclasses import dataclass
+from typing import Optional, Union
 from collections import OrderedDict
 from functools import lru_cache
 import json
@@ -16,34 +17,7 @@ from std_msgs.msg import Bool, Header, String
 
 from drone_sorting.interfaces import ros_topics as topics
 from drone_sorting.mapping.depth_map import DepthObservation
-from drone_sorting.perception.camera_geometry import transform_point
-
-
-def vector(data, names='xyz'):
-    return tuple(float(data[name]) for name in names)
-
-
-def rotate(points, quaternion):
-    axes = [transform_point(axis, (0, 0, 0), quaternion)
-            for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
-    return np.asarray(points) @ np.column_stack(axes).T
-
-
-@dataclass(frozen=True)
-class RayObservation:
-    stamp: float
-    position: tuple
-    quaternion: tuple
-    drone_position: tuple
-    points: np.ndarray
-    ranges: np.ndarray
-    hits: np.ndarray
-    clear_range: np.ndarray
-
-    def sampled_rays(self, _stride, include_clear_range=False):
-        # Cloud already follows the declared beam grid; camera pixel stride does not apply.
-        selected = np.ones(len(self.points), dtype=bool) if include_clear_range else ~self.clear_range
-        return self.points[selected], self.ranges[selected], self.hits[selected]
+from drone_sorting.mapping.observations import RayObservation, rotate, vector
 
 
 @dataclass(frozen=True)
@@ -164,21 +138,35 @@ def decode_package_depth(depth, info, camera, drone, now, maximum_age, self_geom
     # the enclosing self region first; this changes no endpoint classification.
     candidates = np.flatnonzero(((points >= minimum.min(axis=0)-.002)
                                  & (points <= maximum.max(axis=0)+.002)).all(axis=1))
-    for low, high in zip(minimum, maximum):
-        # Conservative bounding boxes only suppress endpoints; they never fill
-        # their volume or extend rays behind a return. Shadows remain unknown.
-        hits[candidates] &= ~((points[candidates] >= low-.002)
-                              & (points[candidates] <= high+.002)).all(axis=1)
+    candidate_points = points[candidates]
+    self_returns = np.zeros(len(candidates), dtype=bool)
+    for low, high in zip(minimum-.002, maximum+.002):
+        # Union the same inclusive boxes without repeatedly copying candidate
+        # points and indexing hits. Only endpoints are suppressed; no ray is
+        # extended behind the assembly, so shadows remain unknown.
+        self_returns |= ((candidate_points[:, 0] >= low[0]) & (candidate_points[:, 0] <= high[0])
+                         & (candidate_points[:, 1] >= low[1]) & (candidate_points[:, 1] <= high[1])
+                         & (candidate_points[:, 2] >= low[2]) & (candidate_points[:, 2] <= high[2]))
+    hits[candidates] &= ~self_returns
     if timings is not None:
         timings['deprojection_self_filter_ms'] = (time.perf_counter()-decode_finished)*1000
     return RayObservation(observation.stamp, position, observation.quaternion, root, points, ranges,
                           hits, np.zeros(len(points), dtype=bool))
 
 
+@dataclass(frozen=True)
+class DecodedCapture:
+    source: str
+    observation: Union[DepthObservation, RayObservation]
+    sequence: Optional[int]
+    timing: dict
+
+
 class FixedSensorInput:
     """Bounded per-source inbox; mapping worker alone integrates observations."""
-    def __init__(self, node):
-        self.node = node
+    def __init__(self, pending_ready):
+        self.pending_ready = pending_ready
+        self.reset_sequence = None
         self.lock = threading.Lock()
         self.pending = {}
         self.stamps = {}
@@ -186,6 +174,7 @@ class FixedSensorInput:
         self.session = None
         self.last_error = None
         self.source_timings = {}
+        self.last_processed_source = None
         self.received_parts = {}
         self.first_part_receipts = OrderedDict()
         self.incomplete_bundles = 0
@@ -247,16 +236,16 @@ class FixedSensorInput:
                 self.invalid_metadata += 1
             return
 
-    def receive_course(self, payload):
-        session = payload.get('unity_session_id')
+    def update_run(self, session, reset_sequence):
+        """Called under the mapping lock; return whether acquisition history changed."""
         if not isinstance(session, str) or len(session) != 32:
-            return
-        if self.session != session or payload['reset_sequence'] != self.node.reset_sequence:
-            self.reset()
-            self.node.reset_pending = True
-            self.node.reset_barrier = rospy.get_time()
-            self.node.local_goal = None
-            self.session = session
+            return False
+        if self.session == session and self.reset_sequence == reset_sequence:
+            return False
+        self.reset()
+        self.session = session
+        self.reset_sequence = reset_sequence
+        return True
 
     def enqueue(self, source, messages):
         # Keep at most one fresh acquisition per LiDAR sector and one camera
@@ -272,10 +261,9 @@ class FixedSensorInput:
             old = self.pending.get(key)
             if old is None or messages[0].header.stamp > old[0][0].header.stamp:
                 if old is not None:
-                    self.node.superseded += 1
                     self.superseded_by_source[source] = self.superseded_by_source.get(source, 0)+1
                 self.pending[key] = (messages, received_at, first_receipt)
-                self.node.pending_ready.set()
+                self.pending_ready.set()
 
     def request(self, enabled=True):
         self.enabled.publish(Bool(enabled))
@@ -288,62 +276,82 @@ class FixedSensorInput:
         self.stamps.clear()
         self.sequences.clear()
         self.source_timings.clear()
+        self.last_processed_source = None
         self.last_error = None
 
-    def process(self, now, clock):
-        node = self.node
-        started = time.perf_counter()
+    def take_next(self):
+        """Select one live slot, alternating sources and ordering LiDAR captures."""
         with self.lock:
-            pending, self.pending = self.pending, {}
-            node.pending_ready.clear()
-        for (source, _sector), (messages, received_at, first_receipt) in sorted(
-                pending.items(), key=lambda entry: entry[1][0][0].header.stamp.to_sec()):
-            try:
-                now = clock()
-                decode_started = time.perf_counter()
-                timing = dict(bundle_receipt_age_ms=(received_at-messages[0].header.stamp.to_sec())*1000,
-                              synchronization_wait_ms=((received_at-first_receipt)*1000
-                                                       if source == 'package' else None),
-                              worker_wait_ms=(now-received_at)*1000)
-                if source == 'lidar':
-                    observation = decode_lidar(messages[0], messages[1].data, now, node.maximum_age,
-                                               self.session, node.reset_sequence)
-                    sequence = messages[1].data['capture_sequence']
-                    if sequence <= self.sequences.get(source, -1):
-                        raise ValueError('replayed_lidar_capture')
-                else:
-                    geometry = messages[4].data
-                    if geometry['session'] != self.session or geometry['reset_sequence'] != node.reset_sequence:
-                        raise ValueError('package_run_mismatch')
-                    observation = decode_package_depth(messages[0], messages[1], messages[2],
-                                                       messages[3], now, node.maximum_age, geometry, timing)
-                    sequence = None
-                if node.reset_sequence is None or observation.stamp <= node.reset_barrier:
-                    raise ValueError('observation_precedes_reset')
-                timing['decode_ms'] = (time.perf_counter()-decode_started)*1000
-                integration_started = time.perf_counter()
-                bounds = None
-                if node.package_attached and node.carried_package_box is not None:
-                    bounds = tuple(value+observation.drone_position[index//2]
-                                   for index, value in enumerate(node.carried_package_box))
-                node.map.integrate(observation, now, attached_bounds=bounds, source=source)
-                timing['integration_ms'] = (time.perf_counter()-integration_started)*1000
-                previous = self.stamps.get(source)
-                timing['acquisition_interval_ms'] = None if previous is None else (observation.stamp-previous)*1000
-                timing['age_after_integration_ms'] = (clock()-observation.stamp)*1000
-                self.source_timings[source] = timing
-                self.stamps[source] = observation.stamp
-                if sequence is not None:
-                    self.sequences[source] = sequence
-                if observation.stamp >= node.map.last_stamp:
-                    node.latest_position = observation.drone_position
-                node.latest_camera = None
-                node.accepted += 1
-                self.last_error = None
-            except (ValueError, KeyError, TypeError, IndexError) as error:
-                node.rejected += 1
-                self.last_error = str(error)
-        node.last_stamp = min(self.stamps.values()) if len(self.stamps) == 2 else None
-        node.problem = None if node.last_stamp is not None else 'waiting_for_fixed_sensors'
-        node.processing_ms = (time.perf_counter()-started)*1000
-        node.publish(clock(), clock)
+            if not self.pending:
+                self.pending_ready.clear()
+                return None
+            key = min(self.pending, key=lambda key: (
+                key[0] == self.last_processed_source,
+                self.pending[key][0][0].header.stamp.to_sec()))
+            self.last_processed_source = key[0]
+            messages, received_at, first_receipt = self.pending.pop(key)
+            if not self.pending:
+                self.pending_ready.clear()
+        return key[0], messages, received_at, first_receipt
+
+    def decode(self, capture, now, maximum_age, reset_sequence, reset_barrier):
+        """Validate a selected capture without advancing successfully integrated history."""
+        source, messages, received_at, first_receipt = capture
+        decode_started = time.perf_counter()
+        timing = dict(bundle_receipt_age_ms=(received_at-messages[0].header.stamp.to_sec())*1000,
+                      synchronization_wait_ms=((received_at-first_receipt)*1000
+                                               if source == 'package' else None),
+                      worker_wait_ms=(now-received_at)*1000)
+        if source == 'lidar':
+            observation = decode_lidar(messages[0], messages[1].data, now, maximum_age,
+                                       self.session, reset_sequence)
+            sequence = messages[1].data['capture_sequence']
+            if sequence <= self.sequences.get(source, -1):
+                raise ValueError('replayed_lidar_capture')
+        else:
+            geometry = messages[4].data
+            if geometry['session'] != self.session or geometry['reset_sequence'] != reset_sequence:
+                raise ValueError('package_run_mismatch')
+            observation = decode_package_depth(messages[0], messages[1], messages[2],
+                                               messages[3], now, maximum_age, geometry, timing)
+            sequence = None
+        if reset_sequence is None or observation.stamp <= reset_barrier:
+            raise ValueError('observation_precedes_reset')
+        timing['decode_ms'] = (time.perf_counter()-decode_started)*1000
+        return DecodedCapture(source, observation, sequence, timing)
+
+    def record_integration(self, capture, integration_ms, now):
+        """Commit ordering only after the mapping owner successfully integrates."""
+        source, observation = capture.source, capture.observation
+        timing = capture.timing
+        timing['integration_ms'] = integration_ms
+        previous = self.stamps.get(source)
+        timing['acquisition_interval_ms'] = None if previous is None else (observation.stamp-previous)*1000
+        timing['age_after_integration_ms'] = (now-observation.stamp)*1000
+        self.source_timings[source] = timing
+        self.stamps[source] = observation.stamp
+        if capture.sequence is not None:
+            self.sequences[source] = capture.sequence
+        self.last_error = None
+
+    def record_rejection(self, error):
+        self.last_error = str(error)
+
+    def oldest_source_stamp(self):
+        return min(self.stamps.values()) if len(self.stamps) == 2 else None
+
+    def superseded_count(self):
+        with self.lock:
+            return sum(self.superseded_by_source.values())
+
+    def diagnostics(self):
+        # Worker-owned history is read under the caller's mapping lock. Only
+        # inbox counters require the acquisition lock; no heavy work holds it.
+        with self.lock:
+            return dict(source_stamps=dict(self.stamps), sensor_error=self.last_error,
+                        source_timing_ms={source: dict(values) for source, values in self.source_timings.items()},
+                        camera_part_arrivals=dict(self.received_parts),
+                        completed_bundles=dict(self.completed_bundles),
+                        superseded_by_source=dict(self.superseded_by_source),
+                        incomplete_camera_bundles_evicted=self.incomplete_bundles,
+                        invalid_capture_metadata=self.invalid_metadata)

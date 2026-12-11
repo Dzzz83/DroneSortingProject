@@ -1,9 +1,14 @@
-# Evaluate front-sensor navigation with movement-specific clearance
+# Historical front-sensor direct-executor study
 
 Status: closed-loop placement study completed with thirteen recorded moving
 trials. Front-only navigation passed controlled scenarios; the full warehouse
 endpoint and normal ROS mission integration remain incomplete. This document
 replaces the previous fixed-LiDAR execution plan.
+
+Historical direct-executor study: current force-driven prerequisites and the
+expanded sensor-type/count/mount study are tracked in [docs/PLAN.md](../PLAN.md).
+The active work resumed after context handoff; these historical results do not
+validate the current physics controller.
 
 ## Latest execution checkpoint
 
@@ -36,7 +41,7 @@ filled to force progress. Sensor models are ideal geometric ranges, not validate
 hardware. Tests used level travel and do not establish normal ROS pickup/delivery,
 dynamic-world behavior, real flight or repeatability.
 
-See [verification](docs/verification.md#front-only-closed-loop-placement-experiments)
+See [verification](../../docs/verification.md#front-only-closed-loop-placement-experiments)
 for the full matrix, assumptions, unsuccessful runs, coordinates and evidence.
 Twenty-eight focused Noetic tests, project type checking, Unity compilation/custom
 fixtures and independent result checks passed. Keep the remaining implementation
@@ -119,9 +124,9 @@ this idea helps.
 
 ## Baseline and interpretation
 
-Read [HANDOFF](docs/HANDOFF.md), [project context](docs/project_context.md),
-[limitations](docs/LIMITATIONS.md) and the latest
-[verification](docs/verification.md#fixed-sensor-timing-and-yaw-gate--2026-12-06)
+Read [HANDOFF](../../docs/HANDOFF.md), [project context](../../docs/project_context.md),
+[limitations](../../docs/LIMITATIONS.md) and the latest
+[verification](../../docs/verification.md#fixed-sensor-timing-and-yaw-gate--2026-12-06)
 before implementation. The earlier fixed top LiDAR plus downward package-camera
 experiment remains the measured baseline:
 
@@ -466,7 +471,7 @@ whose hard-coded package-camera calibration it violates.
   host detector environment. Run `bash ROS1/scripts/run_typecheck.sh` after Python
   changes; fix introduced diagnostics without blanket ignores.
 - Run Python and Unity checks as standalone terminal calls with the working
-  directory set through the tool. Follow [check commands](docs/verification.md#checks)
+  directory set through the tool. Follow [check commands](../../docs/verification.md#checks)
   and project instructions; do not replace the project's runners for convenience.
 - Compile C# with Unity 6000.6.0f1 and inspect compiler logs. For Unity Test Framework
   runs, use explicit project/log paths and let the runner finish without `-quit`.

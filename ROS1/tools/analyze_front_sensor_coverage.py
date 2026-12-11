@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from drone_sorting.mapping.depth_map import DepthObservation, LocalDepthMap, MapSettings
-from drone_sorting.mapping.fixed_sensors import RayObservation, rotate, vector
+from drone_sorting.mapping.observations import RayObservation, rotate, vector
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import VehicleEnvelope
 

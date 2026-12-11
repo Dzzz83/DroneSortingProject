@@ -111,9 +111,11 @@ public sealed class FixedLidar : MonoBehaviour
         EnsureMount();
         Physics.SyncTransforms();
         var stamp = DroneCameraMessages.UtcStamp();
-        var rotation = DroneCameraMessages.ToRosBodyRotation(transform.rotation);
+        var rotation = DroneRosFrames.ToRosBodyRotation(transform.rotation);
         int count = Channels*SectorColumns;
         var data = new byte[count*16];
+        var handling = GetComponent<DroneDelivery.PackageHandling>();
+        Transform heldPackage = handling != null && handling.HasPackage ? handling.HeldPackage.transform : null;
         bool insideSolid = Physics.OverlapSphere(Mount.position, .001f,
             Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore).Length != 0;
         for (int row = 0; row < Channels; row++)
@@ -128,8 +130,10 @@ public sealed class FixedLidar : MonoBehaviour
                     MaximumRange, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 range = hit.distance;
+                bool self = hit.collider.transform.IsChildOf(transform) ||
+                    (heldPackage != null && hit.collider.transform.IsChildOf(heldPackage));
                 state = range < MinimumRange ? (byte)0 :
-                    hit.collider.transform.IsChildOf(transform) ? (byte)3 : (byte)1;
+                    self ? (byte)3 : (byte)1;
             }
             Vector3 point = state == 0 ? Vector3.one*float.NaN : local*range;
             int offset = (row*SectorColumns+column)*16;
@@ -150,8 +154,8 @@ public sealed class FixedLidar : MonoBehaviour
             Metadata = new CaptureMetadata {
                 session = course.UnitySessionId, reset_sequence = course.ResetSequence,
                 capture_sequence = sequence++, seconds = stamp.sec, nanoseconds = stamp.nanosec,
-                sector = sectorIndex, position = DroneCameraMessages.ToRosWorld(Mount.position),
-                root = DroneCameraMessages.ToRosWorld(transform.position), rotation = rotation,
+                sector = sectorIndex, position = DroneRosFrames.ToRosWorld(Mount.position),
+                root = DroneRosFrames.ToRosWorld(transform.position), rotation = rotation,
                 body_rotation = rotation }
         };
     }
