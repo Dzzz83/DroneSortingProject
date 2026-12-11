@@ -112,6 +112,7 @@ public static class StudySensorCaptureVerification
         File.Copy(configurationPath, Path.Combine(outputPath, "configuration.json"));
         session.Begin(true);
         SessionState.SetString(Key + ".Output", outputPath);
+        SessionState.SetBool(Key + ".Warehouse", false);
         SessionState.SetBool(Key + ".Loaded", loaded);
         SessionState.SetBool(Key + ".Yaw", false);
         SessionState.SetBool(Key + ".Response", false);
@@ -129,6 +130,20 @@ public static class StudySensorCaptureVerification
             EditorApplication.isPlaying = true;
         }
         catch (Exception error) { Finish(1, error.ToString()); throw; }
+    }
+
+    // Saved-pose stationary diagnostic only. No fixture geometry or movement approval.
+    public static void BeginWarehouse(string configurationPath, string outputPath, bool live = false)
+    {
+        var configuration = JsonUtility.FromJson<StudySensorRig.Configuration>(File.ReadAllText(configurationPath));
+        configuration.Validate();
+        int index = Array.FindIndex(configuration.sources, head => head.id == "package-view" && head.kind == "camera");
+        if (index < 0) throw new ArgumentException("Warehouse capture requires package-view camera.");
+        Begin(configurationPath, outputPath);
+        SessionState.SetBool(Key + ".Warehouse", true);
+        SessionState.SetBool("Drone.PhysicsWarehouse", true);
+        SessionState.SetBool(Key + ".Live", live);
+        SessionState.SetInt(Key + ".RgbSourceIndex", index);
     }
 
     public static void BeginYaw(string configurationPath, string outputPath, bool loaded = false)
@@ -310,39 +325,43 @@ public static class StudySensorCaptureVerification
             }
             packagePosition = new Vector3(origin.x + reach, .3f, origin.z + reach);
         }
-        // Initialization only: no attached assembly or measurement exists yet.
-        course.SetBenchStart(origin, packagePosition);
-        Physics.SyncTransforms();
-        flight.ResetFlight(); // Also establishes the bridge origin after fixture placement.
-        // The original bench floor is collision-only. Add a coincident rendered
-        // surface so the depth camera can actually observe it, without a second collider.
-        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-        floor.name = "Study rendered floor";
-        floor.transform.position = new Vector3(-200, -.1f, -200);
-        floor.transform.localScale = new Vector3(80, .2f, 80);
-        floor.GetComponent<Collider>().enabled = false;
-        float wallDistance = visibilityPhase == VisibilityPhase.PickupApproach ? approachDistance + 2 : 5;
-        AddBox("Study calibration wall", origin + new Vector3(0, 0, -wallDistance), new Vector3(12, 6, .2f));
-        AddBox("Study placement support", new Vector3(-194, .25f, -200), new Vector3(2, .5f, 2));
-        if (visibilityPhase == VisibilityPhase.DropSupport || visibilityPhase == VisibilityPhase.ReleasedWithdrawal)
-            visibilitySupport = AddBox("Study visibility support", new Vector3(-200, .25f, -200),
-                new Vector3(2, .5f, 2)).GetComponent<BoxCollider>();
-        // Independent stationary geometric challenges, two metres ahead. Their
-        // collider bounds are evaluator targets, never a navigation/map prior.
-        if (visibilityChallenge == VisibilityChallenge.LowPost)
-            visibilityObstacle = AddBox("Study low post", origin + new Vector3(0, -2, -2),
-                new Vector3(.15f, 2, .15f)).GetComponent<BoxCollider>();
-        if (visibilityChallenge == VisibilityChallenge.ThinPost)
-            visibilityObstacle = AddBox("Study thin post", origin + new Vector3(0, -2, -2),
-                new Vector3(.02f, 2, .02f)).GetComponent<BoxCollider>();
-        if (visibilityChallenge == VisibilityChallenge.BodyHeightBar)
-            visibilityObstacle = AddBox("Study body-height bar", origin + new Vector3(0, .1f, -2),
-                new Vector3(3, .15f, .15f)).GetComponent<BoxCollider>();
-        if (visibilityChallenge == VisibilityChallenge.Overhang)
-            visibilityObstacle = AddBox("Study overhang", origin + new Vector3(0, .65f, -2),
-                new Vector3(3, .2f, 1)).GetComponent<BoxCollider>();
-        if (visibilityObstacle != null)
-            visibilityObstacle.transform.position += Vector3.right * SessionState.GetFloat(Key + ".ChallengeOffset", 0);
+        bool warehouse = SessionState.GetBool(Key + ".Warehouse", false);
+        if (!warehouse)
+        {
+            // Initialization only: no attached assembly or measurement exists yet.
+            course.SetBenchStart(origin, packagePosition);
+            Physics.SyncTransforms();
+            flight.ResetFlight(); // Also establishes the bridge origin after fixture placement.
+            // The original bench floor is collision-only. Add a coincident rendered
+            // surface so the depth camera can actually observe it, without a second collider.
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "Study rendered floor";
+            floor.transform.position = new Vector3(-200, -.1f, -200);
+            floor.transform.localScale = new Vector3(80, .2f, 80);
+            floor.GetComponent<Collider>().enabled = false;
+            float wallDistance = visibilityPhase == VisibilityPhase.PickupApproach ? approachDistance + 2 : 5;
+            AddBox("Study calibration wall", origin + new Vector3(0, 0, -wallDistance), new Vector3(12, 6, .2f));
+            AddBox("Study placement support", new Vector3(-194, .25f, -200), new Vector3(2, .5f, 2));
+            if (visibilityPhase == VisibilityPhase.DropSupport || visibilityPhase == VisibilityPhase.ReleasedWithdrawal)
+                visibilitySupport = AddBox("Study visibility support", new Vector3(-200, .25f, -200),
+                    new Vector3(2, .5f, 2)).GetComponent<BoxCollider>();
+            // Independent stationary geometric challenges, two metres ahead. Their
+            // collider bounds are evaluator targets, never a navigation/map prior.
+            if (visibilityChallenge == VisibilityChallenge.LowPost)
+                visibilityObstacle = AddBox("Study low post", origin + new Vector3(0, -2, -2),
+                    new Vector3(.15f, 2, .15f)).GetComponent<BoxCollider>();
+            if (visibilityChallenge == VisibilityChallenge.ThinPost)
+                visibilityObstacle = AddBox("Study thin post", origin + new Vector3(0, -2, -2),
+                    new Vector3(.02f, 2, .02f)).GetComponent<BoxCollider>();
+            if (visibilityChallenge == VisibilityChallenge.BodyHeightBar)
+                visibilityObstacle = AddBox("Study body-height bar", origin + new Vector3(0, .1f, -2),
+                    new Vector3(3, .15f, .15f)).GetComponent<BoxCollider>();
+            if (visibilityChallenge == VisibilityChallenge.Overhang)
+                visibilityObstacle = AddBox("Study overhang", origin + new Vector3(0, .65f, -2),
+                    new Vector3(3, .2f, 1)).GetComponent<BoxCollider>();
+            if (visibilityObstacle != null)
+                visibilityObstacle.transform.position += Vector3.right * SessionState.GetFloat(Key + ".ChallengeOffset", 0);
+        }
         rig = new StudySensorRig(configuration, handling);
         float referenceMass = flight.Settings.mass;
         studyModel = StudyMassProperties.Compose(flight.Settings, configuration);

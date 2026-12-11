@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recorded warehouse clearance</title>
+<style>
+body{font:16px system-ui;margin:24px;color:#182028;background:#fafafa}main{max-width:900px;margin:auto}label{display:inline-block;margin:8px 16px 8px 0}select,input{font:inherit}canvas{display:block;width:100%;height:480px;background:#fff}p{max-width:80ch}output{display:block;margin:12px 0}.legend span{margin-right:16px}.legend i{display:inline-block;width:14px;height:14px;margin-right:5px}button{font:inherit} @media(max-width:500px){body{margin:12px}canvas{height:380px}}
+</style><main><h1>Recorded movement clearance</h1><p id="identity"></p>
+<label>Maneuver <select id="query"></select></label><label>View <select id="view"><option value="top">Top: X / Y</option><option value="side">Side: Y / Z</option></select></label><label><input id="external" type="checkbox"> Only cells outside current envelope</label>
+<label>Slice <input id="slice" type="range"><span id="sliceValue"></span></label>
+<div class="legend"><span><i style="background:#397751"></i>Observed free</span><span><i style="background:#b77724"></i>Unknown</span><span><i style="background:#ba3c45"></i>Occupied</span></div>
+<canvas id="plot" role="img" aria-label="Actual replay cells required for the selected maneuver and slice"></canvas><output id="status" aria-live="polite"></output><output id="selected" aria-live="polite">Select a cell to inspect its measured state and coordinates.</output>
+<p>Cells shown are required by the conservative geometric query. Solid outlines are component world bounding boxes intersecting this slice; dots mark sensor positions projected into this view. The 0.25 m query margin is not a validated braking reserve. These stationary replay results grant no movement permission.</p>
+<p id="scope"></p></main>
+<script id="snapshot" type="application/json">__CLEARANCE_DATA__</script>
+<script>
+const data=JSON.parse(document.getElementById('snapshot').textContent);
+const byId=id=>document.getElementById(id),query=byId('query'),view=byId('view'),slice=byId('slice'),external=byId('external'),canvas=byId('plot'),ctx=canvas.getContext('2d');
+byId('identity').textContent=data.configuration.id+' · session '+data.session+' · voxel '+data.resolution_m+' m';byId('scope').textContent=data.scope;
+for(const [i,q] of data.queries.entries()){const option=document.createElement('option');option.value=i;option.textContent=q.name;query.appendChild(option);}
+let cells=[], transform;
+function axes(){return view.value==='top'?[0,1,2]:[1,2,0];}
+function updateSlice(){const a=axes(),q=data.queries[Number(query.value)];slice.min=Math.min(...q.cells.map(c=>c[a[2]]));slice.max=Math.max(...q.cells.map(c=>c[a[2]]));slice.step=1;slice.value=Math.floor(data.root[a[2]]/data.resolution_m);draw();}
+function draw(){const q=data.queries[Number(query.value)],a=axes(),r=data.resolution_m,level=Number(slice.value);cells=q.cells.filter(c=>c[a[2]]===level&&(!external.checked||!c[4]));byId('sliceValue').textContent=' '+['X','Y','Z'][a[2]]+' = '+((level+.5)*r).toFixed(3)+' m';
+const w=canvas.clientWidth,h=canvas.clientHeight,dpr=devicePixelRatio||1;canvas.width=w*dpr;canvas.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);ctx.font='14px system-ui';
+const all=q.cells,lo=[Math.min(...all.map(c=>c[a[0]]))-1,Math.min(...all.map(c=>c[a[1]]))-1],hi=[Math.max(...all.map(c=>c[a[0]]))+2,Math.max(...all.map(c=>c[a[1]]))+2];const scale=Math.min((w-60)/(hi[0]-lo[0]),(h-60)/(hi[1]-lo[1]));transform=(u,v)=>[30+(u-lo[0])*scale,h-30-(v-lo[1])*scale];
+for(const c of cells){const [x,y]=transform(c[a[0]],c[a[1]]+1);ctx.fillStyle={free:'#397751',unknown:'#b77724',occupied:'#ba3c45'}[c[3]];ctx.fillRect(x+.5,y+.5,scale-1,scale-1);}
+ctx.strokeStyle='#182028';ctx.lineWidth=1;
+for(const component of data.components){const corners=component.world_corners;const lower=[0,1,2].map(k=>Math.min(...corners.map(c=>c[k]))),upper=[0,1,2].map(k=>Math.max(...corners.map(c=>c[k])));if((level+1)*r<lower[a[2]]||level*r>upper[a[2]])continue;const [x,y]=transform(lower[a[0]]/r,upper[a[1]]/r);ctx.strokeRect(x,y,(upper[a[0]]-lower[a[0]])/r*scale,(upper[a[1]]-lower[a[1]])/r*scale);}
+for(const s of data.sources){const p=['x','y','z'].map(k=>s.position[k]);const [x,y]=transform(p[a[0]]/r,p[a[1]]/r);ctx.fillStyle='#182028';ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();}
+ctx.fillStyle='#182028';ctx.fillText(['X','Y','Z'][a[0]]+' → (m)',30,h-8);ctx.fillText(['X','Y','Z'][a[1]]+' ↑ (m)',8,18);const c=q.counts;byId('status').textContent='Whole query: '+c.free+' free · '+c.unknown+' unknown · '+c.occupied+' occupied. Showing '+cells.length+' cells in this slice.';}
+canvas.addEventListener('click',event=>{const box=canvas.getBoundingClientRect();for(const c of cells){const a=axes(),[x,y]=transform(c[a[0]],c[a[1]]+1);const next=transform(c[a[0]]+1,c[a[1]]);if(event.clientX-box.left>=x&&event.clientX-box.left<=next[0]&&event.clientY-box.top>=y&&event.clientY-box.top<=next[1]){byId('selected').textContent=c[3]+' · center ROS '+c.slice(0,3).map(v=>((v+.5)*data.resolution_m).toFixed(3)).join(', ')+' m · '+(c[4]?'inside':'outside')+' current envelope';return;}}});
+query.addEventListener('change',updateSlice);view.addEventListener('change',updateSlice);slice.addEventListener('input',draw);external.addEventListener('change',draw);new ResizeObserver(draw).observe(canvas);updateSlice();
+</script></html>

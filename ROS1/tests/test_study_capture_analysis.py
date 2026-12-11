@@ -96,3 +96,39 @@ class StudyCalibrationTests(unittest.TestCase):
         self.assertEqual(floor['wall']['samples'], 0)  # Parallel rays never intersect the wall.
         support = calibration_errors(self.observation((-200, -200, 3), (-194, -200, .5)))
         self.assertEqual(support['floor']['samples'], 0)
+
+
+class ReplayPolicyTests(unittest.TestCase):
+    def test_clear_range_ray_is_used_without_filling_unsampled_neighbors(self):
+        from analyze_study_capture import replay_settings
+        from drone_sorting.mapping.depth_map import LocalDepthMap
+        settings = replay_settings(4., .1)
+        self.assertTrue(settings.clear_range_evidence)
+        local = LocalDepthMap(settings)
+        ray = RayObservation(10., (0., 0., 2.), (0., 0., 0., 1.), (0., 0., 2.),
+                             np.array([(2., 0., 2.)]), np.array([2.]),
+                             np.array([False]), np.array([True]))
+        local.integrate(ray, 10.)
+        self.assertEqual(local.state_at((1., 0., 2.), 10.), 'free')
+        self.assertEqual(local.state_at((1., .5, 2.), 10.), 'unknown')
+        self.assertEqual(local.state_at((2.2, 0., 2.), 10.), 'unknown')
+
+    def test_export_retains_measured_states_and_does_not_admit_motion(self):
+        from study_clearance_export import export_clearance
+        from analyze_study_capture import replay_settings
+        from drone_sorting.mapping.depth_map import LocalDepthMap
+        shape = AssemblyShape([BodyBox('body', np.array(list(itertools.product((-.1, .1), repeat=3))))], False)
+        record = dict(root=dict(x=0, y=0, z=2), body_rotation=dict(x=0, y=0, z=0, w=1),
+                      session='test', reset_sequence=0, source='front')
+        local = LocalDepthMap(replay_settings())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'cells.json'
+            export_clearance(path, dict(sources=[]), [(path, record)], shape, local, 10.)
+            snapshot = json.loads(path.read_text())
+            self.assertEqual(len(snapshot['queries']), 4)
+            for query in snapshot['queries']:
+                self.assertGreater(query['counts']['unknown'], 0)
+                self.assertEqual(query['counts']['free'], 0)
+                self.assertTrue(all(row[3] == 'unknown' for row in query['cells']))
+            self.assertIn('no physical stop bound', snapshot['scope'])
+            self.assertNotIn('__CLEARANCE_DATA__', path.with_suffix('.html').read_text())

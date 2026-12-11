@@ -1,271 +1,256 @@
-# Reference sensing freshness: historical repair and open recheck
+# Warehouse startup clearance investigation
 
-## Paused study continuation — 2026-12-11
+## Latest interpretation — LiDAR housing model mismatch
 
-Implementation is paused again at the user's request. The shared occupied-cell mapper
-now avoids duplicate-coordinate sorting with a tightly bounded bitmap, preserving
-exact cells, timestamps/order and expiry results against reference/replay checks.
-The fresh original combined run still fails at 0.6041 s. Later mount candidates
-also fail live timing: downward-ranges 0.7410 s; four heads 1.0176 s and never ready,
-with two stale decode rejections. These do not resolve the older refactor outlier.
-See [verification](verification.md#occupied-map-throughput--2026-12-11) for details.
+After the ray diagnosis, the user supplied a Livox MID-360 product image showing
+an optical dome above the main casing, with horizontal viewing around that casing.
+The generic box behind our single emitting point does not represent that intended
+360-degree aperture layout correctly. The 660/2,048 blocked-beam probe is valid for
+our current simulator geometry; it is not a demonstrated limitation of the real
+sensor. The image does not establish vertical FOV, near range, beam pattern, mass,
+dimensions or precise internal origins. Our current 128x16/90-degree ideal grid
+must not be described as calibrated MID-360 behavior.
 
-The 25 static phase cases distinguish view gaps from timing. A steeper camera
-pitch supplies package-region depth in the five tested poses, but no recognition,
-full surface coverage or moving clearance is established. The metadata I/O failure
-probe confirms settings/session cleanup. The 5 m approach check now finds no
-package-region returns from downward-85, but finds returns from side-oblique.
-Oblique wall/floor calibration and all five pose checks pass. Calibration parking
-now bounds camera optical-depth far corners rather than assuming Euclidean range.
-Short loaded camera-only passive runs remain below 0.5 s: downward 0.3217 s and
-oblique 0.3401 s, without RGB/detection. Both miss the body-height bar and overhang
-in new geometric checks, leaving those regions unknown; the existing top LiDAR
-sees both. The oblique-camera/top-LiDAR combination is therefore being tested as
-an unranked candidate. No complete workload or moving acceptance is claimed.
-[HANDOFF](HANDOFF.md) gives the exact continuation point and evidence paths.
-
-The side-oblique live replay exposed an evaluator error: a valid floor ray
-parallel to the wall had an infinite candidate wall-intersection distance.
-`calibration_errors` substituted zero only when building its diagnostic endpoint,
-then admitted that point using rectangle bounds without requiring a finite
-intersection. The resulting wall maximum was infinity, not a sensor error.
-Selection now requires a finite positive plane intersection; the existing
-independent floor/support test also checks that its parallel wall sample count
-is zero. Regenerated side-oblique replay passes (wall 0.000698 m, floor
-0.007400 m maximum error); sensor/map code and
-freshness thresholds are unchanged.
-
-Live single-head runs also logged connector queue-full warnings around startup,
-with 49 metadata/images received from 53 saved captures each. Their sampled steady
-freshness results do not establish lossless transport. Keep these warnings and
-check subsequent startup separately. Inspection confirms that normal telemetry
-publishes during the ten-second disconnected warm-up, and the connector stores
-overflow counts to emit warnings when it finally sends. The fixture now registers
-study topics and connects before warm-up; setup/capture still wait for physical
-settling/attachment. This avoids deliberately accumulating that backlog without
-changing the connector or weakening queue bounds. Three new runs receive every saved study capture (155/155/153) and reduce the
-cohort's queue warnings to 27, not zero. They still fail at
-0.7217/0.7271/0.7104 s, so startup backlog does not explain the steady failure.
-Only 38/38/38 camera and 38/38/37 LiDAR sequences appear integrated; the bounded
-latest-frame slots replace work the mapper cannot keep up with. A separate
-declared 4 m window experiment retains all rates/resolution/deadlines but still
-fails at 0.5832/0.5912/0.5911 s. No universal connector repair or complete
-workload acceptance is claimed.
-
-### Added RGB/inference workload and recorder cost
-
-A real CPU detector pilot with native 4 m mapping passes observed map freshness
-at 0.4655 s, but vision has one unavailable health sample despite completed
-inferences under 0.200 s. At that hold the previous processed acquisition is
-0.5272 s old; the next completes 16.7 ms later. That is a real availability gap,
-not permission to widen the limit or omit health messages. No detector boxes
-appear in this partly occluded held-package view, so recognition is unverified.
-3D localization/grasp processing is not yet included.
-
-A serializer-only probe confirms 51–62 ms to save same-size depth/RGB buffers
-with one `BinaryWriter.Write` per depth float. An endian-correct block write
-reduces that probe to 0.86–4.72 ms. All 15 before/after artificial depth/RGB/JSON
-file pairs match exactly; 17 Unity wire assertions include the old BinaryWriter
-reference and duplicate-file CreateNew rejection. The artificial files were
-removed after preserving hashes/timings, not counted as flight evidence. Three
-fresh live runs were started before the user's stop. Run 17 has no vision
-health holds (0.3353 s maximum), but map timing now fails at 0.5795 s (9/33
-unready). The faster recorder increases achieved capture load; its component
-speedup does not establish coupled timing success. Run 18 finishes physically
-after its transport recorder ended early and cannot count as a workload trial;
-run 19 never starts. No deadline, source interval, resolution or source activation
-changed. Native 4 m depth/range-only earlier passes remain a distinct workload.
-
-## Live study pairing and workload — 2026-12-11
-
-The new passive study path initially received both native Image and JSON parts
-without producing observations. A fresh run counted 255 of each part, with four
-incomplete pairs per head and no decode rejections. Inspection of installed
-Noetic `rospy.msg.serialize_message` confirmed that it overwrites top-level
-Image header sequences with the publisher's shared-topic sequence. Matching that
-field to each head's capture counter therefore cannot work. The receiver now
-joins source optical frame + exact integer seconds/nanoseconds, and validates
-source capture sequence separately from metadata. A regression executes Noetic
-serialization and verifies that a rewritten header still joins correctly.
-
-The earlier no-connection explanation was incorrect: retained endpoint logs show
-connections and topic registration. Another retry reused a mapper pinned to a
-different Unity session; its latched setup fault was expected. Start a fresh
-mapper per run. An initial loaded attempt also hit a registration JSON error and
-reconnected. The installed connector queues registration commands from both its
-connection callback and main-thread registration through a shared serializer.
-The fixture now completes study registration before starting its connection;
-subsequent probes have no such startup error. This avoids the observed overlap,
-but is not proof of a universal connector-race repair. No package code was edited.
-
-Once joined, combined-head live workload still violates the unchanged 0.5 s age
-limit. Initial publication maxima are 0.6411 s unloaded / 0.7437 s loaded. A small
-offline component probe identifies about 53 ms of camera decode cost; most floor/
-wall points were tested against every self box. Restricting exact inclusive box
-tests to the enclosing self region reduces that probe mean to about 4.1 ms while
-retaining endpoint positions, component-box gaps and shadows. During that review,
-a regression also confirms and repairs the study decoder's accidental inheritance
-of the production camera's fixed 0.2–15 m range; study limits now come from its
-configuration, while production behavior is unchanged.
-
-That decoder revision's loaded live check still fails at 0.7872 s (15 of 19 evaluated
-publications unready). A processing sweep reaches 511 ms and the snapshot/count
-step 39.3 ms; substantial integration cost remains. This is evidence against
-claiming that the decode optimization solves throughput. Per-source decode/
-integration and sweep/snapshot costs are now published for further investigation.
-Source-loss probing confirms that newer camera/LiDAR observations cannot refresh
-the withheld near-field source. Offline calibration/physical replay passes, so
-those capture results alone do not establish live timing acceptance.
-
-See [live verification](verification.md#live-study-transport--2026-12-11) and ignored
-`ROS1/build/front-sensor-verification/live-transport-20261211/` for exact windows,
-failures and reports. These new graph results omit detector/perception and do not
-diagnose the older refactor's separate 0.5442 s outlier. Continue with bounded
-timing experiments and phase visibility checks; do not change the deadline or
-grant moving admission from this evidence.
-Short loaded component probes then stay within the age limit: front camera alone
-0.3127 s over 77 publications, LiDAR + near ToF 0.2967 s over 56, with no unready
-samples or input rejections in either window. These support combined processing
-load as a contributor, without isolating every delay or proving repeatability.
-No sensor configuration is selected as sufficient from these probes.
+Discussion identified correcting aperture/housing layout as the next candidate
+work: keep casing mass and collision geometry, preserve genuine drone occlusion,
+and rerun identical cases. Merely hiding the mesh cannot change physics raycasts;
+ignoring housing would be an idealized diagnostic, not hardware fidelity. No model
+fix, sensor-setting change or flight has been performed. Current user request is
+handoff/documentation; await their next task before resuming experiments.
 
 ## Problem and scope
 
-The reference physics bench must retain the existing 0.5 s acquisition-age limit
-under normal detector, passive mapping and perception workload. Earlier loaded
-and unloaded runs passed physically but exceeded that limit. Implementation was
-authorized on resumption; the legacy heuristic collision repair remains deferred.
-The pre-refactoring reference workload passed three fresh runs per load state.
-The [refactoring recheck](#refactoring-recheck--2026-12-10) records one later
-publication-age failure; current strict timing acceptance remains open. These are
-bounded bench results, not autonomous navigation or hardware validation.
+Diagnose rejection of a 0.25 m body-forward move and +45 degree Unity yaw at the
+saved warehouse start. Both are offline proposed-maneuver screens: the drone has
+not attempted these movements. The initial pass was diagnosis only. Execution has since repaired replay and
+added measured-cell export (update below); sensor settings and movement
+authorization remain unchanged.
 
-## Reproduction and retained evidence
+Package recognition is a separate repaired startup issue. Its original and fixed
+results remain in [verification](verification.md#warehouse-package-recognition--2026-12-11),
+active/frozen configurations and locally in `clearance-debug/recognition-debug.md`.
+Phase recognition, localization, stopping, height-band and full delivery remain open.
 
-Use the normal host detector, `physics_demo.launch start_intent:=false
-sensing_workload:=true`, `PhysicsFlightRosChecks.BeginSensing` or
-`BeginLoadedSensing`, and the checker/observer commands in
-[physics flight](physics-flight.md). Do not run tests/profiling concurrently.
-Evaluate after five ready seconds and before intentional reset, as in the earlier
-checkpoint. Preserve original acquisition timestamps and all stale-input holds.
+## Reproduction
 
-Evidence roots under ignored `ROS1/build/physics-verification/`:
+Existing complete unloaded captures under ignored
+`ROS1/build/front-sensor-verification/`: original `warehouse-three-start-01` and
+corrected `warehouse-three-fixed-01`. The corrected config is byte-identical to
+active `warehouse-three.json`. Replay uses production decoding, self filtering,
+voxel mapping and conservative component sweeps. No environment geometry or
+startup clear-space prior is supplied. The geometric margin is 0.25 m, not a
+measured stopping bound. Body forward at this start is -Unity Z (ROS -Y); it is
+opposite the initial pickup displacement, which is +Unity Z. These screens do
+not constitute a mission-directed route or descent test.
 
-| Revision/evidence | Result |
-| --- | --- |
-| `resume-2026-12-10/sensing-{unloaded-1,loaded-2}/` | Original publication maxima 0.5851/0.5477 s; physical checks pass |
-| `freshness-2026-12-10/` | Voxel-mask cost reduction alone still fails; unloaded/loaded maxima 0.6189/0.5333 s |
-| `freshness-worker-2026-12-10/` | Live inbox passes three unloaded/two loaded trials, then loaded-4 fails at 0.6173 s; loaded/ retains a separate setup timeout |
-| `freshness-budget-2026-12-10/` | Budget alone still fails loaded publication age at 0.8264 s |
-| `freshness-fair-2026-12-10/` | Fair source selection alone still fails loaded throughput at 0.7782 s |
-| `freshness-throughput-2026-12-10/` | Final three loaded and three unloaded runs pass physical checks and freshness |
+## Evidence and investigation
 
-Each revision retains source snapshots/identity, failed runs and timing/physical
-traces. Final `summary.json` records intervals, counts and p95/max;
-`sector-and-load-summary.json` records sectors, rejection deltas and load audits.
+### Reproduction and a replay/live mismatch
 
-## Evidence and conclusion
+`ROS1/tools/analyze_study_capture.py:analyze` constructs `MapSettings` without
+`clear_range_evidence`; the default is false. `nodes/study_mapping.py` explicitly
+sets it true. Therefore offline replay drops the LiDAR's declared maximum-range
+clear rays while live mapping integrates them. Camera invalid depth must remain
+unknown; it is not equivalent to a LiDAR clear-range measurement.
 
-The original worst samples took 224–336 ms waiting in the worker, with batches
-near 296–303 ms. The detached batch froze queued captures while newer ones waited.
-A live inbox fixed replacement, but count-only passes still delayed publication:
-loaded-4 integrated camera evidence at age 0.3398 s, then finished a 343.77 ms pass
-and added 46.74 ms snapshot/diagnostic work, reaching 0.6173 s at publication.
+Controlled replays of the same corrected capture isolate that setting:
 
-Pure oldest-timestamp selection can starve the camera slot: newer frames replace
-it before it becomes older than waiting LiDAR sectors. Alternating ready sources
-fixes this regression while retaining timestamp order within LiDAR. Throughput
-was also necessary: the fair loaded failure had 441.55 ms LiDAR wait plus 85.21 ms
-integration, with regular captures and no large physical frame gaps.
+| Corrected capture replay | Forward unknown / outside current envelope | Yaw unknown / outside current envelope |
+| --- | --- | --- |
+| 0.25 m voxels, original replay policy | 1,040 / 681 | 1,221 / 862 |
+| 0.25 m voxels, live clear-ray policy | 929 / 585 | 1,075 / 731 |
+| 0.1 m voxels, live clear-ray policy | 11,893 / 8,389 | 16,525 / 13,021 |
 
-Earlier isolated recordings also had a 0.6043 s gap between camera capture
-messages. Capture stalls versus missing transport messages were not conclusively
-isolated. The final repeatability result does not establish a universal latency
-bound or explain every historical outlier.
+All screens remain blocked with zero occupied required cells. Smaller voxels change
+cell counts/volume discretization; the larger counts are not a direct measure of
+worse safety. The original pre-camera-fix replay reproduces 900/1,096 unknown
+cells, of which 580/776 lie outside its current envelope.
 
-## Repair
+Thus the replay mismatch inflates the reported unknown region, but does not
+explain away either rejection. The production-resolution replay also fails.
+Source ages at corrected replay end are front 0.15536 s, package-view 0.05599 s,
+top 0.09555 s: stale input is not the cause at this evaluated instant. All required
+sources decode and are ready. Map history is 6 s, covering this ~5 s capture.
+This is offline evidence, not a renewed combined live timing acceptance.
 
-- Select from the live five-slot inbox; alternate ready camera/LiDAR sources and
-  preserve timestamp order among LiDAR sectors. Same-slot replacement remains bounded.
-- Yield between integrations after 100 ms or five captures to provide publication
-  opportunities. Individual integrations remain atomic and can exceed the budget.
-- Mark free voxels in a bounded boolean mask rather than storing/sorting duplicate
-  ray visits. Use explicit XYZ operations and compact traversal arrays only when
-  enough rays finish. Retained finished rays stay fixed; repeated marks are idempotent.
-- Copy self-filter candidate points once and union the same inclusive boxes before
-  masking hits. Endpoints, ownership, self shadows and unowned returns are preserved.
+### Confirmed near-body view gaps
 
-Focused Noetic probes preserve exact results: reduced compaction changes medians
-29.67→22.39 ms for 4,096 rays and 138.86→96.11 ms for 30,000 rays; a 300-box decode
-changes 156.48→24.32 ms with identical points/hits. These are synthetic cost probes.
-No acquisition retimestamping, TTL extension, reduced beam/pixel sampling or
-unknown/occupied relaxation was used.
+At 0.25 m resolution with live clear-ray policy, classify the centers of unknown
+required cells outside the current envelope using the latest calibrated poses:
+
+| Center classification | Forward | Yaw |
+| --- | --- | --- |
+| Outside every sensor's nominal angular view | 268 | 276 |
+| In some nominal view and within its range | 317 | 455 |
+| In a view but outside all corresponding ranges | 0 | 0 |
+
+These are center diagnostics, not whole-voxel visibility proofs. A concrete
+required unknown cell center ROS (34.875, 49.875, 2.625) remains outside every
+sensor's angular view across all 70 acquisitions of the corrected run. It is
+outside the conservative current envelope and appears in both maneuver checks.
+It lies beside and below the root (roughly 0.87 m laterally and 0.375 m below).
+Waiting at the same pose cannot observe this point with these angular views.
+
+The front camera is ahead of the body, tilted down 30 degrees, with 0.6 m minimum
+optical depth. It does not surround the near-body clearance shell. The corrected
+package view looks down/toward the pickup behind the model's forward axis; it
+restores target recognition, not all-around clearance. The top LiDAR is 0.85 m
+above the root with 360-degree horizontal but only 90-degree vertical coverage
+(approximately +/-45-degree elevation), leaving a steep downward near-body cone
+unseen. Thus horizontal 360 coverage does not mean full-volume coverage.
+
+### Recorded-ray diagnosis — 2026-12-11
+
+The new investigation traces all 70 retained acquisitions, every sampled camera
+pixel (stride 4) and every LiDAR beam. For unknown required cells outside the
+current envelope, counterfactual rays extended to declared maximum range identify
+which sampled directions could cross each voxel. Actual unshortened measured rays
+are traced separately; counterfactual extensions never enter the evidence map.
+Filter to centers inside at least one recorded frustum AND its declared range:
+
+| Mutually exclusive recorded-ray explanation | Forward | Yaw |
+| --- | --- | --- |
+| Only rays ending on recorded self returns | 123 | 152 |
+| Only invalid LiDAR return directions | 157 | 257 |
+| Only invalid camera depth directions | 9 | 13 |
+| Overlap: self + invalid LiDAR | 24 | 28 |
+| Overlap: self + invalid camera | 4 | 5 |
+| Total in-view unknown centers | 317 | 455 |
+
+No cell in these two in-view sets lacks an intersecting sampled direction. Thus
+sparse sampling ALONE does not explain this particular in-view remainder. Across
+the traced external-unknown union, no unshortened valid measured ray reaches an
+unknown cell: the 0.1 m endpoint reserve, downstream self-hit masking, map expiry
+or voxel integration is not shown to be discarding a ray that reached these cells.
+Self filtering removes occupied endpoint labels; it correctly does not extend rays
+through the vehicle. Out-of-view/whole-cell-boundary cases remain separate.
+
+The stored LiDAR has valid samples in each capture, ruling out the producer's
+whole-aperture-inside-solid branch. Its zero-state beams therefore follow the
+`Physics.Raycast` hit-distance-below-minimum branch. This establishes their
+pre-map rejection mechanism, rather than an unspecified invalid transport return.
+
+Four new stationary Unity diagnostics check actual collider identities and raw
+camera depth without changing active configuration or enabling flight. In each,
+660/2,048 top-LiDAR directions hit `StudyHousing` inside its 0.3 m minimum range.
+The range simulator gives every head a box behind the aperture, including a
+360-degree head; this box obstructs part of its nominal horizontal view. Other
+valid hits include Drone (262 beams), Physics rotor swept region (100), Radio
+antenna (2), and scene geometry. These are new nearby-pose probes, not exact
+retrospective hit identities for every old beam; old captures have approximately
+658 invalid top beams per frame. The repeated mechanism is confirmed, while
+boundary-count differences are retained. Rotor regions are conservative colliders
+added by FlightGeometry, not a proven physical LiDAR response of spinning blades.
+
+The camera remainder is investigated using additional captures with diagnostic
+readout bounds widened to 1 micrometre–10,000 m and clear-range reporting enabled;
+operational head/lens settings stay unchanged. This distinguishes rendered zero
+(no depth-writing hit within camera clipping) from too-near and too-far depth.
+The shader emits zero for far-clip depth; normal camera capture converts it to NaN,
+and study decoding drops it. Original invalid-ray directions linked to the remaining
+cells reproduce mostly rendered no-hit, some package-camera measurements below
+0.2 m, and a few front-camera measurements above 6 m. Counts and exact candidate
+pixels are in camera-unclipped-remainder.json. New poses differ slightly from the
+retained frames; these checks validate mechanisms, not historical pixel equality.
+
+A third probe cross-checks camera rendered no-hit pixels with physics raycasts:
+front 18,219 also have no collider hit within camera clipping; 328 hit colliders
+instead. Package view has 22,184 matching no-collider-hit pixels and 179 with a
+collider hit. Hits include Pedestal, scene boxes/pallets and Landing rail. Collider
+bounds, non-depth-writing rendered surfaces, clipping and pixel/ray alignment are
+not equivalent: those discrepancy pixels are NOT yet proven shader defects or
+assigned exact mesh/material causes. The camera pipeline-level reason is now
+known; this smaller rendering/collider discrepancy remains an explicit unresolved
+sub-investigation. No sensor solution is selected in this diagnosis turn.
+
+Evidence and per-cell source/sequence witnesses are under ignored
+`ROS1/build/front-sensor-verification/ray-diagnosis/`: trace.json,
+in-view-trace.json, unity-hit-audit.txt, unity-unclipped-audit.txt,
+unity-nohit-collider-audit.txt and camera-unclipped-remainder.json. The
+required-cells-with-reasons.html viewer adds per-cell diagnosis to the actual
+recorded slices; its browser rendering has not been inspected.
+
+AssemblyShape still uses conservative geometry and 0.25 m margin. This ray
+investigation does not validate a dynamic stop bound or remove the independently
+confirmed angular blind regions.
+
+## Current conclusion
+
+The in-view remainder now has recorded-ray explanations, rather than an unranked
+list of self-shadow/sampling/invalid-depth hypotheses. Main causes are self-hit
+termination and LiDAR rejection of too-close hits, with a smaller camera no-return/
+out-of-range contribution. The new Unity probes identify the sensor housing as a
+large near-field LiDAR blocker and expose the rotor-collider simulation assumption.
+No evidence here identifies A*, freshness or downstream loss of valid reaching rays
+as the cause. Nominal FOV means a possible direction, not an unobstructed valid ray.
+
+A fourth probe tests collider-hit/no-depth rays against actual child meshes using
+Unity Editor mesh intersection. All such rays miss those meshes: front 327 and
+package-view 179 in that probe. Thus the apparent discrepancy is explained by
+collider bounds enclosing empty mesh space for these tested rays; it is not a
+demonstrated depth-shader/material failure. Count differences from the third
+probe reflect separate nearby hover poses and are retained, not silently merged.
+
+The pipeline-level diagnosis is established for the recorded in-view remainder and
+these replicated startup mechanisms. Original NaNs collapse several upstream causes,
+so exact historical raw-depth subtypes cannot be recovered pixel-for-pixel from
+those saved NaNs alone. New diagnostic captures expose the distinctions; they do
+not retroactively add data to the old frames. Results apply to saved-start
+unloaded cases, not all poses, loads or hardware. This turn changes no sensor or
+movement policy. The user explicitly requested diagnosis before further solutions;
+the earlier recommendations below are historical and are not being advanced.
+
+## Repair direction discussed; not implemented
+
+1. Correct the LiDAR-specific aperture/casing model before interpreting housing
+   shadows as a need for more sensors. Reconcile sensing surfaces/ray origins,
+   collision geometry, self filtering, COM/full inertia and source identity. Preserve
+   original evidence and compare a separately identified corrected model at the
+   same saved poses. No exact hardware design is selected from the image alone.
+2. Keep rotor collision proxies and sensing-surface assumptions explicit. Diagnose
+   their effect without deleting required collision clearance or suppressing real
+   body/obstacle returns. No such change has been implemented.
+3. Preserve camera invalid/no-return distinctions and confirmed out-of-view gaps.
+   Do not fill NaNs, shadows or unsampled space. Further coverage changes need
+   evidence after the housing-model correction, not an unstructured mount sweep.
+
+Replay consistency is already repaired; its historical reports remain intact.
+Any model change must repeat affected calibration, geometry, recognition and live
+workload checks before accepting useful motion. No startup prior or movement
+permission was added. This handoff update performs no repair or new experiment.
 
 ## Verification and continuation
 
-The final sourced Noetic suite passes **495 tests without skips** (26.910 s),
-including replacement, fair source service, publication budget, bounded arrivals,
-multi-box self classification and existing ray-equivalence/expiry/reset checks.
-Configured type checking has zero diagnostics. AST parsing and diff checks pass.
-Focused same-agent code review found no remaining correctness/readability issue.
+Four bounded replay variants completed; corrected baseline replay independently
+agrees with the diagnostic reproduction. All 34 existing sweep, local map and
+capture-analysis tests pass in Noetic. No production Python/C# or active sensor
+settings changed; no new Unity/ROS live run was needed because retained inputs
+and relevant executable sources are unchanged. Fresh offline replay is not fresh
+physical flight. No services were started for the initial replay diagnosis.
 
-All six final ROS benches and independent physical observers pass hover, position,
-yaw, intent loss, command expiry and moving reset. The 2,181 map/publication pairs
-in the declared intervals have no age over 0.5 s. Maximum map/publication age is
-0.3760/0.4206 s unloaded and 0.3642/0.4083 s loaded. All four LiDAR sectors are
-recorded in every run, with zero new rejected captures in those intervals.
-All loaded self-geometry audits pass; maximum joint error is 0.00003058 m.
+Evidence root: `ROS1/build/front-sensor-verification/clearance-debug/`:
+`diagnosis.json`, `shadow-diagnosis.json`, `blind-point.json`, `corrected-replay.json`
+and the bounded diagnostic sources `diagnose.py`/`shadows.py`. Frustum/shadow
+classification approximations above constrain interpretation. Older sensing timing
+failures remain in verification.md; package recognition remains repaired only at
+saved startup. Replay consistency was subsequently repaired; the current next-work discussion
+concerns the LiDAR-specific housing/aperture model.
 
-Host-terminal `podman unshare id` restored Noetic namespace access; rospy and
-NumPy 1.17.4 imports succeeded. CLI keyring delays caused a retained readiness
-setup timeout; final fixtures used the documented direct Editor launch. Console
-reads during final runs reported zero errors; fixtures exited normally afterward.
-No scene, prefab, C# or Unity project-setting change was made in this repair.
+### Execution update — replay repair and first measured viewer
 
-The next plan work is configurable sensor capture and its geometry/admission
-checks. World-axis masks do not authorize arbitrary-attitude navigation; no
-sensor arrangement is selected as sufficient for the complete warehouse job.
-The failed legacy heuristic repair remains deferred. Task-owned services are
-stopped; failed evidence and source manifests remain available.
+The replay/live clear-ray mismatch is now repaired in analyze_study_capture.py.
+Reports declare map settings/configuration hash, and --clearance-output exports
+actual query cells plus a standalone top/side slice viewer. A new clear-ray
+regression and unknown-preserving export regression pass with 34 existing checks
+(36 total). Historical replay reports remain unchanged.
 
-
-## Refactoring recheck — 2026-12-10
-
-Using the debugging skill to investigate final refactoring acceptance. The
-rendered 36-trial matrix and lifecycle cancellation/assertion/report-failure
-probes now pass after the competing GPU workload was closed. No limits changed.
-The first unloaded sensing run passes (maximum publication age 0.3732 s).
-The second passes physical checks but fails freshness once at 0.5442 s, with
-zero new rejected captures. Evidence: ignored
-`ROS1/build/refactor-verification/live-resume2/`.
-
-At the outlier, map age is 0.4704 s. The latest package observation was integrated
-at age 0.0906 s; a later LiDAR integration took 182.35 ms, then snapshot and
-clearance diagnostics took 59.19/13.90 ms. This explains the observed age growth;
-it does not yet establish why that integration was slow or whether refactoring
-introduced a regression. The completed repetitions and baseline comparisons are
-recorded below; they do not resolve the cause. Retain the failure. Do not
-retune freshness limits or add algorithm changes to mask a structural regression.
-The historical six-run acceptance above applies only to its earlier revision.
-
-
-The completed refactoring series has six passing physical benches, three passing
-loaded freshness runs and two passing unloaded freshness runs. One unloaded
-publication sample fails at 0.5442 s among 2,156 map/publication pairs; no accepted
-window has new rejected captures. Two saved-baseline mapping comparisons pass at
-0.3613/0.4491 s. They do not establish the spike's cause or rule out a regression.
-The checker's last pre-RESET velocity sample defines the end of evaluation;
-using the first observed reset packet incorrectly included reset-era callbacks.
-Correcting that boundary removes a baseline reset-related rejection, while the
-refactored publication failure remains. No production algorithm, scheduling rule
-or limit was changed in this investigation. Functional/rendered/lifecycle and
-one physical legacy delivery check pass; strict sensing acceptance remains open.
-
-The user agreed to resume original-plan capture/test-area development with this
-issue retained. No performance repair or threshold change is part of that
-decision. Original-plan implementation has since added a separate stationary
-[study capture/replay path](sensor-study.md), without closing this full-pipeline
-timing failure. Moving readiness still
-requires the applicable freshness and stopping/clearance evidence. The
-[freshness-budget research](research/sensing-freshness-budget.md) found no validated
-replacement for the provisional 500 ms cap.
+All four corrected-capture queries remain blocked; forward/yaw agree with the
+previous live-policy diagnostic at 929/1,075 unknown. Pickup-directed travel and
+startup descent also block (972/877 unknown). See verification.md for the evidence.
+Analytic FOV/mount/additional-head proposals are retained separately, without
+claiming angular inclusion proves an unoccluded sampled return. Physical source
+calibration, live snapshot equivalence, full ray/frustum visualization and changed-
+sensor captures remain unfinished. The later recorded-ray investigation above
+resolves the previously suspected in-view termination/invalid-return mechanisms.
+No movement has been enabled. Earlier statements about pending replay repair
+above describe the pre-execution diagnosis; this update records the limited repair.

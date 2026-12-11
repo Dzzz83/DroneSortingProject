@@ -94,7 +94,8 @@ skips** (27.881 s), ROS system NumPy is 1.17.4, and shared type checking reports
 zero diagnostics. Unity 6000.6.0f1 starts with compilation complete and zero
 Console errors (two warnings); saved scene/prefab/settings have no diff.
 This is a source checkpoint, not renewed sensing or delivery acceptance.
-Scene integration follows [PLAN_A](PLAN_A.md); historical failures remain open.
+Scene integration is recorded [above](#plan-a-scene-integration--2026-12-11);
+the completed PLAN_A.md has been removed. Historical failures remain open.
 
 ## Refactoring checkpoint — 2026-12-10
 
@@ -154,7 +155,7 @@ Their maximum publication ages are 0.3613/0.4491 s, with no accepted-window
 rejections. They do not reproduce or explain the refactored outlier. At that
 outlier, LiDAR integration took 182.35 ms followed by 59.19 ms snapshot and
 13.90 ms diagnostics. Cause and regression attribution remain unresolved;
-see [DEBUG](DEBUG.md#refactoring-recheck--2026-12-10). Strict final sensing
+see [refactoring checkpoint](#refactoring-checkpoint--2026-12-10). Strict final sensing
 acceptance is not claimed. Earlier sections apply to their historical revisions.
 
 ## Static phase visibility — 2026-12-11
@@ -1654,3 +1655,151 @@ reference workload, not a universal latency bound or cold-start readiness.
 Historical camera-message gaps are not fully explained. Attitude-aware swept
 clearance, guarded autonomous motion, configurable sensor comparisons and the
 complete warehouse job remain unverified. The legacy heuristic repair is deferred.
+
+## Three-sensor warehouse baseline — 2026-12-11
+
+Implementation working tree based on `b73021d`; exact head settings are in
+`config/sensor_study/warehouse-three.json` under ROS1/package. Scene assets unchanged.
+Evidence: ignored `ROS1/build/front-sensor-verification/warehouse-three-initial/manifest.json`,
+`warehouse-three-start-01/{capture-result.txt,model-audit.json,replay.json}` and
+`warehouse-three-live-01/{capture-result.txt,mapping-report.json,detection-report.json}`;
+observer JSONL is in adjacent `warehouse-three-live-01-observer/`.
+
+- Saved-start capture: 69 acquisitions (18 front, 17 package-view, 34 top),
+  contact-free physical trace; aircraft 4.39 kg, package 1 kg, unloaded.
+  Capture-only required-source age maximum 0.287901 s. Plane calibration not
+  established: historical bench calibration ROIs have zero matching samples here.
+- Offline final-pose screens (0.25 m voxels, 4 m radius): forward 0.25 m has
+  900 unknown/0 occupied cells; yaw 45 degrees has 1,096 unknown/0 occupied.
+  Unknown outside current envelope: 580 and 776 respectively. Both blocked;
+  no scene oracle/startup bay was supplied. This is diagnostic, not stop clearance.
+- Live capture: 205 acquisitions; 0.1 m voxels, 4 m radius, 3 m vertical radius,
+  native traversal and real CPU detector. Mapping: 147 evaluation samples,
+  zero unready, maximum publication age 0.445483 s. Inference: 34 samples,
+  zero unready, maximum age 0.204782 s, zero processed frames with boxes.
+  Full observer windows covered; both sampled timing checks pass this run.
+  Shutdown source expiry was observed unready on both paths.
+- Focused analyzer suite: 21 tests pass in Noetic, including new healthy-prefix
+  truncation regressions for mapping and inference; ROS NumPy 1.17.4 verified.
+  Type check: zero errors/warnings/information. Unity compilation and stationary
+  Play capture succeed; final Console has zero errors. A diagnostic query after
+  the first capture ended caused a transient null-reference evaluation error;
+  it was not a flight/runtime failure. Endpoint logs disconnect at Play shutdown.
+
+No package recognition, 3D localization, phase-specific/loaded capability,
+physical stopping/band validation, planner workload or autonomous delivery is
+established. The detector's empty boxes alone do not identify their cause.
+Warehouse movement reception remains disabled pending validated admission.
+
+## Warehouse package recognition — 2026-12-11
+
+[DEBUG](DEBUG.md) records the confirmed saved-start camera-direction mismatch.
+Original target center projects outside 800x600; package-camera yaw 0 (pitch 60,
+mount unchanged) brings it into view. Real unchanged HTTP inference yields no boxes
+in 53 original frames and target boxes in all 18 candidate frames, confidence
+at least 0.980984; each has evaluator target-box IoU above 0.5. Candidate Unity
+capture completes 71 acquisitions. Production config validation and 14 Noetic
+capture tests pass. No scene, detector/model or production code changes; no new
+live timing, loaded/phase, localization or flight acceptance. Detector stopped,
+Play/profiles/frame settings restored and scene clean. See ignored
+`ROS1/build/front-sensor-verification/package-recognition-debug/http-comparison.json`
+and `warehouse-three-package-yaw0-01/` for exact captures and comparison evidence.
+
+### Applied recognition fix
+
+Active `warehouse-three.json` now contains the yaw-0 configuration with distinct
+ID `warehouse-three-package-yaw0`; original exact bytes are frozen in
+`warehouse-three-original.json`. Fresh active-file capture `warehouse-three-fixed-01`
+completes 70 acquisitions. HTTP replay: target recognized in 18/18 RGB frames,
+minimum confidence 0.981068, all projected target-box IoUs above 0.5. Evidence:
+`package-recognition-debug/fixed-http.json` under the existing ignored run root.
+The 14 sensor-capture tests pass again. No production Python/C# changes or new
+whole-pipeline timing claim. Scene clean, Play/profiles/settings restored, detector
+stopped. Remaining phase/depth/clearance/mission limitations are unchanged.
+
+## Startup clearance diagnosis — 2026-12-11
+
+[DEBUG](DEBUG.md) diagnoses both rejected saved-start screens using unchanged
+complete captures. Corrected camera replay still blocks: 0.25 m voxels yield
+1,040/1,221 unknown cells for forward/yaw. Replay inadvertently uses
+`clear_range_evidence=false` while live study uses true. Enabling the live policy
+in a disposable same-input diagnostic reduces counts to 929/1,075, but 585/731
+unknown cells remain outside the current envelope; occupied required cells are zero.
+At 0.1 m/live policy both screens also remain blocked. End-of-replay source ages
+are all below 0.156 s, so staleness is not the cause at that instant.
+A required external point ROS (34.875,49.875,2.625) lies outside all nominal angular
+views in all 70 corrected acquisitions. Self-AABB intersection suggests additional
+self shadows but is a conservative proxy; remaining sampling/occlusion causes are
+not fully isolated. No current-body exemption or surveyed startup prior was applied.
+All 34 existing study geometry, local depth map and capture-analysis tests pass.
+Evidence: ignored `ROS1/build/front-sensor-verification/clearance-debug/`. Diagnosis
+only: no production/config repair, live run, physical stopping or mission acceptance.
+
+## Clearance replay repair and measured export — 2026-12-11
+
+Replay explicitly enables the live study clear-range policy and reports map
+settings/configuration hash. A regression verifies that a clear LiDAR ray frees
+its sampled corridor without filling an unsampled neighboring corridor. Export
+regression retains unknown evidence and all four diagnostic queries.
+
+Fresh corrected-capture replay at 0.25 m resolution/4 m radius produces:
+
+| Query | Free | Unknown | Occupied |
+| --- | --- | --- | --- |
+| Body forward 0.25 m | 452 | 929 | 0 |
+| +45 degree Unity yaw | 583 | 1,075 | 0 |
+| Pickup direction +ROS Y 0.25 m | 421 | 972 | 0 |
+| Startup descent 0.1 m | 393 | 877 | 0 |
+
+All remain blocked. Evidence under ignored
+`ROS1/build/front-sensor-verification/clearance-plan-execution/` includes replay.json,
+required-cells.json and required-cells.html. The viewer is measured-data slice
+inspection, not the earlier conceptual illustration. JavaScript syntax checked;
+browser layout/interaction has not been inspected. All 36 affected Noetic tests
+pass (sweep/map/replay/export). Type check has zero diagnostics; no production
+module was changed. No new Unity capture or live-map snapshot comparison ran.
+
+Analytic solution proposals are in solution-proposals.json. Wider vertical FOV,
+mount changes and a targeted additional near-body head require actual Unity
+acquisitions before selection; no sensor candidate or motion is accepted here.
+
+## In-view unknown-region ray diagnosis — 2026-12-11
+
+All 70 corrected-start acquisitions were traced using exact sampled directions and
+map voxel traversal. In-view external-unknown cells: forward 317, yaw 455. Exclusive
+causes respectively: self-return directions only 123/152; invalid LiDAR only 157/257;
+invalid camera only 9/13; self+invalid LiDAR 24/28; self+invalid camera 4/5. No in-view
+case is explained solely by absent sampled directions. No unshortened valid measured
+ray traverses these external-unknown cells; surface reserve or downstream integration
+is not demonstrated as the cause there. Counterfactual extensions are diagnostics,
+never free evidence. Source/frustum/cell-center limitations remain explicit.
+
+Three stationary Unity probes repeatedly find 660/2,048 top LiDAR directions hitting
+StudyHousing before 0.3 m; valid hits include Drone 262, rotor swept regions 100 and
+Radio antenna 2. Readout diagnostics identify rendered no-hit and near/far camera
+rejection. A collider/render discrepancy remains: 328 front and 179 package-camera
+no-hit pixels have physics hits; exact mesh/material/alignment causes are unresolved.
+These are new nearby-pose diagnostics, not precise historical pixel identities or
+motion trials. Active settings/code unchanged. Complete captures and raw audits are
+under ignored `ROS1/build/front-sensor-verification/ray-diagnosis/`; DEBUG.md records
+causal limits. No new sensor solution or flight acceptance.
+
+
+Fourth stationary mesh audit resolves the apparent no-depth/collider-hit discrepancy
+for its sampled pixels: all 327 front and 179 package-view collider-hit rays miss
+actual child meshes. These are collider bounding-volume hits through empty mesh
+space; no depth shader defect is established. Counts differ slightly from the
+third probe's separate hover pose. Evidence: unity-nohit-mesh-audit.txt under the
+ray-diagnosis root. The original NaNs remain lossy upstream evidence; recreated
+raw probes establish mechanisms, not exact historical raw-pixel recovery.
+
+## LiDAR model interpretation correction — 2026-12-11
+
+Following the housing visualization, the user supplied a MID-360 product image
+showing an optical dome above its casing. The generic rear-box/single-aperture
+arrangement should not be interpreted as that intended 360-degree sensing layout.
+The 660/2,048 near housing hits remain valid measurements of the existing simulated
+model; no corrected model, manufacturer-specific capability or hardware result
+has been verified. Image appearance does not establish vertical FOV, minimum range,
+beam pattern, mass or exact origins. See [model limitation](sensor-study.md#lidar-housing-model-limitation).
+This documentation/handoff update ran no runtime checks and changed no sensors.

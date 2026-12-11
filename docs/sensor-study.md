@@ -1,7 +1,9 @@
 # Configurable sensing study
 
-This opt-in capture/replay and passive live mapper implement part of sensor-study step 2
-in [PLAN](PLAN.md). It supplies no navigation permission. Production decoders,
+This opt-in capture/replay and passive live mapper were implemented under the
+previous physics/sensor study. The rewritten [PLAN](PLAN.md) reuses these components
+for a proposed three-head warehouse experiment; that experiment has not started.
+The existing capture/mapper supplies no navigation permission. Production decoders,
 launchers, freshness limits and saved scenes remain unchanged.
 
 ## Operation
@@ -301,9 +303,8 @@ physical `capture-result.txt` alone is insufficient:
 Record detection messages as JSONL objects with `received_utc_s` and `detection`
 (the decoded message). The inference analyzer checks saved RGB byte counts,
 physical coverage, processed acquisition/box identities, ages and health holds.
-It reports empty/never-processed windows as failures. Current timing analyzers
-do not enforce complete end-of-window recording coverage; independently verify
-that status recording covers the acquisition interval. A run stopped before its
+It reports empty/never-processed windows as failures. Timing analyzers now require observations to bracket their declared steady window;
+truncated healthy prefixes cannot pass. Independently inspect gaps as well. A run stopped before its
 last acquisition cannot count as full workload acceptance.
 
 This opt-in path measures RGB acquisition/transport and real detector inference
@@ -326,6 +327,8 @@ guarded navigation and whole-job sensing sufficiency remain unverified.
 The current examples declare assumed complete sensor/housing masses of 0.12 kg
 for a camera, 0.15 kg for a range head and 0.02 kg for sparse ToF. Each is modeled
 as a uniform 0.12 × 0.04 × 0.04 m housing centred 0.04 m behind its aperture.
+This generic layout is inappropriate as a model of the discussed dome-above-case
+360-degree LiDAR arrangement; see the [current limitation](#lidar-housing-model-limitation).
 These are controlled reference assumptions, not real-device specifications.
 `StudyMassProperties` adds those masses once to the original 4 kg aircraft,
 computes the weighted COM and full parallel-axis inertia, and represents its
@@ -370,4 +373,82 @@ deviation relative to initial horizontal velocity, and height deviation. These
 are per-probe observations, not accepted worst-case tracking/attitude bounds.
 Complete live delay/transport checks, phase visibility and
 changed-model motion acceptance remain unfinished. The reference numerical core
-has been rechecked; live sensing still exceeds its present freshness limit.
+has been rechecked. Those earlier bench runs exceeded the freshness limit; the
+separate warehouse baseline below has one sampled timing pass, with movement
+and complete-workload acceptance still open.
+
+## Warehouse saved-start capture
+
+`StudySensorCaptureVerification.BeginWarehouse(configurationPath, outputPath, live)`
+opens the course in explicit warehouse physics mode, retains saved aircraft/package
+poses and course geometry, and excludes bench floors/walls/teleports. Use
+`ROS1/package/config/sensor_study/warehouse-three.json`; package-view RGB is required.
+This unloaded stationary diagnostic keeps external flight command reception disabled.
+`live=false` saves RGB/depth/range locally; `live=true` additionally publishes them
+for the existing passive graph, with `loaded:=false`, the exact configuration and
+`rgb_source:=package-view`. Start a fresh graph per run and record both health topics
+through the end of acquisition. Sensor mass is composed before measured capture;
+initial profile startup precedes the composition. No mission launcher is supplied yet.
+
+Final-pose replay reports forward/yaw screens even without a yaw fixture. These
+screens grant no motion permission. Bench plane-calibration ROIs do not intersect
+the actual warehouse: `calibration_passed=false` there is not a measured calibration
+error. Run dedicated plane calibration separately before claiming its acceptance.
+
+The saved-start recognition fix
+`ROS1/package/config/sensor_study/warehouse-three-package-yaw0.json` changes only
+package-view yaw from 225 to 0 degrees. Use its exact bytes for both Unity and ROS
+when evaluating it; the original three-head baseline remains available as `warehouse-three-original.json`.
+The active `warehouse-three.json` is now byte-identical to the named yaw-0 file,
+with configuration ID `warehouse-three-package-yaw0`. Restart the study graph
+when changing from the original configuration; match file bytes on both sides. See
+[recognition diagnosis](DEBUG.md) for the 0/53 versus 18/18 HTTP replay comparison
+and the remaining phase/depth/timing checks. No live timing acceptance transfers
+from the original camera direction to this candidate.
+
+## Measured clearance export
+
+Replay now uses the passive live study's `clear_range_evidence=true`, retaining
+NaN/invalid camera depth as unknown. Reports include all map settings and the
+configuration SHA-256. Older reports retain their original policy; do not compare
+them as if the ray policy were unchanged. Live snapshot equivalence is still pending.
+
+From the project root in the sourced Noetic environment:
+
+```bash
+/usr/bin/python3 ROS1/tools/analyze_study_capture.py ROS1/build/front-sensor-verification/warehouse-three-fixed-01 --map-radius 4 --clearance-output ROS1/build/front-sensor-verification/clearance-plan-execution/required-cells.json --output ROS1/build/front-sensor-verification/clearance-plan-execution/replay.json --summary
+```
+
+The optional export creates JSON and a sibling self-contained HTML view of actual
+required cells: top/side slices, current-envelope filtering, cell state/coordinates,
+component bounding boxes and projected source positions. The JSON preserves the
+source poses and query endpoints. It covers body-forward 0.25 m, +45 Unity yaw,
+warehouse pickup direction +ROS Y 0.25 m and startup descent 0.1 m. These last two
+are saved-start diagnostics, not generalized goal selection or executed flight.
+The queries use a 0.25 m geometric margin without an established braking reserve.
+This first viewer does not yet display actual sensor rays/frusta, cause selections
+or exact surface occlusion; component outlines are world AABBs. A colored cell is
+measured map evidence, not a universal visibility or physical-clearance guarantee.
+
+## LiDAR housing model limitation
+
+StudySensorRig currently uses the same rear housing box for cameras and LiDAR.
+StudyMassProperties defines its 0.12 x 0.04 x 0.04 m size, center (0,0,-0.04) in
+sensor-local metres, mass composition and inertia. Physics range sampling hits that
+box; a rearward horizontal ray meets its near face 2 cm from the aperture, below
+LiDAR minimum range 0.3 m. Four stationary probes find 660/2,048 top directions
+blocked inside the minimum range. This result measures current simulator geometry.
+
+The user showed a MID-360 image with its optical dome above the casing. It supports
+correcting our aperture/case arrangement before interpreting this shadow as real
+360-degree hardware behavior. It does not calibrate vertical FOV, range, beam
+pattern, mass or precise ray origins. No specific hardware model has been implemented.
+Do not present the current 128x16/90-degree head as a validated MID-360 model.
+
+A future correction must preserve physical mass/collision geometry and genuine
+body obstruction while locating/modeling the sensing aperture appropriately. Merely
+hiding housing rendering does not remove physics hits. An ignored-housing comparison
+is an explicit idealized diagnostic, not a physical-model fix. Use a distinct model
+identity, recompute geometry/self bounds/inertia and repeat the same captured cases,
+recognition and complete workload checks. No correction or new experiment ran as
+part of the handoff refresh; movement remains disabled in warehouse capture mode.

@@ -334,7 +334,7 @@ open. Historical 0.4206/0.4083 s publication maxima apply to the earlier revisio
 One later physical legacy delivery passes, while the historical collision remains
 unresolved. See [verification](verification.md#refactoring-checkpoint--2026-12-10)
 and [DEBUG](DEBUG.md) for evidence and remaining limits. The user agreed to resume
-[original-plan](PLAN.md) capture/test-area development with this failure recorded.
+[original-plan](https://github.com/Dzzz83/DroneSortingProject/blob/b73021d03c89b1c15eeaf442f1bdcd3e4380ea5e/docs/PLAN.md) capture/test-area development with this failure recorded.
 The first [stationary study capture](sensor-study.md) increment now uses the
 force controller and a fixture-only 3 m initialization, preserving the bench's
 default spawn. Moving comparisons still require

@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "warehouse-three",
+  "sources": [
+    {
+      "id": "front",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": 0,
+        "z": -1.4
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 0.9659258262890683,
+        "z": -0.25881904510252074,
+        "w": 0
+      },
+      "width": 848,
+      "height": 480,
+      "horizontal_fov_degrees": 87,
+      "vertical_fov_degrees": 56.484915760385,
+      "minimum_range": 0.6,
+      "maximum_range": 6,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    },
+    {
+      "id": "package-view",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0.95,
+        "y": -0.6,
+        "z": 0.5
+      },
+      "mount_rotation": {
+        "x": -0.19134171618254484,
+        "y": 0.8001031451912656,
+        "z": -0.4619397662556433,
+        "w": -0.3314135740355918
+      },
+      "width": 800,
+      "height": 600,
+      "horizontal_fov_degrees": 124.58707264740345,
+      "vertical_fov_degrees": 110,
+      "minimum_range": 0.2,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    },
+    {
+      "id": "top",
+      "kind": "lidar",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": 0.85,
+        "z": 0
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 1,
+        "z": 0,
+        "w": 0
+      },
+      "width": 128,
+      "height": 16,
+      "horizontal_fov_degrees": 360,
+      "vertical_fov_degrees": 90,
+      "minimum_range": 0.3,
+      "maximum_range": 15,
+      "interval_seconds": 0.1,
+      "mass_kg": 0.15
+    }
+  ]
+}

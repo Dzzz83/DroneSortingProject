@@ -5,6 +5,18 @@ using UnityEngine;
 /// <summary>Explicit, session-only profile. Saved scenes and legacy defaults stay kinematic.</summary>
 public static class PhysicsFlightProfile
 {
+    public static bool WarehouseSelected
+    {
+        get
+        {
+            bool selected = Environment.GetEnvironmentVariable("DRONE_FLIGHT_PROFILE") == "physics_warehouse";
+#if UNITY_EDITOR
+            selected |= UnityEditor.SessionState.GetBool("Drone.PhysicsWarehouse", false);
+#endif
+            return selected;
+        }
+    }
+
     public static bool Selected
     {
         get
@@ -13,7 +25,7 @@ public static class PhysicsFlightProfile
 #if UNITY_EDITOR
             selected |= UnityEditor.SessionState.GetBool("Drone.PhysicsBench", false);
 #endif
-            return selected;
+            return selected || WarehouseSelected;
         }
     }
 
@@ -21,17 +33,17 @@ public static class PhysicsFlightProfile
     {
         if (drone.GetComponent<PhysicsFlightController>() != null) return;
         var course = drone.GetComponent<WarehouseCourse>();
-        if (course == null) throw new InvalidOperationException("physics_bench requires the TwoWarehouseDelivery course.");
+        if (course == null) throw new InvalidOperationException("Physics flight requires the TwoWarehouseDelivery course.");
         foreach (var writer in drone.GetComponents<DroneCommandSubscriber>()) writer.enabled = false;
         var hardcoded = drone.GetComponent<HardcodedWarehouseFlight>();
         if (hardcoded != null) hardcoded.enabled = false;
         var settings = Resources.Load<FlightSettings>("ReferenceFlight");
         if (settings == null) throw new InvalidOperationException("ReferenceFlight settings asset missing.");
         settings.Validate();
-        if (course != null)
+        course.package.GetComponent<Rigidbody>().mass = settings.packageMass;
+        if (!WarehouseSelected)
         {
             course.SetBenchStart(new Vector3(-200, 10, -200));
-            course.package.GetComponent<Rigidbody>().mass = settings.packageMass;
             var floor = new GameObject("Physics bench floor");
             floor.transform.position = new Vector3(-200, -.1f, -200);
             var support = floor.AddComponent<BoxCollider>();
@@ -43,9 +55,12 @@ public static class PhysicsFlightProfile
         }
         var flight = drone.AddComponent<PhysicsFlightController>();
         flight.Initialize(settings);
-        drone.AddComponent<PhysicsFlightBridge>();
+        var bridge = drone.AddComponent<PhysicsFlightBridge>();
+        // Warehouse capture is passive until its movement-admission gate is implemented.
+        bridge.enabled = !WarehouseSelected;
         foreach (var views in UnityEngine.Object.FindObjectsByType<WarehouseCourseViews>(FindObjectsSortMode.None))
         { views.InitializeCamera(); views.SelectView(1); }
-        Debug.Log("PHYSICS_BENCH_READY reference model; autonomous avoidance disabled");
+        Debug.Log(WarehouseSelected ? "PHYSICS_WAREHOUSE_READY saved scene; movement admission unverified" :
+            "PHYSICS_BENCH_READY reference model; autonomous avoidance disabled");
     }
 }

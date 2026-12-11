@@ -106,3 +106,10 @@ class StudyLiveAnalysisTests(unittest.TestCase):
         settings.update(radius_m=4., ray_traversal='unverified')
         with self.assertRaisesRegex(ValueError, 'backend'):
             summarize(config, records, samples)
+
+    def test_truncated_healthy_prefix_cannot_pass(self):
+        configuration, records, samples = self.fixture()
+        result = summarize(configuration, records, samples[:-2])
+        self.assertGreater(result["publication_samples"], 0)
+        self.assertFalse(result["observer_window_covered"])
+        self.assertFalse(result["observed_publication_freshness_passed"])

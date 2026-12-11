@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Replay declared study captures and report calibration/coverage inputs; no flight."""
 import argparse
+from dataclasses import asdict
+import hashlib
 import json
 import math
 import re
@@ -187,11 +189,17 @@ def verify_physical_trace(physical, first, completed):
             raise ValueError('Physical capture trace failed')
 
 
-def analyze(folder, map_radius=8., map_resolution=.25):
+def replay_settings(map_radius=8., map_resolution=.25):
+    """Match the passive live study policy; dimensions remain explicit inputs."""
+    return MapSettings(resolution=map_resolution, radius=map_radius, pixel_stride=4,
+                       maximum_age=6, clear_range_evidence=True)
+
+
+def analyze(folder, map_radius=8., map_resolution=.25, clearance_output=None):
     configuration, heads, records = read_completed_capture(folder)
     first = records[0][1]
     readiness = CaptureReadiness(configuration, first['session'], first['reset_sequence'])
-    local = LocalDepthMap(MapSettings(resolution=map_resolution, radius=map_radius, pixel_stride=4, maximum_age=6))
+    local = LocalDepthMap(replay_settings(map_radius, map_resolution))
     geometry_path = folder/'assembly-geometry.json'
     shape = AssemblyShape.from_capture(json.loads(geometry_path.read_text()), first['session'],
                                        first['reset_sequence'], first['loaded']) if geometry_path.exists() else None
@@ -249,6 +257,9 @@ def analyze(folder, map_radius=8., map_resolution=.25):
     final = records[-1][1]
     now = final['acquired_utc_s']+final['capture_ms']/1000
     oldest = readiness.oldest_required_stamp(now, .5, final['loaded'])
+    if shape is not None:
+        maneuver_checks["final_pose"] = maneuver_screen(
+            shape, final, local.grid_evidence(now), local.settings.resolution, None)
     physical = [json.loads(line) for line in (folder/'physical.jsonl').read_text().splitlines()]
     verify_physical_trace(physical, first, now)
     response_path = folder/'response.json'
@@ -259,7 +270,14 @@ def analyze(folder, map_radius=8., map_resolution=.25):
         sum(check['samples'] for check in source['calibration'].values()) > 0
         and all(check['maximum_error_m'] <= .01 for check in source['calibration'].values())
         for source in sources.values())
+    if clearance_output is not None:
+        if shape is None:
+            raise ValueError("Clearance export requires recorded assembly geometry")
+        from study_clearance_export import export_clearance
+        export_clearance(clearance_output, configuration, records, shape, local, now)
     return dict(configuration=configuration['id'], session=first['session'],
+                configuration_sha256=hashlib.sha256((folder/"configuration.json").read_bytes()).hexdigest(),
+                map_settings=asdict(local.settings),
                 reset_sequence=first['reset_sequence'], loaded=first['loaded'],
                 sources=sources, required_sources_ready_at_end=oldest is not None,
                 readiness_samples=ready_count, maximum_ready_required_age_s=maximum_ready_required_age,
@@ -282,9 +300,10 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--map-radius', type=float, default=8., help='Declared horizontal replay window radius in metres')
     parser.add_argument('--map-resolution', type=float, default=.25, help='Declared replay voxel size in metres; live study uses 0.1')
+    parser.add_argument('--clearance-output', type=Path, help='Export actual required cells for measured-data inspection')
     parser.add_argument('--summary', action='store_true', help='Print compact results; --output still saves the complete report')
     args = parser.parse_args()
-    result = analyze(args.folder, args.map_radius, args.map_resolution)
+    result = analyze(args.folder, args.map_radius, args.map_resolution, args.clearance_output)
     report = json.dumps(result, indent=2)
     if args.output:
         args.output.write_text(report+'\n')

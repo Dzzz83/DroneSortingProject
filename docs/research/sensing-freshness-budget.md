@@ -18,7 +18,7 @@ The configured value is **0.5 seconds = 500 milliseconds**, not 0.5 ms.
 This is research and source inspection for ROS 1 Noetic and Unity 6000.6.0f1 in
 the current checkout. No runtime experiment, configuration change, performance
 repair or acceptance-policy change was performed. The original unfinished
-[plan](../PLAN.md) and the [refactoring timing gate](../REFACTOR_PLAN.md) remain intact.
+[plan](https://github.com/Dzzz83/DroneSortingProject/blob/b73021d03c89b1c15eeaf442f1bdcd3e4380ea5e/docs/PLAN.md) and the [refactoring timing gate](../REFACTOR_PLAN.md) remain intact.
 
 ## What the project currently measures
 
@@ -119,7 +119,7 @@ A_allowed <= (D - B - M) / v - L       for v > 0
 
 This is an engineering derivation for this report, consistent with the existing
 [sensing research's stopping screen](warehouse-drone-sensing.md#acceptance-and-useful-measurements)
-and the [original plan's motion/stop envelope requirement](../PLAN.md).
+and the [original plan's motion/stop envelope requirement](https://github.com/Dzzz83/DroneSortingProject/blob/b73021d03c89b1c15eeaf442f1bdcd3e4380ea5e/docs/PLAN.md).
 It is not a certified bound. Do not count a delay twice if it is already inside
 the measured stopping distance. If speed can grow during the interval, use an
 appropriate acceleration bound or measured worst-case displacement instead of

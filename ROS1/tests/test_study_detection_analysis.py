@@ -59,3 +59,10 @@ class StudyDetectionAnalysisTests(unittest.TestCase):
             altered[7]['detection'].update(change)
             with self.subTest(change=change), self.assertRaises(ValueError):
                 summarize(configuration, records, altered)
+
+    def test_truncated_healthy_prefix_cannot_pass(self):
+        configuration, records, samples = self.fixture()
+        result = summarize(configuration, records, samples[:-2])
+        self.assertGreater(result["publication_samples"], 0)
+        self.assertFalse(result["observer_window_covered"])
+        self.assertFalse(result["observed_inference_freshness_passed"])

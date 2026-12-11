@@ -18,8 +18,10 @@ matrix and one real legacy delivery. Strict sensing acceptance remains open afte
 one 0.544 s publication-age sample exceeded 0.5 s; historical freshness passes
 apply to their earlier revision. See the
 [verification checkpoint](docs/verification.md#refactoring-checkpoint--2026-12-10).
-The [original plan](docs/PLAN.md) remains unfinished. Its first
-[configurable sensing increment](docs/sensor-study.md) captures rendered depth and
+The active [three-sensor warehouse delivery plan](docs/PLAN.md) has started with
+stationary warehouse capture and live timing; autonomous delivery remains unverified.
+The existing
+[configurable sensing path](docs/sensor-study.md) captures rendered depth and
 ideal range rays while the physics drone hovers in a small test area, including
 a jointed payload. It now also has a passive live ROS transport/mapping path; moving readiness still
 requires freshness, audited geometry and stopping/admission evidence.
@@ -30,7 +32,7 @@ now checks package/gripper/support views across candidate mounts. An opt-in
 native 4 m mapper passed three depth/range-only freshness runs before the recorder
 change; added RGB/YOLO
 processing still has no combined accepted timing result. Sensor-only clearance
-and stopping bounds remain open. Implementation is paused at the user's request;
+and stopping bounds remain open. The new plan is documentation-only so far;
 [HANDOFF](docs/HANDOFF.md) records the exact continuation point.
 The passive study mapper exposes an explicit `map_radius` sensitivity parameter
 (default 8 m); [study operation](docs/sensor-study.md#live-transport-contract)
@@ -257,3 +259,14 @@ The fixed LiDAR/RGB-D experiment has not passed autonomous delivery; see
 - [Project context](docs/project_context.md) — detailed component, source and test index.
 - [Unity course guide](Unity/TWO_WAREHOUSE.md) — scene controls, coordinates and physical checks.
 - [Verification](docs/verification.md) and [human review](docs/human-review.md) — checks, evidence and review targets.
+
+Warehouse experiment execution has started: the exact three-head setup now has
+a passive saved-start capture mode and one live mapping/inference timing pass.
+Startup recognition is repaired in the active camera-angle configuration;
+forward/yaw clearance remains blocked. The original-view timing run had no boxes.
+See [execution checkpoint](docs/PLAN.md#execution-checkpoint--2026-12-11). No full delivery or warehouse motion admission is established.
+
+Study replay supports [measured clearance export](docs/sensor-study.md#measured-clearance-export)
+with actual cell slices for stationary maneuver diagnosis. This grants no flight permission. The current generic [LiDAR housing model](docs/sensor-study.md#lidar-housing-model-limitation)
+obstructs nominal 360-degree sensing and is awaiting correction; it is not a
+validated MID-360 hardware model.

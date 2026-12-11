@@ -286,7 +286,7 @@ merely to document this limitation.
 Start with calibrated captures, then bounded physics flight, loaded obstacle
 courses and complete pickup–transport–drop-off missions. Preserve the existing
 physics readiness gates and production movement/freshness contracts in
-[the plan](../PLAN.md#planned-next-study-sensor-types-mounts-and-combinations).
+[the plan](https://github.com/Dzzz83/DroneSortingProject/blob/b73021d03c89b1c15eeaf442f1bdcd3e4380ea5e/docs/PLAN.md#planned-next-study-sensor-types-mounts-and-combinations).
 
 For static screening, an illustrative one-dimensional requirement is
 `usable clear distance >= v * T + measured stopping distance + margin`, where

@@ -59,6 +59,8 @@ def summarize(configuration, records, samples):
     processed = [row[0] for row in rows if row[2]['state'] == 'PROCESSED']
     start = (processed[0] if processed else first['acquired_utc_s'])+5
     end = rgb_records[-1]['acquired_utc_s']
+    # Bracket the entire declared window; a healthy prefix cannot pass a truncated run.
+    window_covered = rows[0][0] <= start < end <= rows[-1][0]
     window = [row for row in rows if start <= row[0] <= end]
     unready = sum(row[2]['state'] != 'PROCESSED' for row in window)
     rejected = max(row[2]['rejected'] for row in rows)
@@ -76,7 +78,8 @@ def summarize(configuration, records, samples):
                 rgb_received=max(row[2]['rgb_received'] for row in rows),
                 source_loss_samples=len(loss), source_loss_all_unready=bool(loss) and all(row[2]['state'] != 'PROCESSED' for row in loss),
                 rejected=rejected, setup_fault=fault,
-                observed_inference_freshness_passed=bool(window) and not unready and not rejected and not fault,
+                observer_window_covered=window_covered,
+                observed_inference_freshness_passed=window_covered and bool(window) and not unready and not rejected and not fault,
                 scope='Sampled RGB/inference timing only; boxes do not prove recognition, localization, grasp or motion safety')
 
 

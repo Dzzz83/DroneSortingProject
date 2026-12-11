@@ -89,6 +89,8 @@ def summarize(configuration, records, samples):
     ready_times = [published for published, _, status, _ in statuses if status['capture_ready']]
     start = (ready_times[0] if ready_times else first['acquired_utc_s'])+5
     end = min(last_acquired.values())
+    # Bracket the entire declared window; a healthy prefix cannot pass a truncated run.
+    window_covered = statuses[0][0] <= start < end <= statuses[-1][0]
     window = [row for row in statuses if start <= row[0] <= end]
     ages = [(published-oldest, received-oldest) for published, received, _, oldest in window if oldest is not None]
     missing = sum(oldest is None for _, _, _, oldest in window)
@@ -113,7 +115,8 @@ def summarize(configuration, records, samples):
                                                           if name in row[2]['integrated']}) for name in sorted(names)},
                 maximum_sweep_ms=max((row[2]['processing_sweep_ms'] for row in window), default=None),
                 source_loss_samples=len(loss), source_loss_all_unready=bool(loss) and all(not s['capture_ready'] for s in loss),
-                observed_publication_freshness_passed=bool(window) and not missing and not unready
+                observer_window_covered=window_covered,
+                observed_publication_freshness_passed=window_covered and bool(window) and not missing and not unready
                     and maximum_age is not None and maximum_age <= .5 and not rejected and not fault,
                 scope='Observed passive depth/range publications only; no continuous freshness, RGB/detector or motion acceptance')
 

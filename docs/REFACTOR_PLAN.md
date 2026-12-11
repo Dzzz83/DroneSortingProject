@@ -4,7 +4,8 @@ Status: **structural implementation and focused review complete; strict sensing
 acceptance remains open**. The user agreed on 2026-12-10 to resume the original
 plan without treating the single freshness failure as a block on all development.
 This document is the refactoring completion record, not the active implementation
-queue. [PLAN.md](PLAN.md) remains the unfinished physics/sensor-study plan.
+queue. [PLAN.md](PLAN.md) now owns the three-sensor warehouse delivery experiment; the
+original-plan continuation below is historical.
 
 ## Relationship to the original plan
 
@@ -83,7 +84,7 @@ Two baseline-mapper comparisons pass at 0.3613/0.4491 s but do not explain the
 outlier or settle regression attribution. Evaluation ends at the checker's last
 velocity sample before RESET publication. Keep the failed run and its identity.
 [Verification](verification.md#refactoring-checkpoint--2026-12-10) owns the full
-result table and [DEBUG](DEBUG.md#refactoring-recheck--2026-12-10) the investigation.
+result table and the unresolved outlier investigation.
 
 The [freshness-budget research](research/sensing-freshness-budget.md) recommends
 retaining 500 ms provisionally while deriving the eventual limit from regional

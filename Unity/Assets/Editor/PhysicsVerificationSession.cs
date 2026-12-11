@@ -24,6 +24,8 @@ public sealed class PhysicsVerificationSession
         if (SessionState.GetBool(key, false)) throw new InvalidOperationException("Verification is already running.");
         resetState();
         SessionState.SetBool(key + ".PreviousProfile", SessionState.GetBool("Drone.PhysicsBench", false));
+        SessionState.SetBool(key + ".PreviousWarehouse", SessionState.GetBool("Drone.PhysicsWarehouse", false));
+        SessionState.SetBool("Drone.PhysicsWarehouse", false);
         SessionState.SetInt(key + ".PreviousFrameRate", Application.targetFrameRate);
         SessionState.SetInt(key + ".PreviousVSync", QualitySettings.vSyncCount);
         SessionState.SetBool(key + ".PreviousBackground", Application.runInBackground);
@@ -46,6 +48,7 @@ public sealed class PhysicsVerificationSession
         try
         {
             SessionState.SetBool("Drone.PhysicsBench", SessionState.GetBool(key + ".PreviousProfile", false));
+            SessionState.SetBool("Drone.PhysicsWarehouse", SessionState.GetBool(key + ".PreviousWarehouse", false));
             Application.targetFrameRate = SessionState.GetInt(key + ".PreviousFrameRate", -1);
             QualitySettings.vSyncCount = SessionState.GetInt(key + ".PreviousVSync", 0);
             Application.runInBackground = SessionState.GetBool(key + ".PreviousBackground", false);

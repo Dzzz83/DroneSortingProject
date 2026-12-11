@@ -7,18 +7,20 @@ the separate [reference physics bench](physics-flight.md) has numerical checks a
 repeated passing isolated ROS/Unity benches and rendered comparisons from
 2026-12-10. Pre-refactoring sensing freshness passed; the refactored revision has
 one publication-age outlier and its timing gate remains open. A new legacy smoke
-passes, while the historical route collision remains unresolved. [DEBUG](DEBUG.md)
-explains the worker/throughput repair and current verification limits.
+passes, while the historical route collision remains unresolved. [Verification](verification.md) retains the worker/throughput repair and limits;
+[DEBUG](DEBUG.md) records warehouse startup ray diagnosis and the pending
+LiDAR aperture/housing model correction;
+startup package recognition is repaired in the active sensor config.
 This is a locator, not a replacement for applicable `AGENTS.md` instructions.
 [README](../README.md) is the illustrated introduction and quick start.
 [Operations](operations.md), [architecture](architecture.md) and
 [verification](verification.md) own detailed instructions, contracts and evidence;
 source and launch/configuration files define current behavior.
 
-[Plan A](PLAN_A.md) adopts the revised warehouse scene from `a9ac1a6` after the
-pushed source checkpoint `a947df0`. Its [integration results](verification.md#plan-a-scene-integration--2026-12-11)
-cover scene compatibility, not autonomous delivery. The existing sensor plan is
-preserved; the proposed lower transit band is not yet enforced by the controller.
+The revised warehouse scene from `a9ac1a6` is integrated in `b73021d`, after
+source checkpoint `a947df0`. [Integration results](verification.md#plan-a-scene-integration--2026-12-11)
+cover scene compatibility, not autonomous delivery. [PLAN.md](PLAN.md) is now the
+active three-sensor full-delivery plan; the completed PLAN_A.md was removed.
 
 ## Overview and workflow entry points
 
@@ -54,39 +56,27 @@ for payload/recovery contracts. Its layout never supplies planner geometry.
 Browser presentation lives in `ROS1/package/web/dashboard/`, including local
 fonts. [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md) describe that interface;
 `.impeccable/` contains ignored local metadata. [Human review](human-review.md)
-indexes implemented changes. The active [physics plan](PLAN.md) defines the
-prerequisite for further sensor trials and includes the planned
-[sensor-configuration study](PLAN.md#planned-next-study-sensor-types-mounts-and-combinations)
-comparing sensor types, mount poses, counts and combinations with an attached load
-and physical body turns. Its final target is sufficient sensing for complete
-warehouse pickup, obstacle-avoiding transport and safe drop-off; loaded travel
-courses are intermediate checks. The research-informed sequence separates geometric
-and sensor-model evidence, screens pickup/drop-off early, includes near-field
-ranging, and defines a separate later dynamic-obstacle gate. Capture/replay,
-assumed sensor mass/inertia composition and surveyed diagnostic yaw/response
-checks are implemented; autonomous moving comparisons have not started. Work
-resumed on 2026-12-11 with passive live transport/mapping; its first combined-head
-measurements exceed the 0.5 s freshness gate. Static phase fixtures and calibrated
-mount candidates are checked separately. Opt-in native traversal at a declared
-4 m radius passed three passive depth/range runs before the recorder change; the added RGB/inference workload
-is not jointly accepted. Implementation is paused again at the user's request. See the
-[handoff](HANDOFF.md) for exact pending checks and continuation authority.
-Pre-refactoring reference freshness checks passed. The
-[refactoring plan](REFACTOR_PLAN.md) is implemented, with its final timing gate
-open after one publication-age outlier; see
-[verification](verification.md#refactoring-checkpoint--2026-12-10).
-[The original plan](PLAN.md) is the active unfinished plan. The user agreed that
-capture/test-area development can resume at sensor-study step 2 with the timing
-failure retained; moving readiness still requires freshness, geometry and measured
-stopping/admission evidence. [Study capture](sensor-study.md) documents the new
-isolated capture/replay path and its remaining gates. [Freshness research](research/sensing-freshness-budget.md)
-does not validate a replacement for 500 ms. Official CLI/Pipeline are installed for this checkout; the Unity
-and Unity Essentials plugins guide that workflow. A
-downward-tilted front camera is one candidate in that study.
-[Historical front-sensor study](plans/front-sensor-direct-executor-study.md) retains the front-sensor
-experiment, controlled moving passes and incomplete warehouse endpoint. Earlier
-fixed-LiDAR timing/yaw results remain in verification and limitations; production
-ROS front-sensor yaw is not implemented.
+indexes implemented changes. The active [warehouse experiment plan](PLAN.md)
+starts with a front depth camera,
+side-oblique RGB-D camera and top LiDAR, all body-mounted, then evaluates the full
+static-obstacle delivery in the revised scene. This exact combination is implemented for passive saved-start capture;
+one live mapping/inference timing run passes, while startup clearance remains blocked. The plan includes real-scene perception,
+combined timing/clearance/stopping checks, explicit warehouse physics mode and
+guarded mission integration. The 2.7–2.8 m transit root band remains a geometric
+proposal requiring validation/enforcement; legacy mission settings still use 3 m.
+
+[Study operation](sensor-study.md) locates existing isolated capture/replay and
+passive mapping/detection. Its bench fixture does not capture the warehouse course
+merely by opening that scene. [Physics flight](physics-flight.md) documents the
+separate force-driven bench, including its initialization/region limits.
+[Verification](verification.md), [DEBUG](DEBUG.md) and
+[freshness research](research/sensing-freshness-budget.md) retain the unaccepted
+combined sensing timing and coverage results. [HANDOFF](HANDOFF.md) distinguishes
+the current execution checkpoint from historical execution instructions.
+The [refactoring record](REFACTOR_PLAN.md) and
+[historical direct-executor study](plans/front-sensor-direct-executor-study.md)
+retain their earlier scope and verification limits. No force-driven autonomous
+warehouse delivery or accepted three-head configuration is established.
 
 ## Directory map
 
@@ -391,3 +381,18 @@ above. Locate the relevant tests in the component table before broad repository 
 
 Update this map when files move, component ownership changes or workflows change;
 keep detailed run results in their existing documentation rather than here.
+
+Warehouse experiment execution has started: the exact three-head setup now has
+a passive saved-start capture mode and one live mapping/inference timing pass.
+Startup forward/yaw clearance remains blocked; the original detector view failed,
+while the active camera-angle fix passes saved-start recognition.
+See [execution checkpoint](PLAN.md#execution-checkpoint--2026-12-11). No full delivery or warehouse motion admission is established.
+
+`ROS1/tools/study_clearance_export.py` and `study_clearance_view.html` provide
+recorded-data query JSON and standalone measured-cell slice inspection through
+`analyze_study_capture.py --clearance-output`. See [study operation](sensor-study.md#measured-clearance-export).
+
+The current generic rear-box LiDAR housing has a confirmed modeling mismatch
+with the user-discussed dome-above-case 360-degree arrangement. See [limitation](sensor-study.md#lidar-housing-model-limitation)
+and [handoff](HANDOFF.md). Correction is discussed, not implemented; existing
+measured shadows are specific to the current simulator, not verified hardware.
