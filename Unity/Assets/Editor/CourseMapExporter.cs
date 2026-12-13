@@ -39,8 +39,8 @@ public static class CourseMapExporter
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode)
             throw new InvalidOperationException("Stop Play before exporting the saved course.");
-        if (SceneManager.GetActiveScene().path != TwoWarehouseCourseBuilder.ScenePath)
-            EditorSceneManager.OpenScene(TwoWarehouseCourseBuilder.ScenePath);
+        if (SceneManager.GetActiveScene().path != "Assets/Scenes/TwoWarehouseDelivery.unity")
+            EditorSceneManager.OpenScene("Assets/Scenes/TwoWarehouseDelivery.unity");
         if (SceneManager.GetActiveScene().isDirty)
             throw new InvalidOperationException("Save intended scene changes before exporting.");
         Map map = Build();
@@ -57,7 +57,7 @@ public static class CourseMapExporter
     static void ValidateLiveLayout()
     {
         DroneTelemetryPublisher.LayoutRevisionValidated = false;
-        if (SceneManager.GetActiveScene().path != TwoWarehouseCourseBuilder.ScenePath) return;
+        if (SceneManager.GetActiveScene().path != "Assets/Scenes/TwoWarehouseDelivery.unity") return;
         try
         {
             Map actual = Build();
@@ -145,7 +145,7 @@ public static class CourseMapExporter
         if (points.Length == 0) throw new InvalidOperationException("No course geometry exported.");
         Vector3 start = landmarks[0].position, destination = landmarks[2].position;
         var map = new Map { shapes = shapes.ToArray(), landmarks = landmarks.ToArray(), regions = regions.ToArray(),
-            source_scene = TwoWarehouseCourseBuilder.ScenePath,
+            source_scene = "Assets/Scenes/TwoWarehouseDelivery.unity",
             bounds = new[] { points.Min(p=>p.x)-2, points.Min(p=>p.y)-2, points.Max(p=>p.x)+2, points.Max(p=>p.y)+2 },
             fit_bounds = new[] { Mathf.Min(start.x,destination.x)-26, Mathf.Min(start.y,destination.y)-12,
                                 Mathf.Max(start.x,destination.x)+26, Mathf.Max(start.y,destination.y)+12 } };

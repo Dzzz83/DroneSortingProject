@@ -1,4 +1,4 @@
-"""Conservative fixed-altitude A* against LocalDepthMap's timestamped evidence.
+"""Conservative grid A* against explicit occupancy.
 
 A route is justified only when every voxel intersecting the entire vehicle
 bounding envelope is explicitly free. Unknown and occupied are both non-traversable.
@@ -98,60 +98,6 @@ class LocalPlanner:
                         math.floor((hi-epsilon)/resolution)+1)
                   for lo, hi in limits]
         return itertools.product(*ranges)
-
-    def clearance_diagnostics(self, position, now, camera_position=None, camera_forward=None,
-                              evidence=None):
-        """Read-only summary against current authoritative evidence, never approval.
-
-        Expired counts cover only retained records: integration prunes history,
-        so an absent cell cannot be distinguished from a previously expired one.
-        Direction counts overlap and use voxel centres relative to the actual
-        acquisition camera, not a requested heading or Unity geometry.
-        """
-        if evidence is None:
-            evidence = {cell: state for cell, state, _age in self.map.snapshot(now)}
-        counts = dict(free=0, occupied=0, unknown=0)
-        outside = expired = total = 0
-        samples = {"occupied": [], "unknown": []}
-        directions = {name: dict(occupied=0, unknown=0) for name in
-                      ("front", "behind", "left", "right", "above", "below")}
-        resolution = self.map.settings.resolution
-        for cell in self.envelope_cells(position):
-            total += 1
-            state = evidence.get(cell, "unknown")
-            counts[state] += 1
-            in_bounds = (self.map.bounds is not None and
-                         all(lo <= value <= hi for value, (lo, hi)
-                             in zip(cell, self.map.bounds)))
-            outside += not in_bounds
-            times = self.map.cells.get(cell)
-            retained_expired = (state == "unknown" and times is not None and
-                                now-max(times) > self.map.settings.maximum_age)
-            expired += retained_expired
-            if state == "free":
-                continue
-            center = tuple((index+.5)*resolution for index in cell)
-            if len(samples[state]) < 6:
-                samples[state].append({"cell": cell, "center": center,
-                                       "in_bounds": in_bounds,
-                                       "retained_expired": retained_expired})
-            if camera_position is not None and camera_forward is not None:
-                dx, dy, dz = (a-b for a, b in zip(center, camera_position))
-                fx, fy = camera_forward[:2]
-                projections = (("front", "behind", dx*fx+dy*fy),
-                               ("left", "right", -dx*fy+dy*fx),
-                               ("above", "below", dz))
-                for positive, negative, value in projections:
-                    if abs(value) > 1e-9:
-                        directions[positive if value > 0 else negative][state] += 1
-        return {"position": position, "envelope": vars(self.envelope),
-                "resolution": resolution, "map_bounds_cells": self.map.bounds,
-                "total": total, **counts, "outside_bounds": outside,
-                "retained_expired_unknown": expired,
-                "camera_position": camera_position, "camera_forward": camera_forward,
-                "failed_by_camera_direction": (directions if camera_position is not None
-                                               and camera_forward is not None else None),
-                "failed_samples": samples}
 
     def plan(self, start, goal, now, evidence=None, clearance=None):
         if (len(start) != 3 or len(goal) != 3

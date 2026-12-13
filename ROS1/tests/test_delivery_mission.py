@@ -55,7 +55,7 @@ class MissionParameterTests(unittest.TestCase):
         import yaml
 
         config_directory = Path(__file__).resolve().parents[1] / "package/config"
-        for profile in ("demo.yaml", "course.yaml"):
+        for profile in ("course_delivery.yaml",):
             mission = yaml.safe_load((config_directory / profile).read_text())["camera_pickup"]
             self.parameters = {"~" + name: value for name, value in mission.items()}
             for settings_type, load in self.loaders:
@@ -179,6 +179,9 @@ class MissionTransportTests(unittest.TestCase):
     def messages(self, topic):
         return [message for published_topic, message in self.published if published_topic == topic]
 
+    def movement_requests(self):
+        return [json.loads(message.data) for message in self.messages(delivery.ros_topics.MOVEMENT_REQUEST)]
+
     def enable_navigation(self):
         parameters = {"~navigate_after_pickup": True, "~dropoff_x": 34,
                       "~dropoff_y": 119.5, "~carry_height": 3}
@@ -205,11 +208,11 @@ class MissionTransportTests(unittest.TestCase):
         self.finish_pickup()
         self.assertEqual(self.mission.guidance.stage, "TRAVEL_TO_DROPOFF")
         self.assertIsNone(self.mission.navigation.started_time)
-        self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+        self.assertEqual(self.movement_requests()[-1]["speed"], 0)
         with patch.object(self.mission.guidance.pickup, "update_command", side_effect=AssertionError("pickup restarted")):
             self.run_ticks(2)
-        self.assertEqual(self.messages(delivery.ros_topics.TARGET_POSITION)[-1], Point(34, 119.5, 3))
-        self.assertGreater(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+        self.assertEqual(Point(*self.movement_requests()[-1]["target"]), Point(34, 119.5, 3))
+        self.assertGreater(self.movement_requests()[-1]["speed"], 0)
         self.assertEqual([message.data for message in self.messages(delivery.ros_topics.MISSION_STATE)],
                          ["WAIT_FOR_PICKUP", "GO_TO_DROPOFF"])
         self.assertNotEqual(self.mission.guidance.stage, "DROPOFF")
@@ -228,7 +231,7 @@ class MissionTransportTests(unittest.TestCase):
                 self.run_ticks(2)
                 self.assertEqual(self.mission.guidance.stage, "FAILED")
                 self.assertIsNone(self.mission.navigation.started_time)
-                self.assertTrue(all(message.data == 0 for message in self.messages(delivery.ros_topics.COMMAND_SPEED)))
+                self.assertTrue(all(request["speed"] == 0 for request in self.movement_requests()))
 
     def test_navigation_arrival_holds_without_drop_or_complete(self):
         self.enable_navigation()
@@ -239,7 +242,7 @@ class MissionTransportTests(unittest.TestCase):
             self.mission.receive_position(Point(34, 119.5, 3))
             self.run_ticks(1)
         self.assertEqual(self.mission.guidance.stage, "HOLD_AT_DROPOFF")
-        self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+        self.assertEqual(self.movement_requests()[-1]["speed"], 0)
         self.assertEqual(self.messages(delivery.ros_topics.PACKAGE_ACTION), [])
         self.assertNotIn("COMPLETE", [message.data for message in self.messages(delivery.ros_topics.MISSION_STATE)])
 
@@ -254,7 +257,7 @@ class MissionTransportTests(unittest.TestCase):
                 self.run_ticks(2)
                 self.assertEqual(self.mission.guidance.stage, "FAILED")
                 self.assertEqual(self.mission.guidance.reason, reason)
-                self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+                self.assertEqual(self.movement_requests()[-1]["speed"], 0)
                 # Later telemetry must not replace the original failure cause.
                 self.mission.receive_course(String(json.dumps({
                     "reset_sequence": report["reset_sequence"], "collision_observed": True})))
@@ -276,46 +279,34 @@ class MissionTransportTests(unittest.TestCase):
         self.now += 0.6
         self.mission.receive_position(Point(34, 55, 2.25))
         self.run_ticks(1)
-        self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+        self.assertEqual(self.movement_requests()[-1]["speed"], 0)
         self.assertIsNone(self.mission.navigation.started_time)
 
     def test_missing_position_does_not_publish_movement(self):
         self.run_ticks(1)
         self.assertEqual(self.published, [])
 
-    def test_profiles_select_pickup_only_and_publish_a_hold(self):
-        import yaml
-
-        config_directory = Path(__file__).resolve().parents[1] / "package/config"
-        self.assertFalse(self.mission.guidance.stop_after_pickup)
-        for profile, stops_after_pickup in (("demo.yaml", False), ("course.yaml", True)):
-            with self.subTest(profile=profile):
-                parameters = yaml.safe_load((config_directory / profile).read_text())["camera_pickup"]
-                with patch.object(rospy, "get_param", side_effect=lambda name, default: parameters.get(name[1:], default)):
-                    self.mission = delivery.DeliveryMission()
-                self.assertEqual(self.mission.guidance.stop_after_pickup, stops_after_pickup)
-                if not stops_after_pickup:
-                    continue
-                self.published.clear()
-                position = Point(34, 55, 2.25)
-                self.mission.receive_position(position)
-                self.mission.guidance.stage = "PICKUP"
-                self.mission.guidance.pickup.transition("VERIFIED", self.now)
-                self.run_ticks(2)
-                topics = delivery.ros_topics
-                self.assertEqual(self.mission.guidance.phase, "VERIFIED")
-                self.assertEqual([message.data for message in self.messages(topics.COMMAND_SPEED)], [0, 0])
-                self.assertEqual(self.messages(topics.TARGET_POSITION), [position, position])
-                self.assertEqual(self.messages(topics.PACKAGE_ACTION), [])
-                self.assertEqual(self.messages(topics.MISSION_STATE), [])
+    def test_verified_pickup_guidance_can_hold_without_more_package_actions(self):
+        self.mission.guidance.stop_after_pickup = True
+        position = Point(34,55,2.25)
+        self.mission.receive_position(position)
+        self.mission.guidance.stage = "PICKUP"
+        self.mission.guidance.pickup.transition("VERIFIED", self.now)
+        self.run_ticks(2)
+        topics = delivery.ros_topics
+        self.assertEqual(self.mission.guidance.phase,"VERIFIED")
+        self.assertEqual([request["speed"] for request in self.movement_requests()],[0,0])
+        self.assertEqual([Point(*request["target"]) for request in self.movement_requests()],[position,position])
+        self.assertEqual(self.messages(topics.PACKAGE_ACTION),[])
+        self.assertEqual(self.messages(topics.MISSION_STATE),[])
 
     def test_stale_position_fails_and_publishes_a_stop(self):
         topics = delivery.ros_topics
         self.mission.receive_position(Point(34, 10, 2))
         self.now += 0.6
         self.run_ticks(1)
-        self.assertEqual(self.messages(topics.COMMAND_SPEED)[0].data, 0)
-        self.assertEqual(self.messages(topics.TARGET_POSITION)[0], Point(34, 10, 2))
+        self.assertEqual(self.movement_requests()[0]["speed"], 0)
+        self.assertEqual(Point(*self.movement_requests()[0]["target"]), Point(34, 10, 2))
         status = json.loads(self.messages(topics.PICKUP_TRIAL_STATUS)[0].data)
         self.assertEqual(status["phase"], "FAILED")
         self.assertEqual(status["reason"], "position_feedback_unavailable")
@@ -335,8 +326,8 @@ class MissionTransportTests(unittest.TestCase):
         self.run_ticks(2)
 
         self.assertEqual([message.data for message in self.messages(topics.MISSION_STATE)], ["FAILED"])
-        self.assertEqual([message.data for message in self.messages(topics.COMMAND_SPEED)], [0, 0])
-        self.assertEqual(self.messages(topics.TARGET_POSITION), [position, position])
+        self.assertEqual([request["speed"] for request in self.movement_requests()], [0, 0])
+        self.assertEqual([Point(*request["target"]) for request in self.movement_requests()], [position, position])
         self.assertEqual(self.messages(topics.PACKAGE_ACTION), [])
         status = json.loads(self.messages(topics.PICKUP_TRIAL_STATUS)[-1].data)
         self.assertEqual((status["phase"], status["reason"]), ("FAILED", "lost_locked_package"))
@@ -345,28 +336,25 @@ class MissionTransportTests(unittest.TestCase):
         topics = delivery.ros_topics
         self.mission.position = (34, 10, 2)
         self.run_ticks(1)
-        self.assertEqual(self.messages(topics.COMMAND_SPEED)[0].data, 0)
-        self.assertEqual(self.messages(topics.TARGET_POSITION)[0], Point(34, 10, 2))
+        self.assertEqual(self.movement_requests()[0]["speed"], 0)
+        self.assertEqual(Point(*self.movement_requests()[0]["target"]), Point(34, 10, 2))
         status = json.loads(self.messages(topics.PICKUP_TRIAL_STATUS)[0].data)
         self.assertEqual(status["phase"], "FAILED")
         self.assertEqual(status["reason"], "position_feedback_unavailable")
         self.assertEqual(self.messages(topics.PACKAGE_ACTION), [])
 
-    def test_command_publication_preserves_order_and_horizontal_heading(self):
+    def test_command_publication_preserves_order_and_atomic_movement_request(self):
         topics = delivery.ros_topics
         self.mission.receive_position(Point(34, 10, 6))
         self.mission.guidance.travel.phase = "GO_TO_OBSERVATION"
         self.mission.guidance.travel.phase_started = self.now
         self.run_ticks(1)
         self.assertEqual([topic for topic, message in self.published], [
-            topics.MISSION_STATE, topics.MOVEMENT_REQUEST, topics.COMMAND_SPEED, topics.TARGET_POSITION,
-            topics.TRAVEL_HEADING, topics.PICKUP_TRIAL_STATUS,
+            topics.MISSION_STATE, topics.MOVEMENT_REQUEST, topics.PICKUP_TRIAL_STATUS,
         ])
         self.assertEqual(self.messages(topics.MISSION_STATE)[0].data, "GO_TO_PICKUP")
-        self.assertEqual(self.messages(topics.TARGET_POSITION)[0], Point(34, 25, 6))
-        heading = self.messages(topics.TRAVEL_HEADING)[0]
-        self.assertEqual((heading.x, heading.y, heading.z), (0, 1, 0))
-        self.assertEqual(self.messages(topics.COMMAND_SPEED)[0].data, 0.5)
+        self.assertEqual(Point(*self.movement_requests()[0]["target"]), Point(34, 25, 6))
+        self.assertEqual(self.movement_requests()[0]["speed"], 0.5)
         status = json.loads(self.messages(topics.PICKUP_TRIAL_STATUS)[0].data)
         self.assertEqual(status["target"], [34, 25, 6])
         self.assertEqual(status["stamp"], self.now)
@@ -384,12 +372,9 @@ class MissionTransportTests(unittest.TestCase):
                          ["WAIT_FOR_PICKUP"])
         self.assertEqual([message.data for message in self.messages(topics.PACKAGE_ACTION)],
                          ["PICKUP", ""])
-        self.assertEqual([topic for topic, message in self.published[:7]], [
-            topics.MISSION_STATE, topics.MOVEMENT_REQUEST, topics.COMMAND_SPEED, topics.TARGET_POSITION,
-            topics.TRAVEL_HEADING, topics.PACKAGE_ACTION, topics.PICKUP_TRIAL_STATUS,
+        self.assertEqual([topic for topic, message in self.published[:4]], [
+            topics.MISSION_STATE, topics.MOVEMENT_REQUEST, topics.PACKAGE_ACTION, topics.PICKUP_TRIAL_STATUS,
         ])
-        for heading in self.messages(topics.TRAVEL_HEADING):
-            self.assertEqual((heading.x, heading.y, heading.z), (0, 0, 0))
 
     def test_pickup_acknowledgement_starts_lift_without_releasing(self):
         topics = delivery.ros_topics
@@ -400,15 +385,15 @@ class MissionTransportTests(unittest.TestCase):
         self.mission.receive_status(String(" pickup_done "))
         self.run_ticks(1)
         self.assertEqual(self.mission.guidance.phase, "LIFT")
-        self.assertEqual(self.messages(topics.TARGET_POSITION)[0], Point(34, 25, 2.4))
-        self.assertGreater(self.messages(topics.COMMAND_SPEED)[0].data, 0)
+        self.assertEqual(Point(*self.movement_requests()[0]["target"]), Point(34, 25, 2.4))
+        self.assertGreater(self.movement_requests()[0]["speed"], 0)
         self.assertEqual(self.messages(topics.PACKAGE_ACTION), [])
 
     def test_command_keeps_the_course_run_captured_during_selection(self):
         self.enable_navigation()
         command = self.mission.select_command((34, 55, 2.25), self.now)
         self.mission.physical.course_run_number = 2
-        self.mission.publish_command(command, (34, 55, 2.25), None, self.now)
+        self.mission.publish_command(command, None, self.now)
         request = json.loads(self.messages(delivery.ros_topics.MOVEMENT_REQUEST)[-1].data)
         self.assertEqual(request["reset_sequence"], 1)
 
@@ -422,7 +407,7 @@ class MissionTransportTests(unittest.TestCase):
                 self.run_ticks(1)
                 self.assertEqual(self.mission.guidance.stage, "FAILED")
                 self.assertEqual(self.mission.guidance.reason, "attached_package_feedback_unavailable")
-                self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+                self.assertEqual(self.movement_requests()[-1]["speed"], 0)
 
     def enable_confirmed_delivery(self, start=True):
         parameters = {"~require_delivery_confirmation": True}
@@ -484,7 +469,7 @@ class MissionTransportTests(unittest.TestCase):
         self.course(delivered=True)
         self.run_ticks(1)
         self.assertFalse(self.mission.physical.mission_started)
-        self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+        self.assertEqual(self.movement_requests()[-1]["speed"], 0)
         status = json.loads(self.messages(delivery.ros_topics.PICKUP_TRIAL_STATUS)[-1].data)
         self.assertEqual(status["reason"], "physical_reset_required")
         self.course()
@@ -504,7 +489,7 @@ class MissionTransportTests(unittest.TestCase):
         self.assertFalse(self.mission.physical.mission_started)
         self.assertIsNone(self.mission.physical.startup_ready_since)
         self.assertNotEqual(self.mission.guidance.phase, "FAILED")
-        self.assertTrue(all(m.data == 0 for m in self.messages(delivery.ros_topics.COMMAND_SPEED)))
+        self.assertTrue(all(request["speed"] == 0 for request in self.movement_requests()))
         self.course()
         self.mission.receive_position(Point(34, 25, 1.25))
         self.stabilize_startup()
@@ -524,7 +509,7 @@ class MissionTransportTests(unittest.TestCase):
                     self.mission.receive_status(String("PICKUP_DONE"))
                 self.run_ticks(1)
                 self.assertEqual(self.mission.guidance.phase, "WAIT_FOR_PICKUP")
-                self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+                self.assertEqual(self.movement_requests()[-1]["speed"], 0)
                 if attachment_first:
                     self.mission.receive_status(String("PICKUP_DONE"))
                 else:
@@ -623,7 +608,7 @@ class MissionTransportTests(unittest.TestCase):
                 self.mission.receive_position(Point(34, 25, 1.25))
                 self.run_ticks(1)
                 self.assertEqual(self.mission.guidance.reason, "course_feedback_unavailable")
-                self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+                self.assertEqual(self.movement_requests()[-1]["speed"], 0)
 
     def test_required_course_fields_reject_missing_values_and_non_booleans(self):
         for field in ("package_attached", "delivered", "collision_observed"):
@@ -670,4 +655,4 @@ class MissionTransportTests(unittest.TestCase):
                     self.mission.receive_status(String("DROP_DONE"))
                     self.run_ticks(1)
                     self.assertEqual(self.mission.guidance.reason, reason)
-                    self.assertEqual(self.messages(delivery.ros_topics.COMMAND_SPEED)[-1].data, 0)
+                    self.assertEqual(self.movement_requests()[-1]["speed"], 0)

@@ -2,7 +2,7 @@
 import math
 import itertools
 import numpy as np
-from drone_sorting.mapping.depth_map import EvidenceGrid
+from drone_sorting.mapping.occupancy import EvidenceGrid
 
 
 class ObservedClearance:

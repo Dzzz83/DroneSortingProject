@@ -5,8 +5,8 @@ import math
 import threading
 
 import rospy
-from geometry_msgs.msg import Point, Vector3
-from std_msgs.msg import Float32, String
+from geometry_msgs.msg import Point
+from std_msgs.msg import String
 
 from drone_sorting.interfaces import ros_topics
 from drone_sorting.mission.delivery_guidance import DeliveryGuidance
@@ -18,15 +18,6 @@ from drone_sorting.mission.mission_settings import (
 from drone_sorting.interfaces.movement_request import MovementRequest
 from drone_sorting.interfaces.run_observation import RunObservation
 
-
-def horizontal_heading(position, target):
-    """Return a unit direction in ROS X/Y; vertical or zero travel has no heading."""
-    delta_x = target[0] - position[0]
-    delta_y = target[1] - position[1]
-    horizontal_distance = math.hypot(delta_x, delta_y)
-    if horizontal_distance > 0:
-        return Vector3(delta_x / horizontal_distance, delta_y / horizontal_distance, 0)
-    return Vector3(0, 0, 0)
 
 
 class DeliveryMission:
@@ -67,9 +58,6 @@ class DeliveryMission:
         self.last_phase = None
         self.go_to_pickup_published = False
         self.go_to_dropoff_published = False
-        self.target = rospy.Publisher(ros_topics.TARGET_POSITION, Point, queue_size=1)
-        self.heading = rospy.Publisher(ros_topics.TRAVEL_HEADING, Vector3, queue_size=1)
-        self.speed = rospy.Publisher(ros_topics.COMMAND_SPEED, Float32, queue_size=1)
         self.action = rospy.Publisher(ros_topics.PACKAGE_ACTION, String, queue_size=1, latch=True)
         self.state = rospy.Publisher(ros_topics.MISSION_STATE, String, queue_size=1, latch=True)
         self.movement = rospy.Publisher(ros_topics.MOVEMENT_REQUEST, String, queue_size=1)
@@ -163,17 +151,12 @@ class DeliveryMission:
             self.state.publish(String(data="FAILED"))
         self.last_phase = phase
 
-    def publish_command(self, command, position, center, now):
+    def publish_command(self, command, center, now):
         request = MovementRequest(
             command["movement"], tuple(command["target"]), command["speed"], now,
             command["requires_package"],
             command["reset_sequence"])
         self.movement.publish(String(data=request.encode()))
-        self.speed.publish(Float32(data=command["speed"]))
-        self.target.publish(Point(*command["target"]))
-
-        heading = horizontal_heading(position, command["target"])
-        self.heading.publish(heading)
 
         if command["action"] != self.last_action:
             self.action.publish(String(data=command["action"]))
@@ -258,5 +241,5 @@ class DeliveryMission:
                     # Keep selection, action publication and request timestamps
                     # atomic with callbacks, including a physical reset at DROP.
                     self.report_phase(command["phase"], command["reason"])
-                    self.publish_command(command, position, center, now)
+                    self.publish_command(command, center, now)
             rate.sleep()

@@ -29,7 +29,7 @@ The supported live service runs on port 10002 with combined delivery or navigati
 
 ## Evidence on Hand
 
-See [operations](operations.md#live-course-dashboard) for supported behavior and [verification](verification.md) for recorded results and image provenance. Screenshots and recorded previews do not establish a new flight or performance outcome.
+See [operations](operations.md#loaded-navigation) for supported behavior and [verification](verification.md) for recorded results and image provenance. Screenshots and recorded previews do not establish a new flight or performance outcome.
 
 ## Accessibility & Inclusion
 

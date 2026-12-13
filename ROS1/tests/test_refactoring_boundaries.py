@@ -1,4 +1,4 @@
-"""Guard the dependency boundaries needed by offline sensing and mission checks."""
+"""Guard ROS-independent geometry and physical mission rules."""
 import subprocess
 import sys
 import unittest
@@ -10,10 +10,8 @@ class RefactoringBoundaryTests(unittest.TestCase):
     def test_offline_consumers_import_without_ros(self):
         result = subprocess.run([sys.executable, '-c', '''
 import sys
-import drone_sorting.mapping.observations
+import drone_sorting.perception.camera_geometry
 import drone_sorting.mission.physical_delivery
-import analyze_front_sensor_coverage
-import run_front_navigation_trial
 assert not any(name.split('.')[0] in ('rospy', 'message_filters', 'sensor_msgs', 'geometry_msgs')
                for name in sys.modules)
 '''], capture_output=True, text=True)

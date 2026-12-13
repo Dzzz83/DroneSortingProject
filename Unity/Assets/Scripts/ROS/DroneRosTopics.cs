@@ -1,31 +1,9 @@
 public static class DroneRosTopics
 {
-    public const string StudyCapture = "/drone/study/capture";
-    public const string StudySamples = "/drone/study/samples";
-    public const string StudySetup = "/drone/study/setup";
-    public const string StudyRgb = "/drone/study/rgb";
-    public const string FlightCommand = "/drone/flight_command";
-    public const string FlightState = "/drone/flight_state";
-    public const string LidarPoints = "/drone/lidar/points";
-    public const string LidarCapture = "/drone/lidar/capture";
-    public const string LidarEnabled = "/drone/lidar/enabled";
-    public const string PackageClearanceEnabled = "/drone/camera/clearance_enabled";
-    public const string ClearanceDepth = "/drone/camera/clearance/depth";
-    public const string ClearanceInfo = "/drone/camera/clearance/info";
-    public const string ClearancePose = "/drone/camera/clearance/pose";
-    public const string ClearanceDronePose = "/drone/camera/clearance/drone_pose";
-    public const string PackageClearanceCapture = "/drone/camera/clearance_capture";
     public const string Telemetry = "/drone/telemetry";
-    public const string ForwardViewRequest = "/drone/avoidance/depth_view_request";
-    public const string ForwardViewCapture = "/drone/forward_camera/view_capture";
     public const string CurrentPosition = "/drone/current_position";
-    public const string CommandPosition = "/drone/command_position";
     public const string ApprovedTrajectory = "/drone/approved_trajectory";
     public const string TrajectoryStatus = "/drone/trajectory_status";
-    public const string CommandSpeed = "/drone/command_speed";
-    public const string PickupTrialStatus = "/drone/pickup_trial_status";
-    public const string ObstacleDistances = "/drone/obstacle_distances";
-    public const string TravelHeading = "/drone/travel_heading";
     public const string PackageAction = "/drone/package_action";
     public const string PackageActionStatus = "/drone/package_action_status";
     public const string PackageCameraEnabled = "/drone/camera/enabled";
@@ -33,15 +11,6 @@ public static class DroneRosTopics
     public const string DepthImage = "/drone/camera/depth/image_raw";
     public const string CameraInfo = "/drone/camera/camera_info";
     public const string CameraPose = "/drone/camera/pose";
-    public const string PackageCandidates = "/drone/package_candidates";
     public const string CurrentPose = "/drone/current_pose";
     public const string Transforms = "/tf";
-    public const string ForwardRgbImage = "/drone/forward_camera/rgb/image_raw";
-    public const string ForwardDepthImage = "/drone/forward_camera/depth/image_raw";
-    public const string ForwardRangeMax = "/drone/forward_camera/range_max";
-    public const string ForwardCameraInfo = "/drone/forward_camera/camera_info";
-    public const string ForwardCameraPose = "/drone/forward_camera/pose";
-    public const string ForwardDronePose = "/drone/forward_camera/drone_pose";
-    public const string ForwardCameraEnabled = "/drone/avoidance/camera_enabled";
-    public const string ForwardCameraHeading = "/drone/avoidance/camera_heading";
 }

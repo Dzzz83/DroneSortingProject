@@ -1,0 +1,8 @@
+# Loaded occupancy navigation tuning; algorithm and speed are launch arguments.
+heuristic:
+  step_m: 0.25             # Proposed axial leg length in metres, rechecked before execution.
+  opening_m: 0.5           # Confirmed lateral travel with a continuously free forward corridor.
+  divergence_m: 2.5       # Abandon a diverging bypass only when forward is safely free.
+  recovery_s: 30.0         # Active seconds without 0.5 m improvement in best goal distance.
+  maximum_recoveries: 4    # Stop with an explicit failure after bounded preference reversals.
+astar: {}                  # Preserve the existing A* baseline parameters.

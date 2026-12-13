@@ -4,7 +4,7 @@ import json
 import unittest
 
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
-from drone_sorting.control.depth_follower import PathApproval
+from drone_sorting.control.path_approval import PathApproval
 from drone_sorting.control.trajectory_execution import TrajectoryExecution
 
 
@@ -49,7 +49,7 @@ class TrajectoryExecutionTests(unittest.TestCase):
         execution.check_readiness(1, 100)
         approval = PathApproval(100, 100, 1)
         with self.assertRaises(InsufficientTrajectoryTime):
-            execution.prepare_movement((.03, 0, 3), (.015, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
+            execution.prepare_movement((.03, 0, 3), (-.015, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
         execution.prepare_movement((.03, 0, 3), (.03, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
         for end in ((.03, 0, 3), (.04, .01, 3), (.05, .01, 3)):
             with self.assertRaises(ValueError):

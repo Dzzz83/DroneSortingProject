@@ -23,34 +23,18 @@ public static class WarehouseSetup
         EnsureComponent<DroneStatePublisher>(drone);
         if (drone.GetComponent<WarehouseCourse>() != null)
             EnsureComponent<DroneTelemetryPublisher>(drone);
-        EnsureComponent<DroneObstacleSensorPublisher>(drone);
         EnsureComponent<PackageActionBridge>(drone);
         DroneRgbCamera.EnsureOnDrone(drone);
         EnsureComponent<DroneCameraPublisher>(drone);
-        EnsureComponent<ForwardObstacleCamera>(drone);
-        if (drone.GetComponent<WarehouseCourse>() != null)
-            EnsureComponent<FixedLidar>(drone);
-
-        if (drone.GetComponent<KinematicSurround>() != null)
+        EnsureComponent<LocalOccupancyPublisher>(drone);
+        if (drone.transform.Find("Rotor swept region") == null)
         {
-            drone.GetComponent<DroneCameraPublisher>().enabled = false;
-            drone.GetComponent<ForwardObstacleCamera>().enabled = false;
-            drone.GetComponent<FixedLidar>().enabled = false;
-            drone.GetComponent<DroneObstacleSensorPublisher>().enabled = false;
+            VehicleGeometry.AddRotorRegions(drone.transform);
+            VehicleGeometry.AddFittingRegions(drone.transform, drone.GetComponent<PackageHandling>());
         }
-        else if (PhysicsFlightProfile.Selected)
-        {
-            PhysicsFlightProfile.Configure(drone);
-            return;
-        }
-
         Rigidbody body = drone.GetComponent<Rigidbody>();
-
-        if (body != null)
-        {
-            body.isKinematic = true;
-            body.useGravity = false;
-        }
+        body.isKinematic = true;
+        body.useGravity = false;
     }
 
     public static void ConfigureSpectatorCamera(Transform drone)

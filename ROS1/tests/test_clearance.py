@@ -8,7 +8,7 @@ import numpy as np
 
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import VehicleEnvelope
-from drone_sorting.mapping.depth_map import LocalDepthMap, MapSettings
+from drone_sorting.mapping.occupancy import EvidenceGrid
 
 
 class SweptClearanceTests(unittest.TestCase):
@@ -31,11 +31,10 @@ class SweptClearanceTests(unittest.TestCase):
     def test_grid_and_sparse_snapshots_certify_identical_volume_and_sweeps(self):
         self.evidence.pop((0,0,0))
         self.evidence[(1,1,1)] = 'occupied'
-        local = LocalDepthMap(MapSettings())
-        local.bounds = self.map.bounds
-        local.cells = {cell: [100.,100. if state=='occupied' else -math.inf]
-                       for cell,state in self.evidence.items()}
-        snapshot = local.grid_evidence(100.)
+        states = np.zeros((33,33,33),dtype=np.uint8)
+        for cell,state in self.evidence.items():
+            states[tuple(c+16 for c in cell)] = 1 if state=='free' else 2
+        snapshot = EvidenceGrid(self.map.bounds,states,100.)
         sparse = ObservedClearance(self.map, self.envelope, self.evidence)
         dense = ObservedClearance(self.map, self.envelope, snapshot)
         np.testing.assert_array_equal(dense.prefix, sparse.prefix)

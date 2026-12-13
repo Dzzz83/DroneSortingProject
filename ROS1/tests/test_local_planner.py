@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
+from drone_sorting.mapping.clearance import ObservedClearance
 
 
 class SyntheticDepthMap:
@@ -101,33 +102,24 @@ class PlannerTests(unittest.TestCase):
         self.map.evidence.pop((2,0,2))
         self.assertEqual(planner.plan(self.start, self.goal, 10.3).state, 'HOLD')
 
-    def test_repeated_plans_follow_a_turn_with_delayed_float_feedback(self):
-        import struct
-        from drone_sorting.control.depth_follower import DepthPathFollower
-        self.map.observed(-2, 6, -2, 4, 2, 2)
-        self.map.block(2, 0, 2)
-        planner = LocalPlanner(self.map, self.small)
-        follower = DepthPathFollower()
-        command = (.31, .26, 1.25)
-        goal = (2.12, .3, 1.25)
-        history = [command] * 5
+    def test_repeated_axial_plans_follow_commanded_turns(self):
+        self.map.observed(-2,6,-2,4,2,2)
+        self.map.block(2,0,2)
+        planner=LocalPlanner(self.map,self.small,axial_only=True)
+        command=(.31,.26,1.25)
+        goal=(2.12,.3,1.25)
+        clearance=ObservedClearance(self.map,self.small,self.map.evidence)
         for tick in range(600):
-            # Unity stores float32, and the camera pose trails issued commands.
-            observed = tuple(struct.unpack('f', struct.pack('f', v))[0]
-                             for v in history[-5])
-            now = 10 + tick*.05
-            plan = planner.plan(observed, goal, now)
-            self.assertEqual(plan.state, 'READY', plan.reason)
-            follower.receive_path(plan.path, now)
-            follower.receive_status(dict(state='READY', stamp=now,
-                observation_stamp=now, goal=goal, reset_sequence=1))
-            decision = follower.next_step(command, observed, goal, 1, now, .01)
-            if math.dist(command, goal) < 1e-6:
-                break
-            self.assertEqual(decision.state, 'MOVE', decision.reason)
-            command = decision.next_position
-            history.append(command)
-        self.assertLess(math.dist(command, goal), 1e-6)
+            plan=planner.plan(command,goal,10+tick*.05)
+            self.assertEqual(plan.state,'READY',plan.reason)
+            if math.dist(command,goal)<1e-6:break
+            end=next(p for p in plan.path if math.dist(p,command)>1e-8)
+            distance=math.dist(command,end)
+            next_point=tuple(a+(b-a)*min(.01,distance)/distance for a,b in zip(command,end))
+            self.assertTrue(clearance.sweep_free(command,next_point))
+            self.assertEqual(sum(a!=b for a,b in zip(command,next_point)),1)
+            command=next_point
+        self.assertLess(math.dist(command,goal),1e-6)
 
     def test_unknown_bypass_causes_hold(self):
         self.map.observed(0, 4, 0, 0, 2, 2)

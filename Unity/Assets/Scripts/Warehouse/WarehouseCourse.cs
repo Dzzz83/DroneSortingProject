@@ -21,7 +21,7 @@ public sealed class WarehouseCourse : MonoBehaviour
     Vector3 droneStart, packageStart;
     Quaternion droneRotation, packageRotation;
     Rigidbody packageBody;
-    BoxCollider[] flightColliders;
+    BoxCollider[] assemblyColliders;
     ROSConnection ros;
     float settled, nextPublish;
     bool pickedUp;
@@ -39,7 +39,6 @@ public sealed class WarehouseCourse : MonoBehaviour
 
     void Awake()
     {
-        if (KinematicSurround.Selected) gameObject.AddComponent<KinematicSurround>();
         UnitySessionId = Guid.NewGuid().ToString("N");
         if (!Application.isEditor)
         {
@@ -49,7 +48,7 @@ public sealed class WarehouseCourse : MonoBehaviour
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 30;
         }
-        flightColliders = drone.GetComponentsInChildren<BoxCollider>();
+        assemblyColliders = drone.GetComponentsInChildren<BoxCollider>();
         droneStart = drone.transform.position;
         droneRotation = drone.transform.rotation;
         packageStart = package.transform.position;
@@ -60,37 +59,19 @@ public sealed class WarehouseCourse : MonoBehaviour
     void Start()
     {
         WarehouseSetup.ConfigureDrone(drone.gameObject);
-        RefreshFlightColliders();
+        RefreshCollisionGeometry();
         ros = ROSConnection.GetOrCreateInstance();
         ros.RegisterPublisher<StringMsg>(ObservationTopic, queue_size: 1);
         ros.Subscribe<StringMsg>(ResetTopic, message => { if (message.data == "RESET") ResetTrial(); });
     }
 
     // Opt-in sensor housing/bracket participate in the same contact sweeps.
-    public void RefreshFlightColliders() => flightColliders = drone.GetComponentsInChildren<BoxCollider>();
-
-    // Explicit physics-bench initialization; never called by a movement command.
-    public void SetBenchStart(Vector3 position)
-        => SetBenchStart(position, position + new Vector3(0, -9.5f, 4));
-
-    // Fixture initialization only, before attachment and any measured motion.
-    public void SetBenchStart(Vector3 position, Vector3 packagePosition)
-    {
-        if (drone.HasPackage) throw new InvalidOperationException("Detach before setting a fixture start.");
-        drone.transform.SetPositionAndRotation(position, Quaternion.identity);
-        package.transform.SetPositionAndRotation(packagePosition, Quaternion.identity);
-        droneStart = drone.transform.position;
-        droneRotation = drone.transform.rotation;
-        packageStart = package.transform.position;
-        packageRotation = package.transform.rotation;
-    }
+    public void RefreshCollisionGeometry() => assemblyColliders = drone.GetComponentsInChildren<BoxCollider>();
 
     public void ResetTrial()
     {
-        var flight = GetComponent<HardcodedWarehouseFlight>();
-        if (flight != null) flight.CancelFlight();
         drone.GetComponent<PackageActionBridge>().ResetForTrial();
-        // Retire a dynamic load constraint synchronously, before teleporting either body.
+        // Retire package ownership before restoring either body pose.
         drone.ResetForTrial();
         drone.transform.SetPositionAndRotation(droneStart, droneRotation);
         package.transform.SetPositionAndRotation(packageStart, packageRotation);
@@ -101,28 +82,26 @@ public sealed class WarehouseCourse : MonoBehaviour
         ContactName = "";
         settled = 0;
         ResetSequence++;
-        var physicsFlight = drone.GetComponent<PhysicsFlightController>();
-        if (physicsFlight != null && physicsFlight.Initialized) physicsFlight.ResetFlight();
         // Cancel expiring ROS segments synchronously with the physical reset.
         GetComponent<DroneCommandSubscriber>()?.ResetForTrial();
         Physics.SyncTransforms();
         Publish();
     }
 
-    // The existing ROS position interface teleports. Sweep both physical boxes
+    // Kinematic segments translate directly. Sweep the physical assembly
     // before applying a command so crossing a thin wall is still observable.
     public void ObserveCommand(Vector3 target)
     {
         Physics.SyncTransforms();
         Vector3 displacement = target - drone.transform.position;
-        foreach (var collider in flightColliders) CheckBox(collider, displacement, false);
+        foreach (var collider in assemblyColliders) CheckBox(collider, displacement, false);
         if (drone.HasPackage) CheckBox(package.GetComponent<BoxCollider>(), displacement, false);
     }
 
     void FixedUpdate()
     {
         Physics.SyncTransforms();
-        foreach (var collider in flightColliders) CheckBox(collider, Vector3.zero, false);
+        foreach (var collider in assemblyColliders) CheckBox(collider, Vector3.zero, false);
         CheckBox(package.GetComponent<BoxCollider>(), Vector3.zero, true);
         pickedUp |= drone.HeldPackage == package;
         bool resting = pickedUp && package.Owner == null && ContainsPackage() &&
@@ -153,7 +132,7 @@ public sealed class WarehouseCourse : MonoBehaviour
                     other, other.transform.position, other.transform.rotation, out _, out float depth) && depth > 0.002f)
                 RecordContact(other);
         }
-        if (displacement.sqrMagnitude < 0.000001f) return;
+        if (displacement.sqrMagnitude == 0f) return;
         foreach (RaycastHit hit in Physics.BoxCastAll(center, half, displacement.normalized,
                      box.transform.rotation, displacement.magnitude, Physics.DefaultRaycastLayers,
                      QueryTriggerInteraction.Ignore))
@@ -186,14 +165,11 @@ public sealed class WarehouseCourse : MonoBehaviour
     {
         Matrix4x4 previous = GUI.matrix;
         GUI.matrix = Matrix4x4.Scale(Vector3.one * Mathf.Max(1, Screen.height / 720f));
-        var flight = GetComponent<HardcodedWarehouseFlight>();
-        bool localFlight = flight != null && flight.enabled;
-        GUI.Box(new Rect(12, 12, 420, 112), localFlight ? flight.Status : "TWO WAREHOUSE DELIVERY | ROS controls flight");
+        GUI.Box(new Rect(12, 12, 420, 112), "TWO WAREHOUSE DELIVERY | ROS controls flight");
         GUI.Label(new Rect(24, 38, 400, 24), "1 Overview   2 Follow   3 Yard   |   Package: " + (drone.HasPackage ? "attached" : "free"));
         GUI.Label(new Rect(24, 62, 400, 24), "Delivery: " + (Delivered ? "CONFIRMED" : "awaiting settled package") +
             "   Contact: " + (CollisionObserved ? ContactName : "none"));
         if (GUI.Button(new Rect(24, 90, 150, 25), "Reset physical trial")) ResetTrial();
-        if (localFlight && !flight.IsFlying && GUI.Button(new Rect(190, 90, 150, 25), "Start A to B flight")) flight.StartFlight();
         GUI.matrix = previous;
     }
 }

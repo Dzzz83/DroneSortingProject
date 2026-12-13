@@ -134,7 +134,7 @@ class FlightMetrics:
             if run.get("workflow") not in ("navigation", "delivery") or type(run.get("terminal")) is not bool:
                 raise ValueError("Invalid workflow metadata")
             avoidance_mode = run.get("avoidance_mode")
-            if avoidance_mode not in (None, "depth", "heuristic", "none"):
+            if avoidance_mode not in (None, "depth", "heuristic", "none", "occupancy"):
                 raise ValueError("Invalid avoidance mode")
             durations = {}
             for field in ("elapsed_wall_s", "navigation_elapsed_wall_s"):

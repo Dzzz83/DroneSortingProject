@@ -5,7 +5,7 @@ using RosMessageTypes.Std;
 using Unity.Robotics.ROSTCPConnector;
 using UnityEngine;
 
-/// <summary>Legacy point executor, or opt-in ordered, expiring ROS-approved segments.</summary>
+/// <summary>Sole kinematic executor for ordered, expiring ROS-approved axial segments.</summary>
 public class DroneCommandSubscriber : MonoBehaviour
 {
     const int MaximumQueuedSegments = 8;
@@ -14,7 +14,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     readonly Queue<Segment> pending = new Queue<Segment>();
     ROSConnection ros;
     WarehouseCourse course;
-    bool trajectoryMode, requireRestart = true;
+    bool requireRestart = true;
     int lastSequence;
     Vector3 queuedEnd;
     int chainDirection;
@@ -58,23 +58,8 @@ public class DroneCommandSubscriber : MonoBehaviour
     {
         course = GetComponent<WarehouseCourse>();
         ros = ROSConnection.GetOrCreateInstance();
-        ros.Subscribe<PointMsg>(DroneRosTopics.CommandPosition, ReceivePosition);
         ros.Subscribe<StringMsg>(DroneRosTopics.ApprovedTrajectory, ReceiveApprovedTrajectory);
         ros.RegisterPublisher<StringMsg>(DroneRosTopics.TrajectoryStatus, queue_size: 1);
-    }
-
-    void ReceivePosition(PointMsg message)
-    {
-        // The old package and heuristic workflows retain immediate point commands.
-        if (!enabled || trajectoryMode || KinematicSurround.Selected) return;
-        Vector3 target = DroneRosFrames.FromRos(new Vector3((float)message.x, (float)message.y, (float)message.z));
-        if (!Finite(target))
-        {
-            Debug.LogWarning("Ignored non-finite ROS position command.");
-            return;
-        }
-        if (course != null) course.ObserveCommand(target);
-        transform.position = target;
     }
 
     static bool Finite(Vector3 p) => float.IsFinite(p.x) && float.IsFinite(p.y) && float.IsFinite(p.z);
@@ -102,7 +87,8 @@ public class DroneCommandSubscriber : MonoBehaviour
         ApprovedCommand packet;
         try { packet = JsonUtility.FromJson<ApprovedCommand>(json); }
         catch (Exception) { StopTrajectory("malformed_packet"); return; }
-        if (packet == null || packet.reset_sequence != course.ResetSequence || packet.sequence <= lastSequence)
+        if (packet == null || packet.reset_sequence != course.ResetSequence || packet.sequence <= lastSequence ||
+            packet.session != course.UnitySessionId)
             return; // Never replay a pre-reset or out-of-order command.
         int previousSequence = lastSequence;
         lastSequence = packet.sequence; // Rejections must also be visible to ROS recovery.
@@ -110,19 +96,10 @@ public class DroneCommandSubscriber : MonoBehaviour
         {
             lastSequence = packet.sequence;
             StopTrajectory("requested_stop");
-            if (KinematicSurround.FirstStop && TryGetComponent<KinematicSurround>(out var trial))
-                trial.ConfirmStop();
             explicitStop = true;
-            trajectoryMode = true;
             return;
         }
         Vector3 start = DroneRosFrames.FromRos(packet.start), end = DroneRosFrames.FromRos(packet.end);
-        if (KinematicSurround.Selected && (packet.session != course.UnitySessionId ||
-            !TryGetComponent<KinematicSurround>(out var surround) || !surround.Allows(end, packet.speed)))
-        {
-            StopTrajectory("surround_trial_limit");
-            return;
-        }
         if (!Finite(start) || !Finite(end) || !float.IsFinite(packet.speed) ||
             packet.speed <= 0f || packet.speed > 10f ||
             packet.issued_ms > now + 50 || now - packet.issued_ms > 500 ||
@@ -134,19 +111,16 @@ public class DroneCommandSubscriber : MonoBehaviour
             StopTrajectory("invalid_segment");
             return;
         }
-        if (KinematicSurround.Selected)
+        int direction = AxialDirection(end - start);
+        Vector3 anchor = packet.restart ? transform.position : queuedEnd;
+        if (direction == 0 || !anchor.Equals(start) ||
+            (packet.restart ? !explicitStop : direction != chainDirection))
         {
-            int direction = AxialDirection(end - start);
-            Vector3 anchor = packet.restart ? transform.position : queuedEnd;
-            if (direction == 0 || !anchor.Equals(start) ||
-                (packet.restart ? !explicitStop : direction != chainDirection))
-            {
-                StopTrajectory("invalid_axial_chain");
-                return;
-            }
-            chainDirection = direction;
-            explicitStop = false;
+            StopTrajectory("invalid_axial_chain");
+            return;
         }
+        chainDirection = direction;
+        explicitStop = false;
         if (packet.restart)
         {
             // A restart is safe only after all previous motion was stopped and
@@ -158,7 +132,6 @@ public class DroneCommandSubscriber : MonoBehaviour
                 return;
             }
             lastSequence = packet.sequence;
-            trajectoryMode = true;
             requireRestart = false;
             queuedEnd = start;
         }
@@ -170,11 +143,6 @@ public class DroneCommandSubscriber : MonoBehaviour
         }
 
         // Bound the sum of approved segments, not their straight-line shortcut.
-        if (KinematicSurround.Selected && RemainingDistance() + Vector3.Distance(queuedEnd, end) > .02f)
-        {
-            StopTrajectory("surround_queue_limit");
-            return;
-        }
         if (pending.Count >= MaximumQueuedSegments || RemainingDistance() +
             Vector3.Distance(start, end) > MaximumQueuedDistance)
         {
@@ -228,7 +196,7 @@ public class DroneCommandSubscriber : MonoBehaviour
 
     public void AdvanceTrajectory(float deltaTime, long now)
     {
-        if (!trajectoryMode || pending.Count == 0) return;
+        if (pending.Count == 0) return;
         if (course == null || course.CollisionObserved) { StopTrajectory("contact_or_missing_course"); return; }
         float frameTime = Mathf.Max(0f, deltaTime);
         while (pending.Count > 0 && frameTime > 0f)
@@ -241,12 +209,6 @@ public class DroneCommandSubscriber : MonoBehaviour
             float travel = Mathf.Min(distance, segment.Speed * frameTime);
             Vector3 next = Vector3.MoveTowards(current, segment.End, travel);
             // Sweep each actual movement before moving; stop on reported contact.
-            if (KinematicSurround.Selected && (!TryGetComponent<KinematicSurround>(out var surround) ||
-                !surround.Sweep(next)))
-            {
-                StopTrajectory("surround_sweep_blocked");
-                return;
-            }
             course.ObserveCommand(next);
             if (course.CollisionObserved) { StopTrajectory("contact_detected"); return; }
             transform.position = next;
@@ -274,7 +236,6 @@ public class DroneCommandSubscriber : MonoBehaviour
     {
         StopTrajectory("course_reset");
         appliedDistance = 0;
-        trajectoryMode = false;
         lastSequence = 0;
     }
 

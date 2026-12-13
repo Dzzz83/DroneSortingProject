@@ -6,7 +6,6 @@ PROJECT_ROOT="$1"
 WORKSPACE="$2"
 ENDPOINT_SOURCE="$3"
 RUN_DIR="$4"
-export CAMERA_DEMO_RUN_DIR="$RUN_DIR"
 BUILD_PID=''
 cleanup() {
     trap - EXIT INT TERM

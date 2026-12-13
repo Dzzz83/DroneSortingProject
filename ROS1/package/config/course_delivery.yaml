@@ -10,18 +10,17 @@ camera_pickup:
   observation_x: 34.0
   observation_y: 55.0
   observation_height: 3.0
-  access_speed: 2.0
+  access_speed: 0.4
   access_timeout: 120.0
   hover_time: 1.0
 
   # Final delivery destination; heights refer to the drone root, not the package.
   dropoff_x: 34.0
   dropoff_y: 119.5
-  carry_height: 3.0
+  carry_height: 2.8
   release_height: 1.6
-  carry_speed: 2.0
+  carry_speed: 0.4
   lowering_speed: 0.2
-  # Loaded sensing holds exceeded the initial 900 s budget on the Noetic host.
   travel_timeout: 1800.0
   drop_timeout: 5.0
   settle_time: 2.0
@@ -44,22 +43,6 @@ camera_pickup:
   approach_speed: 0.5
   descent_speed: 0.2
   lift_speed: 0.3
-
-motion_controller:
-  use_movement_requests: true
-  avoidance_mode: depth
-  depth_smooth_trajectory_enabled: true
-  depth_allow_vertical: true
-  depth_autonomous_goals: true
-  update_rate: 50.0
-  # Maximum distance (metres) a command may lead reported Unity position.
-  maximum_command_lead: 0.25
-  enable_obstacle_avoidance: true
-  speed: 2.0
-  enable_dynamic_speed: true
-  position_timeout: 0.5
-  target_timeout: 0.5
-  speed_timeout: 0.5
 
 package_perception:
   maximum_age: 1.5

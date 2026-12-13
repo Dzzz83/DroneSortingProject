@@ -12,7 +12,7 @@ from typing import Optional, Tuple
 
 from drone_sorting.control.axial_motion import axial_direction
 from drone_sorting.control.approved_trajectory import ApprovedTrajectoryStream, InsufficientTrajectoryTime
-from drone_sorting.control.depth_follower import PathApproval
+from drone_sorting.control.path_approval import PathApproval
 from drone_sorting.interfaces.movement_request import MovementRequest
 
 
@@ -149,8 +149,8 @@ class TrajectoryExecution:
             raise ValueError("axial motion requires a confirmed stop before a new direction")
         queued_distance = math.dist(reported_position, command_position)
         segment_distance = math.dist(approved_position, command_position)
-        if axial and queued_distance + segment_distance > .02:
-            raise InsufficientTrajectoryTime("wait for confirmed motion before extending the trial queue")
+        if axial and queued_distance + segment_distance > .05:
+            raise InsufficientTrajectoryTime("wait for confirmed motion before extending the queue")
         required_execution_time = (queued_distance + segment_distance) / speed + self.TRANSPORT_ALLOWANCE
         message = self.stream.move(
             command_position, approved_position, approval.course_run_number, speed, now,

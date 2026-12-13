@@ -688707,9 +688707,6 @@ PrefabInstance:
       addedObject: {fileID: 2042285847}
     - targetCorrespondingSourceObject: {fileID: 4962598388198232257, guid: 129f639d9d5df44b899b19b482c7009e, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 2042285846}
-    - targetCorrespondingSourceObject: {fileID: 4962598388198232257, guid: 129f639d9d5df44b899b19b482c7009e, type: 3}
-      insertIndex: -1
       addedObject: {fileID: 2042285845}
     - targetCorrespondingSourceObject: {fileID: 4962598388198232257, guid: 129f639d9d5df44b899b19b482c7009e, type: 3}
       insertIndex: -1
@@ -688717,9 +688714,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 4962598388198232257, guid: 129f639d9d5df44b899b19b482c7009e, type: 3}
       insertIndex: -1
       addedObject: {fileID: 2042285843}
-    - targetCorrespondingSourceObject: {fileID: 4962598388198232257, guid: 129f639d9d5df44b899b19b482c7009e, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 2042285849}
     - targetCorrespondingSourceObject: {fileID: 3559994888776720916, guid: 129f639d9d5df44b899b19b482c7009e, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1557781444}
@@ -688802,24 +688796,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 459ece2364d46330699b191baeddbdfd, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PackageActionBridge
---- !u!114 &2042285846
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2042285841}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2f1a7835191f7d019a71d297525f688d, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::DroneObstacleSensorPublisher
-  topicName: /drone/obstacle_distances
-  headingTopicName: /drone/travel_heading
-  maxDistance: 5
-  sensorRadius: 0.35
-  verticalProbeOffset: 0.8
-  publishInterval: 0.1
 --- !u!114 &2042285847
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -688846,18 +688822,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 34981031df9496f05bcdefb0e07fa19a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DroneCommandSubscriber
---- !u!114 &2042285849
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2042285841}
-  m_Enabled: 0
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 7cf941b0f0ad40d45a2178994321f0e1, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::HardcodedWarehouseFlight
 --- !u!1 &2043291707
 GameObject:
   m_ObjectHideFlags: 0

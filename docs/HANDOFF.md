@@ -1,64 +1,115 @@
-# Handoff — obstacle avoidance with ideal local occupancy
+# Handoff — selectable occupancy navigation
 
-## Current checkpoint — 2026-12-13
+## Current instruction and scope — 2026-12-13
 
-The user selected a simpler project scope. **Documentation rewritten; runtime
-implementation has not started.** Follow [PLAN](PLAN.md). Do not automatically
-resume the camera-clearance access trial or sensor optimization.
+**Further testing, simulation runs and algorithm comparison are deferred by the
+user. Do not resume them automatically.** Cleanup and selectable A*/heuristic
+implementation are complete for the current scope, with one recorded physical
+pass for each algorithm. Repeatability and comparative performance are unproven.
+The user will provide the next task; do not automatically start pickup integration.
 
-The immediate goal is loaded autonomous navigation from warehouse A to B in
-`TwoWarehouseDelivery`, with a real package attached by fixture setup before the
-trial. Pickup and drop-off are excluded from this first milestone. The later full
-mission discovers the package from a known pickup-area hover point using downward
-RGB-D/YOLO, picks it up, carries it, places it in B and withdraws.
+Latest request: update documentation and handoff with that deferral. No runtime
+code changes or new tests/runs were needed for this documentation update.
 
-## Decisions to preserve
+## Read first
 
-- Unity provides an ideal, collider-derived local free/occupied grid. This profile
-  deliberately permits local scene-derived obstacle observations, including behind
-  walls. It does not use obstacle cameras, LiDAR or sensor coverage reconstruction.
-- Starting grid: 8 × 8 × 6 m, 0.25 m cells, 32 × 32 × 24 cells, requested 10 Hz.
-  These are agreed starting settings, not measured or accepted performance.
-  ROS coordinates are `(Unity x, Unity z, Unity y)` metres, Z up.
-- ROS owns map/search, obstacle avoidance, mission decisions and the sole movement
-  publisher. Unity owns occupancy acquisition, execution, collision checks and
-  package mechanics. No Unity-generated route or diagnostic waypoints.
-- Keep kinematic fixed-heading, axial movement initially. Check the whole loaded
-  stopping envelope and retain STOP/reset/expiry/feedback safeguards. Outside the
-  fresh local grid is not movement-authorized free space. Memory aids route search.
-- Exclude the owned assembly and attached package from occupancy. Resting/released
-  packages remain obstacles. Retain conservative rectangular geometry and margin.
-- Later pickup: ROS knows the pickup area, not the package position. YOLO identifies
-  the package; matching camera depth supplies precise localization. Occupancy cells
-  are for clearance, not precision grasp depth. Begin with visibility from hover;
-  search patterns are deferred. Keep physical acknowledgements and scoped contact.
-- Preserve all existing workflows and historical evidence. Force-driven integration
-  and dynamic-obstacle evaluation come later. Do not modify reusable planning skills.
+- [Project context](project_context.md): current source and ownership map.
+- [PLAN](PLAN.md): implemented algorithm work and explicitly deferred evaluation.
+- [Verification](verification.md): measured results, failures, checks and gaps.
+- [Architecture](architecture.md) and [operations](operations.md): contracts and commands.
+- [CLEANUP_PLAN](CLEANUP_PLAN.md): completed retirement scope.
 
-## Next implementation work, when requested
+## Implemented system
 
-Start at PLAN stage 1: validate the actual loaded fixture/start and feasible transit
-height, freeze the snapshot contract and arrival/stop criteria, then add the Unity
-publisher and ROS adapter in an opt-in profile. No new launch command or topic
-schema is implemented yet. Existing `kinematic_surround.launch` still selects the
-camera trial and is not the new profile. Its Unity rig currently rejects loads.
-See [architecture](architecture.md#ideal-local-occupancy-profile--proposed) and
-[operations](operations.md#ideal-occupancy-navigation--planned).
+Unity supplies ideal local collider occupancy; ROS owns mapping, planning, loaded
+clearance and the sole movement publisher. Grid: 8 × 8 × 6 m, .25 m cells,
+32 × 32 × 24, requested 10 Hz. ROS `(X,Y,Z) = Unity (X,Z,Y)` metres, Z up.
+Static map memory supports A* search; fresh local free evidence must cover the
+complete loaded stopping sweep. Fixed heading and axial legs remain mandatory.
 
-## Existing evidence and workspace
+The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
+From the repository root:
 
-The former eight-camera approach stopped after 2.30 m at unknown cell
-(131,216,9); the subsequent 8.91 cm shortening result is offline only. Those
-results do not validate the new occupancy design. Retain [directional results](verification.md#directional-clearance-results)
-and [historical handoff](historical-kinematic-handoff.md). Earlier LiDAR/camera
-repairs and studies remain in [historical sensor handoff](historical-sensor-handoff.md).
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar
+# Alternative for a separately started run:
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
+```
 
-Branch `experiment/front-side-sensors`, HEAD
-`e5df72f13aff64994e8fe34e2c256fa9a74f18b6` at this checkpoint. Substantial tracked
-and untracked local changes, including Unity `.meta` files, are required. Preserve
-them. No commit, push, runtime change or trial was requested in this rewrite.
-The preceding handoff reports trial services ended; recheck live state before
-running anything. No services were started or inspected during this rewrite.
-Keep ignored evidence under `ROS1/build/warehouse-mission/` and the historical
-sensor evidence roots. Documentation inspection establishes consistency only;
-loaded navigation and the new full mission remain unverified.
+These are supported operations, not instructions to launch now. Selection is
+read once at startup; A* is the default. YAML tuning is in
+`ROS1/package/config/navigation.yaml`; speed stays a launch argument. Optional
+`dashboard:=true` is an observer. No in-flight switching or A* fallback in heuristic
+mode. `MotionController` owns the shared envelope and authorization/execution;
+`mapping/heuristic_planner.py` supplies axial corridor/bypass decisions without
+search. Navigation status records algorithm, tuning and planning duration.
+
+Heuristic integration retained bypass latching, opening detection and recovery.
+Two concrete fixes followed physical investigation: recovery attempts now reset
+on genuine new best physical progress, while retracing earns no credit; when
+safe, lateral preference reduces cross-track error toward the goal rather than
+always taking a long preferred-side detour. Aligned ties retain RIGHT. Focused
+regressions cover both changes. Rule-based avoidance can still trap or oscillate
+in other layouts; the passing run is not a completeness guarantee.
+
+## Recorded evidence and checks
+
+- **Heuristic:** `ROS1/build/milestone2/comparison-v2/heuristic01/`: ARRIVED,
+  independent analyzer accepted=true, 2,341 samples, 77.589 m, 234.562 s including
+  final stopped observation, 8.53 mm goal error, zero contact/detachment/multi-axis
+  samples, stopped with empty queue. `results.json` records Unity exit 0.
+- **A* baseline:** `ROS1/build/milestone2/run04/`: 83.692 m, 308.981 s, 7.7 mm goal
+  error, zero reported contacts/detachment, stopped/empty. This older run and the
+  heuristic pass are not a controlled comparative performance result.
+- **Preserved camera/package/protocol:** rendered smoke03 passed RGB-D matching,
+  actual attachment/release/reset, wrong-session/non-axial rejection and expiry.
+  No YOLO inference or autonomous pickup/place was established.
+- Complete suite: 230 Noetic tests passed before the final heuristic refinements;
+  afterward all 25 affected heuristic/controller/launch tests passed. Final
+  Pyright: zero errors/warnings. Catkin rebuilt. Earlier Python parse/whitespace
+  checks passed. No Unity C#/scene changes were needed for algorithm integration.
+  Do not describe the complete suite as rerun on the final refinements.
+
+Root heuristic01 failed no-progress. diagnostic/heuristic01 and
+comparison/heuristic01 were superseded; comparison-v2/heuristic02 was interrupted
+at the user's pause before producing a physical trace. None counts as a pass.
+The originally proposed two additional heuristic passes, three fresh A* runs and
+metric aggregation are now **deferred**, not required automatic wrap-up.
+
+Evidence is local/ignored under `ROS1/build/milestone2/`. comparison-v2 contains
+source/environment/scene hashes, tuning, physical/navigation/occupancy records and
+logs. One-off drivers under `reproduction/` have fixed roots and refuse existing
+output; preserve them as evidence and never overwrite run folders.
+
+## Preserved boundaries and later work
+
+Force-flight, surround cameras, LiDAR/front sensing, depth-ray mapping, native
+ray extension, legacy demos and study tools were removed. Retain one package
+RGB-D camera, YOLO/localization code, package/gripper mechanics, optional dashboard
+and all command safeguards. The package is attached by fixture before measurement;
+this is loaded navigation, not autonomous pickup or delivery.
+
+Future pickup/place work needs visual discovery from a known pickup-area hover
+point, alignment/grasp/lift, scoped intended package/support contacts, changed-load
+revalidation, release/settling and withdrawal. It awaits a new user instruction.
+
+Box/convex collider interiors are occupied; nonconvex meshes contribute surfaces,
+not filled interiors. Shared art assets, the referenced Player prefab and URP
+settings were deliberately retained. Minimum continuous scalar clearance,
+whole-run timing guarantees, repeatability, dynamic obstacles and full delivery
+remain unverified. Verification.md records a non-fatal native Unity asset-cache
+error during earlier dependency inspection; no engine repair is claimed.
+
+## Workspace and external state
+
+Branch `feat/milestone2`, HEAD `2de6c7267e0f9106ddd54b8d26e5643915e2e77d`.
+All cleanup, algorithm, config, tests, docs and Unity metadata changes remain
+uncommitted. The pushed pre-cleanup backup is `experiment/front-side-sensors`.
+Do not discard the dirty tree, switch branches or commit/push without instruction.
+
+The task-owned driver, graph, observer and Editor were stopped at the pause;
+ports 11311 and 10000 were checked closed then. No task sessions remain open.
+Recheck mutable state only if needed for a newly authorized task. No detector
+service was started. Active Catkin workspace, endpoint, environments and weights
+remain. Obsolete ignored evidence roots were deleted with authorization without
+upload; see CLEANUP_PLAN.md for the inventory. Current milestone evidence remains.
