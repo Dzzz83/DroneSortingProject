@@ -10,7 +10,8 @@ import json
 import math
 from typing import Optional, Tuple
 
-from drone_sorting.control.approved_trajectory import ApprovedTrajectoryStream
+from drone_sorting.control.axial_motion import axial_direction
+from drone_sorting.control.approved_trajectory import ApprovedTrajectoryStream, InsufficientTrajectoryTime
 from drone_sorting.control.depth_follower import PathApproval
 from drone_sorting.interfaces.movement_request import MovementRequest
 
@@ -33,6 +34,7 @@ class TrajectoryExecution:
 
     def reset(self, course_run_number):
         self.stream.reset(course_run_number)
+        self.direction = None
         self.status = None
         self.status_received_time = None
         self.needs_confirmed_stop = True
@@ -44,10 +46,18 @@ class TrajectoryExecution:
         self.last_stop_sent_time = None
         self.first_movement_command_number = None
 
-    def receive_status(self, payload, now):
+    def receive_status(self, payload, now, *, session=None):
         """Ignore malformed, future or old Unity status, retaining the last valid report."""
         try:
             status = json.loads(payload)
+            if not isinstance(status, dict):
+                return
+            if session is not None and (status.get('session') != session or
+                                        (status['stopped'] and status.get('queued_segments') != 0)):
+                return
+            if session is not None and self.status is not None and status["reset_sequence"] == self.status["reset_sequence"]:
+                if status["stamp_ms"] < self.status["stamp_ms"] or status["sequence"] < self.status["sequence"]:
+                    return
             for key in ("reset_sequence", "sequence"):
                 if type(status[key]) is not int or status[key] < 0:
                     return
@@ -105,6 +115,7 @@ class TrajectoryExecution:
             if status["stopped"] and status["sequence"] == self.pending_stop_command_number:
                 position = status["position"]
                 self._clear_stop_tracking()
+                self.direction = None
                 self.needs_confirmed_stop = False
                 return TrajectoryReadiness(
                     stop_message=stop_message,
@@ -119,7 +130,7 @@ class TrajectoryExecution:
         return TrajectoryReadiness(is_ready=True)
 
     def prepare_movement(self, command_position, reported_position, approved_position,
-                         speed, now, approval: PathApproval):
+                         speed, now, approval: PathApproval, *, axial=False):
         """Build one message without extending its plan or observation deadline.
 
         The straight-line outstanding distance estimates execution time, as in
@@ -132,14 +143,21 @@ class TrajectoryExecution:
             raise ValueError("movement approval belongs to a different course run")
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("trajectory speed must be finite and positive")
+        direction = axial_direction(command_position, approved_position) if axial else None
+        if axial and (not direction or self.direction not in (None, direction)
+                      or self.needs_confirmed_stop):
+            raise ValueError("axial motion requires a confirmed stop before a new direction")
         queued_distance = math.dist(reported_position, command_position)
         segment_distance = math.dist(approved_position, command_position)
+        if axial and queued_distance + segment_distance > .02:
+            raise InsufficientTrajectoryTime("wait for confirmed motion before extending the trial queue")
         required_execution_time = (queued_distance + segment_distance) / speed + self.TRANSPORT_ALLOWANCE
         message = self.stream.move(
             command_position, approved_position, approval.course_run_number, speed, now,
             {"stamp": approval.plan_time, "observation_stamp": approval.observation_time},
             minimum_ttl=required_execution_time,
         )
+        self.direction = direction
         if self.first_movement_command_number is None:
             self.first_movement_command_number = self.stream.sequence
         return message

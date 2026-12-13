@@ -8,6 +8,8 @@ public static class StudyGeometryAudit
 {
     [Serializable] public sealed class Component
     {
+        [NonSerialized] public Collider source;
+        [NonSerialized] public Vector3 outermostHorizontalCorner;
         public string name, representation;
         public bool payload;
         public Vector3 minimum_unity_body, maximum_unity_body;
@@ -24,13 +26,16 @@ public static class StudyGeometryAudit
         public Component[] components;
     }
 
-    public static Assembly Capture(PackageHandling handling)
+    public static Assembly Capture(PackageHandling handling, bool warehouseHitboxes = false)
     {
+        Physics.SyncTransforms();
+        var physics = new StudyPhysicsSnapshot(handling);
         var parts = new List<Component>();
-        AddColliders(handling.transform, handling.GetComponentsInChildren<Collider>(), false, parts);
+        AddColliders(physics, handling.GetComponentsInChildren<Collider>(), false, parts);
         if (handling.HasPackage)
-            AddColliders(handling.transform, handling.HeldPackage.GetComponentsInChildren<Collider>(), true, parts);
+            AddColliders(physics, handling.HeldPackage.GetComponentsInChildren<Collider>(), true, parts);
         if (parts.Count == 0) throw new InvalidOperationException("No physical assembly geometry.");
+        if (warehouseHitboxes) parts = WarehouseHitboxes(handling, physics, parts);
         float radius = 0;
         foreach (var part in parts)
         {
@@ -40,32 +45,85 @@ public static class StudyGeometryAudit
         var course = handling.GetComponent<WarehouseCourse>();
         return new Assembly {
             session = course.UnitySessionId, reset_sequence = course.ResetSequence, loaded = handling.HasPackage,
-            root_unity_world = handling.transform.position, rotation_unity_world = handling.transform.rotation,
+            root_unity_world = physics.Position, rotation_unity_world = physics.Rotation,
             enclosing_radius_m = radius, components = parts.ToArray()
         };
     }
 
+    // Validate only this physical snapshot. Never export surrounding scene geometry.
+    static List<Component> WarehouseHitboxes(PackageHandling handling, StudyPhysicsSnapshot physics,
+        List<Component> parts)
+    {
+        var surround = handling.GetComponent<KinematicSurround>();
+        var gripper = surround != null ? surround.Gripper :
+            handling.GetComponent<PhysicsFlightController>().GripperContactRegion;
+        if (gripper == null || !gripper.enabled || gripper.isTrigger)
+            throw new InvalidOperationException("Missing warehouse gripper region.");
+        var boxes = new List<Component>();
+        foreach (var part in parts)
+        {
+            string role = part.payload ? "package" : part.source == gripper ? "gripper" : "aircraft";
+            var box = boxes.Find(item => item.name == role);
+            if (box == null)
+            {
+                box = new Component { name = role, payload = part.payload,
+                    representation = "warehouse body hitbox",
+                    minimum_unity_body = part.minimum_unity_body, maximum_unity_body = part.maximum_unity_body };
+                boxes.Add(box);
+            }
+            box.minimum_unity_body = Vector3.Min(box.minimum_unity_body, part.minimum_unity_body);
+            box.maximum_unity_body = Vector3.Max(box.maximum_unity_body, part.maximum_unity_body);
+        }
+        if (boxes.Count != (handling.HasPackage ? 3 : 2))
+            throw new InvalidOperationException("Incomplete warehouse hitboxes.");
+        foreach (var box in boxes)
+        {
+            Vector3 center = (box.minimum_unity_body + box.maximum_unity_body) * .5f;
+            Vector3 half = (box.maximum_unity_body - box.minimum_unity_body) * .5f;
+            foreach (var other in Physics.OverlapBox(physics.Position + physics.Rotation * center,
+                half, physics.Rotation, Physics.AllLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (other.transform.IsChildOf(handling.transform)) continue;
+                if (handling.HasPackage && other.transform.IsChildOf(handling.HeldPackage.transform)
+                    && box.name != "aircraft") continue;
+                throw new InvalidOperationException($"Warehouse {box.name} overlaps {other.name}.");
+            }
+        }
+        return boxes;
+    }
+
     static Vector3 Abs(Vector3 vector) => new Vector3(Mathf.Abs(vector.x), Mathf.Abs(vector.y), Mathf.Abs(vector.z));
 
-    static void AddColliders(Transform root, Collider[] colliders, bool payload, List<Component> parts)
+    static void AddColliders(StudyPhysicsSnapshot physics, Collider[] colliders, bool payload, List<Component> parts)
     {
         foreach (var collider in colliders)
         {
             if (!collider.enabled || collider.isTrigger || !collider.gameObject.activeInHierarchy) continue;
             var box = collider as BoxCollider;
             Bounds bounds = box != null ? new Bounds(box.center, box.size) : collider.bounds;
+            Matrix4x4 localToWorld = physics.LocalToWorld(collider.transform);
             Vector3 minimum = Vector3.one * float.PositiveInfinity, maximum = Vector3.one * float.NegativeInfinity;
+            Vector3 outermost = Vector3.zero;
+            float maximumSquared = 0;
             for (int x = -1; x <= 1; x += 2)
             for (int y = -1; y <= 1; y += 2)
             for (int z = -1; z <= 1; z += 2)
             {
                 Vector3 point = bounds.center + Vector3.Scale(bounds.extents, new Vector3(x, y, z));
-                if (box != null) point = box.transform.TransformPoint(point);
-                point = root.InverseTransformPoint(point);
+                if (box != null) point = localToWorld.MultiplyPoint3x4(point);
+                point = physics.ToBody(point);
+                // Measure before taking the AABB: its X and Z extrema may be different corners.
+                float squared = point.x * point.x + point.z * point.z;
+                if (squared > maximumSquared)
+                {
+                    outermost = point;
+                    maximumSquared = squared;
+                }
                 minimum = Vector3.Min(minimum, point);
                 maximum = Vector3.Max(maximum, point);
             }
-            parts.Add(new Component { name = collider.name, payload = payload,
+            parts.Add(new Component { source = collider, name = collider.name, payload = payload,
+                outermostHorizontalCorner = outermost,
                 representation = box != null ? "body AABB of box corners" : "body AABB of world collider bounds",
                 minimum_unity_body = minimum, maximum_unity_body = maximum });
         }

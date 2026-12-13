@@ -2,43 +2,38 @@
 
 ## Overview
 
-A Unity + ROS simulation in which a drone finds a package, picks it up, navigates
-a warehouse obstacle course and delivers it to a second warehouse. The featured
-demo uses **TwoWarehouseDelivery**, with a live browser map for following progress.
+A Unity + ROS simulation for studying drone obstacle avoidance while carrying a
+package between warehouses. **ROS owns mission decisions, mapping, planning and
+movement commands. Unity owns the scene, obstacle observations, execution,
+collision checks and package mechanics.**
 
-**ROS owns mission decisions and movement commands. Unity owns physical
-execution, sensors and package mechanics.** The read-only dashboard shows actual
-position, observed trail, measured speed, distance and mission timing.
+The [current plan](docs/PLAN.md) uses an ideal local occupancy grid generated from
+Unity colliders, so obstacle avoidance can be developed without camera coverage,
+LiDAR sampling or surround-sensing work. Start with a real package already
+attached and navigate autonomously from A to B. Later, navigate to a known
+pickup-area hover point, discover the package using downward RGB-D plus YOLO,
+physically grasp it, carry it to B, place it and withdraw. The package location
+is not supplied to the visual pickup mission.
 
-An opt-in [reference physics bench](docs/physics-flight.md) adds force-driven
-flight, motor response, braking and a dynamic rigidly gripped package before
-further sensor experiments. It has separate controls and verification gates;
-the existing warehouse demos remain kinematic. The refactored revision passes six physical ROS/Unity benches, the rendered
-matrix and one real legacy delivery. Strict sensing acceptance remains open after
-one 0.544 s publication-age sample exceeded 0.5 s; historical freshness passes
-apply to their earlier revision. See the
-[verification checkpoint](docs/verification.md#refactoring-checkpoint--2026-12-10).
-The active [three-sensor warehouse delivery plan](docs/PLAN.md) has started with
-stationary warehouse capture and live timing; autonomous delivery remains unverified.
-The existing
-[configurable sensing path](docs/sensor-study.md) captures rendered depth and
-ideal range rays while the physics drone hovers in a small test area, including
-a jointed payload. It now also has a passive live ROS transport/mapping path; moving readiness still
-requires freshness, audited geometry and stopping/admission evidence.
-The [latest study checkpoint](docs/verification.md#sensor-mass-geometry-and-response--2026-12-11)
-adds reference sensor mass/inertia, physical yaw and peak-braking diagnostics.
-The [static phase audit](docs/verification.md#static-phase-visibility--2026-12-11)
-now checks package/gripper/support views across candidate mounts. An opt-in
-native 4 m mapper passed three depth/range-only freshness runs before the recorder
-change; added RGB/YOLO
-processing still has no combined accepted timing result. Sensor-only clearance
-and stopping bounds remain open. The new plan is documentation-only so far;
-[HANDOFF](docs/HANDOFF.md) records the exact continuation point.
-The passive study mapper exposes an explicit `map_radius` sensitivity parameter
-(default 8 m); [study operation](docs/sensor-study.md#live-transport-contract)
-explains how its recorded bounds differ from a timing/deadline change.
-Official
-Unity Pipeline is installed for Editor inspection through the Unity CLI.
+**This direction is planned, not implemented.** Initial grid settings are
+8 × 8 × 6 m, 0.25 m cells (24,576 cells), requested 10 Hz. They need validation
+against loaded clearance, stopping distance and processing cost. ROS computes
+distances and routes; Unity supplies no route. Local occupancy includes obstacles
+behind walls under this ideal observation model. These experiments will establish
+avoidance under ideal perception, not camera-based obstacle navigation.
+
+Existing quick-start commands below still run the existing demos. There is no
+ideal-occupancy launcher yet; see [operations status](docs/operations.md#ideal-occupancy-navigation--planned).
+The [handoff](docs/HANDOFF.md) identifies the next implementation work.
+
+The saved `TwoWarehouseDelivery` scene includes the revised S-detour layout.
+The former eight-camera kinematic profile verified short stops and post-expiry
+continuation; its longer approach stopped after 2.30 m on unknown leading space.
+See [recorded results](docs/verification.md#directional-clearance-results).
+Those runs and the older LiDAR studies are historical evidence, not prerequisites
+for the new occupancy profile. All existing demos and passive sensing studies
+remain available. The separate [reference physics bench](docs/physics-flight.md)
+remains isolated; force-driven warehouse integration comes later.
 
 ![Unity overview of the two-warehouse delivery course](docs/images/warehouse-delivery.png)
 
@@ -97,12 +92,14 @@ contain generated local output.
 | [ROS–Unity bridge](ROS1/package/launch/unity_endpoint.launch) | Exchange commands and feedback over ROS-TCP-Endpoint/Connector, port 10000. |
 | [Dashboard](ROS1/package/python/drone_sorting/dashboard/) | Serve physical telemetry, mission status and the course map to the browser. |
 
+**Planned mission flow:** occupancy navigation first; visual pickup follows later.
+
 ```mermaid
 flowchart LR
-    Unity[Unity scene and sensors] -->|RGB / depth| Perception[ROS perception]
+    Unity[Unity scene and execution] -->|RGB / depth, later pickup| Perception[ROS perception]
     Perception <--> YOLO[Host YOLO service]
     Perception --> Mission[ROS mission]
-    Unity -->|Depth| Mapping[ROS map and planner]
+    Unity -->|Ideal local occupancy| Mapping[ROS map and planner]
     Mission --> Controller[ROS movement controller]
     Mapping -->|Approved paths| Controller
     Controller -->|Movement| Unity
@@ -111,7 +108,7 @@ flowchart LR
     Mission -->|Status| Dashboard
 ```
 
-The motion node selects one complete legacy or physics coordinator before creating
+In the existing runtime, the motion node selects one complete legacy or physics coordinator before creating
 publishers. The mapping worker owns integration and publication; sensor adapters
 own acquisition. Physical delivery safeguards are separate from ROS transport,
 while guidance retains mission sequencing. The controller sends movement to
@@ -240,6 +237,12 @@ normal and 2× padded detector views to retain recognition near the gripper.
 
 ## Current status and limitations
 
+The ideal-occupancy profile and loaded A-to-B milestone have not been implemented
+or run. Fixture-attached navigation will not count as autonomous pickup/delivery.
+Full-mission success requires actual attachment, safe loaded travel, settled
+placement and withdrawal in one ROS/Unity run. Historical sensor limitations below
+apply to their named workflows; they do not gate the proposed occupancy profile.
+
 Separate front-only sensor experiments have completed controlled obstacle-course
 navigation using one front range head and body turns. The loaded warehouse
 prototype ended 4.34 m short at its time bound; normal ROS profiles are unchanged.
@@ -260,13 +263,19 @@ The fixed LiDAR/RGB-D experiment has not passed autonomous delivery; see
 - [Unity course guide](Unity/TWO_WAREHOUSE.md) — scene controls, coordinates and physical checks.
 - [Verification](docs/verification.md) and [human review](docs/human-review.md) — checks, evidence and review targets.
 
-Warehouse experiment execution has started: the exact three-head setup now has
-a passive saved-start capture mode and one live mapping/inference timing pass.
-Startup recognition is repaired in the active camera-angle configuration;
-forward/yaw clearance remains blocked. The original-view timing run had no boxes.
-See [execution checkpoint](docs/PLAN.md#execution-checkpoint--2026-12-11). No full delivery or warehouse motion admission is established.
+The [earlier three-head experiment](docs/PLAN.md#execution-checkpoint--2026-12-11)
+recovered saved-start recognition but left forward and yaw clearance blocked.
 
 Study replay supports [measured clearance export](docs/sensor-study.md#measured-clearance-export)
 with actual cell slices for stationary maneuver diagnosis. This grants no flight permission. The current generic [LiDAR housing model](docs/sensor-study.md#lidar-housing-model-limitation)
-obstructs nominal 360-degree sensing and is awaiting correction; it is not a
-validated MID-360 hardware model.
+obstructs nominal 360-degree sensing in the default setup. An opt-in
+`warehouse-three-lidar-housing-v1.json` candidate places the casing below the
+unchanged aperture; horizontal casing blockage is repaired, while startup
+clearance and live inference freshness still block acceptance. The active config
+is unchanged. See [validation](docs/verification.md#lidar-housing-validation-resumed--2026-12-12);
+this remains an idealized model, not calibrated MID-360 hardware.
+
+[Loaded unknown-cell diagnosis](docs/sensor-study.md#loaded-unknown-cell-diagnosis)
+now exports complete per-cell inventories and ray witnesses with an attached-package
+viewer. Required clearance remains blocked. The camera synchronization and physics-range
+pose repairs are complete; remaining coverage and freshness limits are documented.

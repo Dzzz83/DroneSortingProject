@@ -45,6 +45,30 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(result.path[-1], self.goal)
         self.assertTrue(all(abs(p[1]-.25) < 1e-9 for p in result.path))
 
+    def test_axial_connectors_try_another_order_and_split_same_cell(self):
+        self.map.observed(0, 4, 0, 4, 2, 4)
+        planner = LocalPlanner(self.map, self.small, allow_vertical=True, axial_only=True)
+        goal = (.35, .35, 1.35)
+        result = planner.plan(self.start, goal, 10)
+        self.assertEqual(result.path, (self.start, (.35, .25, 1.25), (.35, .35, 1.25), goal))
+        self.map.block(1, 0, 2)
+        result = planner.plan(self.start, (1.25, 1.25, 1.25), 11)
+        self.assertEqual(result.path, (self.start, (.25, 1.25, 1.25), (1.25, 1.25, 1.25)))
+
+    def test_axial_search_keeps_offset_endpoints_and_rechecks_turns(self):
+        self.map.observed(0, 4, 0, 2, 2, 2)
+        self.map.block(2, 0, 2)
+        planner = LocalPlanner(self.map, self.small, allow_vertical=True, axial_only=True)
+        start, goal = (.22, .28, 1.27), (2.32, .29, 1.26)
+        result = planner.plan(start, goal, 10)
+        self.assertEqual(result.state, 'READY')
+        self.assertEqual((result.path[0], result.path[-1]), (start, goal))
+        for a, b in zip(result.path, result.path[1:]):
+            self.assertEqual(sum(x != y for x, y in zip(a, b)), 1)
+        self.map.block(2, 1, 2)
+        self.map.block(2, 2, 2)
+        self.assertEqual(planner.plan(start, goal, 11).state, 'HOLD')
+
     def test_blocked_route_with_observed_bypass(self):
         self.map.observed(0, 4, 0, 2, 2, 2)
         self.map.block(2, 0, 2)

@@ -12,6 +12,7 @@ import numpy as np
 
 from drone_sorting.mapping.depth_map import LocalDepthMap, MapSettings
 from drone_sorting.mapping.study_capture import CaptureReadiness, validate_configuration
+from drone_sorting.mapping.study_transport import transport_stride
 from drone_sorting.mapping.observations import rotate, vector
 from drone_sorting.mapping.study_geometry import AssemblyShape, StartupBay, check_sweep
 
@@ -189,17 +190,21 @@ def verify_physical_trace(physical, first, completed):
             raise ValueError('Physical capture trace failed')
 
 
-def replay_settings(map_radius=8., map_resolution=.25):
-    """Match the passive live study policy; dimensions remain explicit inputs."""
-    return MapSettings(resolution=map_resolution, radius=map_radius, pixel_stride=4,
-                       maximum_age=6, clear_range_evidence=True)
+def replay_settings(map_radius=8., map_resolution=.25, *, camera_stride=4, history_s=6, accelerated=False):
+    """Replay history is independent of the acquisition freshness check."""
+    return MapSettings(resolution=map_resolution, radius=map_radius, pixel_stride=camera_stride,
+                       maximum_age=history_s, clear_range_evidence=True, accelerated_rays=accelerated)
 
 
-def analyze(folder, map_radius=8., map_resolution=.25, clearance_output=None):
+def analyze(folder, map_radius=8., map_resolution=.25, clearance_output=None, *,
+            camera_stride=4, history_s=6, accelerated=False, transport_sampling=False, cylinder_survey=None):
     configuration, heads, records = read_completed_capture(folder)
+    strides = {name: transport_stride(head) if transport_sampling else camera_stride
+               for name, head in heads.items() if head['kind'] == 'camera'}
     first = records[0][1]
     readiness = CaptureReadiness(configuration, first['session'], first['reset_sequence'])
-    local = LocalDepthMap(replay_settings(map_radius, map_resolution))
+    local = LocalDepthMap(replay_settings(map_radius, map_resolution, camera_stride=camera_stride,
+                                          history_s=history_s, accelerated=accelerated))
     geometry_path = folder/'assembly-geometry.json'
     shape = AssemblyShape.from_capture(json.loads(geometry_path.read_text()), first['session'],
                                        first['reset_sequence'], first['loaded']) if geometry_path.exists() else None
@@ -219,7 +224,8 @@ def analyze(folder, map_radius=8., map_resolution=.25, clearance_output=None):
         states = None if record['kind'] == 'camera' else np.frombuffer(path.with_suffix('.states').read_bytes(), dtype='u1')
         # Offline replay validates acquisition; timing below includes capture cost only,
         # and does not pretend to measure live transport/planning/command latency.
-        observation = readiness.accept(record, samples, states, record['acquired_utc_s'], .5)
+        observation = readiness.accept(record, samples, states, record['acquired_utc_s'], .5,
+                                       camera_stride=strides.get(record['source'], 1))
         if record['loaded'] != first['loaded']:
             raise ValueError('Mixed attachment states need separate capture runs')
         local.integrate(observation, observation.stamp)
@@ -275,9 +281,18 @@ def analyze(folder, map_radius=8., map_resolution=.25, clearance_output=None):
             raise ValueError("Clearance export requires recorded assembly geometry")
         from study_clearance_export import export_clearance
         export_clearance(clearance_output, configuration, records, shape, local, now)
-    return dict(configuration=configuration['id'], session=first['session'],
-                configuration_sha256=hashlib.sha256((folder/"configuration.json").read_bytes()).hexdigest(),
-                map_settings=asdict(local.settings),
+    configuration_hash = hashlib.sha256((folder/"configuration.json").read_bytes()).hexdigest()
+    comparison = None
+    if cylinder_survey is not None:
+        if shape is None or not transport_sampling:
+            raise ValueError('Cylinder comparison requires assembly geometry and transport sampling')
+        from study_cylinder import compare
+        comparison = compare(
+            json.loads(cylinder_survey.read_text()), shape, final, local.grid_evidence(now),
+            map_resolution, configuration_hash)
+    report = dict(configuration=configuration['id'], session=first['session'],
+                configuration_sha256=configuration_hash,
+                map_settings=asdict(local.settings), camera_strides=strides,
                 reset_sequence=first['reset_sequence'], loaded=first['loaded'],
                 sources=sources, required_sources_ready_at_end=oldest is not None,
                 readiness_samples=ready_count, maximum_ready_required_age_s=maximum_ready_required_age,
@@ -292,6 +307,9 @@ def analyze(folder, map_radius=8., map_resolution=.25, clearance_output=None):
                 phase_counts=phase_counts, maneuver_screening=maneuver_checks,
                 scope='ideal geometric capture/replay and conservative maneuver screening; '
                       'no dynamic stop/admission, sensor technology validation or whole-job acceptance')
+    if comparison is not None:
+        report['cylinder_comparison'] = comparison
+    return report
 
 
 def main():
@@ -299,11 +317,19 @@ def main():
     parser.add_argument('folder', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--map-radius', type=float, default=8., help='Declared horizontal replay window radius in metres')
-    parser.add_argument('--map-resolution', type=float, default=.25, help='Declared replay voxel size in metres; live study uses 0.1')
+    parser.add_argument('--map-resolution', type=float, default=.25, help='Replay voxel size in metres')
+    sampling = parser.add_mutually_exclusive_group()
+    sampling.add_argument('--transport-sampling', action='store_true', help='Use each configured camera depth stride')
+    sampling.add_argument('--camera-stride', type=int, default=4, help='Pixel step on each axis of saved depth images')
+    parser.add_argument('--history-s', type=float, default=6, help='Offline map evidence lifetime in seconds')
+    parser.add_argument('--accelerated-rays', action='store_true', help='Require the Catkin native ray traversal kernel')
     parser.add_argument('--clearance-output', type=Path, help='Export actual required cells for measured-data inspection')
+    parser.add_argument('--cylinder-survey', type=Path, help='Compare unloaded v10 shapes using Unity survey JSON')
     parser.add_argument('--summary', action='store_true', help='Print compact results; --output still saves the complete report')
     args = parser.parse_args()
-    result = analyze(args.folder, args.map_radius, args.map_resolution, args.clearance_output)
+    result = analyze(args.folder, args.map_radius, args.map_resolution, args.clearance_output,
+                     camera_stride=args.camera_stride, transport_sampling=args.transport_sampling,
+                     history_s=args.history_s, accelerated=args.accelerated_rays, cylinder_survey=args.cylinder_survey)
     report = json.dumps(result, indent=2)
     if args.output:
         args.output.write_text(report+'\n')

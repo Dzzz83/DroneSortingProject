@@ -169,6 +169,26 @@ class DepthNavigationTests(unittest.TestCase):
         self.node.receive_status(FakeString(json.dumps(status)))
         self.assertIsNone(self.node.follower.status)
 
+    def test_first_stop_rejects_another_session_at_same_reset(self):
+        self.node.autonomous_goals = True
+        self.node.first_stop = True
+        self.node.session = 'current'
+        start, target = (0, 0, 1), (0, 5, 1)
+        self.node.update(start, start, target, 10, .01)
+        self.node.receive_path(FakePath([start, (0, .1, 1)]))
+        status = dict(state='READY', stamp=10, observation_stamp=10, session='previous',
+                      request_goal=target, goal=[0, .1, 1], reset_sequence=1)
+        self.node.receive_status(FakeString(json.dumps(status)))
+        self.assertEqual(self.node.update(start, start, target, 10.1, .01).state, 'HOLD')
+
+    def test_first_stop_accepts_only_one_axial_leg(self):
+        self.node.first_stop = True
+        self.node.receive_path(FakePath([(0, 0, 3), (0, .1, 3)]))
+        self.assertIsNotNone(self.node.follower.path)
+        for tail in [[(.01, .01, 3)], [(0, .1, 3), (0, .1, 3.1)]]:
+            self.node.receive_path(FakePath([(0, 0, 3), *tail]))
+            self.assertIsNone(self.node.follower.path)
+
     def test_contact_latches_until_reset(self):
         self.node.receive_course(FakeString('{"reset_sequence":1,"collision_observed":true}'))
         self.assertEqual(self.node.update((0,0,1),(0,0,1),(4,0,1),10,.01).reason,'contact_detected')

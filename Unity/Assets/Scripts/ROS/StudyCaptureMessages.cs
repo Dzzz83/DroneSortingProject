@@ -29,7 +29,9 @@ public static class StudyCaptureMessages
     {
         var record = acquisition.record;
         bool camera = record.kind == "camera";
-        int stride = camera ? 4 : 1;
+        int stride = camera ? acquisition.cameraStride : 1;
+        if (camera && stride != 2 && stride != 4)
+            throw new ArgumentException("Invalid camera depth stride.");
         int channels = camera ? 1 : 2;
         if (record.width < 1 || record.height < 1 || record.width % stride != 0 || record.height % stride != 0 ||
             acquisition.samples.Length != checked(record.width * record.height) ||

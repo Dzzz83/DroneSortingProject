@@ -28,6 +28,14 @@ class ControlLoopTests(unittest.TestCase):
         publisher.assert_not_called()
         adapter.return_value.run.assert_called_once_with()
 
+    def test_warehouse_hold_has_no_intent_subscription(self):
+        with patch.object(rospy, "get_param", return_value="warehouse_hold"), \
+                patch.object(rospy, "Publisher") as publisher, \
+                patch.object(rospy, "Subscriber") as subscriber:
+            create_motion_coordinator()
+        self.assertEqual([call.args[0] for call in publisher.call_args_list], ["/drone/flight_command"])
+        self.assertEqual([call.args[0] for call in subscriber.call_args_list], ["/drone/flight_state"])
+
     def test_invalid_profile_creates_no_transport(self):
         with patch.object(rospy, "get_param", return_value="invalid"), \
                 patch.object(rospy, "Publisher") as publisher, \
@@ -517,6 +525,31 @@ class ControlLoopTests(unittest.TestCase):
         node._update_depth_command(100)
         self.assertIsNotNone(node.trajectory_execution.pending_stop_command_number)
         self.assertEqual(node.command_position.x, .2)
+
+    def test_first_stop_is_session_bound_and_ramps_from_confirmed_stop(self):
+        node = self.smooth_controller()
+        node.surround = node.first_stop = True
+        node.depth_navigation.session = 'trial'
+        self.assertFalse(node._trajectory_ready(100))
+        node.trajectory_execution.receive_status(json.dumps(dict(
+            reset_sequence=1, sequence=1, stopped=True, stamp_ms=100000, session="trial",
+            queued_segments=0, position=dict(x=0, y=0, z=6))), 100, session="trial")
+        self.assertFalse(node._trajectory_ready(100))
+        self.assertTrue(node._trajectory_ready(100))
+        node.depth_navigation.local_goal = (.1, 0, 6)
+        node.depth_navigation.update.return_value = FollowDecision(
+            "MOVE", "approved_segment", (.000625, 0, 6), PathApproval(100, 100, 1))
+        node._update_depth_command(100)
+        packet = json.loads(node.trajectory_publisher.publish.call_args[0][0].data)
+        self.assertEqual(packet['session'], 'trial')
+        self.assertAlmostEqual(packet['speed'], .25/node.settings.update_rate)
+        node._stop_trajectory(now=100.01)
+        self.assertEqual(node.trial_speed, 0)
+        node.command_publisher.publish.assert_not_called()
+
+    def test_first_stop_requires_surround_and_ordered_execution(self):
+        with self.assertRaisesRegex(ValueError, "approved surround"):
+            self.controller(**{'~first_stop': True})
 
     def test_depth_movement_advances_command_after_position_or_trajectory_publication(self):
         for uses_trajectory in (False, True):

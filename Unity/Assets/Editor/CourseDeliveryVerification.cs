@@ -114,6 +114,7 @@ public static class CourseDeliveryVerification
         Debug.Log(boundedCapture ? "ROS_DELIVERY_BOUNDED_CAPTURE_COMPLETE" :
             passed ? "ROS_DELIVERY_VERIFICATION_PASS" : "ROS_DELIVERY_VERIFICATION_FAIL: " + failure);
         EditorApplication.isPlaying = false;
-        if (Application.isBatchMode) EditorApplication.Exit(passed || boundedCapture ? 0 : 1);
+        if (Application.isBatchMode || Environment.GetEnvironmentVariable("COURSE_CHECK_EXIT") == "1")
+            EditorApplication.Exit(passed || boundedCapture ? 0 : 1);
     }
 }

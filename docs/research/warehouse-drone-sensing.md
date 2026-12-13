@@ -94,6 +94,172 @@ returns and unobserved space. A missing optical return can be a sensing failure;
 it does not automatically establish an empty ray to maximum range. This is a
 required experiment contract, not a claim that every device uses the same encoding.
 
+## LiDAR scanning, ray gaps and current project suitability
+
+Substantive recheck: **2026-12-12**, after the vertical density experiment. This
+section answers how scanning works and which sensor families remain credible for
+our static warehouse drone with a rigidly carried package. It is research and
+source inspection, not implementation, a hardware purchase recommendation or a
+new physical acceptance result.
+
+### What a LiDAR measurement establishes
+
+Pulsed time-of-flight LiDAR emits light, measures the round-trip delay of a return,
+and calculates range as `distance = speed_of_light × delay / 2`. The measured
+range and calibrated direction locate a surface point. Other LiDAR technologies
+exist; this describes the pulsed ranging principle relevant here.
+[NOAA explanation](https://oceanservice.noaa.gov/geodesy/lidar.html).
+
+Range accuracy, angular sample spacing, field of view and revisit time are
+separate quantities. A precise distance to one object does not establish that a
+thin object between measurement directions was detected. A finite laser footprint
+is also not proof that its entire cross-section is empty before the reported
+return: partial hits and return selection need device-specific treatment. Our
+conservative mapper's measured-line rule is a policy, not a model of a continuously
+filled laser sheet. Keep invalid/missing returns distinct from measured free space.
+Ouster documents zero range for no detection; Livox warns that close thin/dark
+objects may be unreliable. These semantics preclude treating every missing real
+return as a clear maximum-range ray without a justified model.
+[Ouster firmware 3.2 range format](https://docs.ouster.com/sensor-docs/firmware/3.2/lidar-data),
+[Livox limits and specification notes](https://www.livoxtech.com/mid-360/specs).
+
+### A horizontal sweep still has discrete samples
+
+A rotating scanner traverses azimuth while recording discrete measurements. It
+does not measure every intervening angle. Ouster firmware 3.2 documents scans with
+finite column counts and per-column timestamps, plus 32/64/128 channels; its mode
+tables include 512×10, 1024×10 and 2048×10. Repeated sweeps can revisit approximately
+the same angular locations. Rotation alone does not imply intentional interlacing
+or guarantee that all persistent gaps disappear. A fixed angular grid can therefore
+be a useful simplified spinning-scanner model; repetition alone does not prove a
+bug. Timing, calibrated beam angles and spacing determine its fidelity.
+[Ouster firmware 3.2 data and modes](https://docs.ouster.com/sensor-docs/firmware/3.2/lidar-data).
+
+Livox MID-360 is a different case. Its April 2024 v1.2 manual describes
+non-repetitive scanning and increasing coverage with integration time, showing
+0.1/0.2/0.5/1-second examples. Its manufacturer-defined illuminated-FOV coverage
+approaches 70% at 0.5 seconds, not guaranteed complete coverage. That metric is
+not our required-free-voxel fraction or an independent obstacle-detection benchmark.
+The manual also describes average angular gaps; accumulation reduces them rather
+than making every point continuously observed.
+[MID-360 manual, printed pp. 3–4](https://terra-1-g.djicdn.com/851d20f7b9f64838a34cd02351370894/Livox/Livox_Mid-360_User_Manual_EN.pdf#page=5).
+
+A scan is acquired over time. Correct moving-drone registration needs acquisition
+poses at the relevant measurement times; treating a whole real scan as simultaneous
+can distort geometry. Ouster's column timestamps and SDK staggered representation
+make this temporal structure explicit. Densifying a stationary static scene for
+one second does not establish one-second-old evidence is suitable for a moving
+or changing scene. The existing [freshness report](sensing-freshness-budget.md)
+couples observation age, clearance and stopping; its contracts remain unchanged.
+[Ouster SDK 0.15.0](https://docs.ouster.com/sdk-docs/0.15.0/python/api/core.html),
+[PX4 v1.16 delay handling](https://docs.px4.io/v1.16/en/computer_vision/collision_prevention#delay-tuning).
+
+### What our current model represents
+
+Source inspection confirms that `StudySensorRig.Beam` depends only on head
+configuration, row and column. Each acquisition casts the full grid using one
+physics snapshot/stamp. It has no per-beam scan phase, calibrated hardware beam
+angles, real return-intensity/noise behavior or scan-time motion distortion.
+It is a generic instantaneous ideal range grid, not a validated Ouster or Livox.
+[Beam and acquisition implementation](../../Unity/Assets/Scripts/Sensors/StudySensorRig.cs),
+[current candidate configuration](../../ROS1/package/config/sensor_study/warehouse-three-lidar-housing-v1.json).
+
+Our 128 columns across 360° give 2.8125° horizontal spacing; 16 uniformly spaced
+layers across 90° give 5.625° vertical spacing. For two ideal directions separated
+by angle `a`, equal-range endpoints are separated by `2 × range × sin(a/2)`.
+These calculations are illustrative centre spacings, not guaranteed missed-object
+sizes, physical beam widths or exact voxel-traversal predictions:
+
+| Ideal sampling example | Angular spacing | Endpoint spacing at 2 m | At 5 m |
+| --- | ---: | ---: | ---: |
+| Current 128 horizontal columns, near horizontal | 2.8125° | 9.8 cm | 24.5 cm |
+| Current 16 vertical layers | 5.625° | 19.6 cm | 49.1 cm |
+| Illustrative 1024 horizontal columns, near horizontal | 0.3516° | 1.2 cm | 3.1 cm |
+
+Increasing vertical density alone leaves the coarse horizontal spacing unchanged.
+For MID-360, current manufacturer specifications list 200,000 first-return points/s,
+10 Hz typical output, vertical FOV −7° to +52°, 265 g and 6.5 W average. Our 128×16
+head has only 2,048 rays/acquisition, nominally 20,480/s if 10 Hz were achieved,
+90° symmetric vertical FOV and an assumed 150 g mass. Point rate is not a uniform
+angular resolution or guaranteed return count. Neither the geometry nor the
+sampling/mass assumptions reproduce MID-360, and rotating its mount transforms
+its actual asymmetric FOV. Exact timing/pattern and aperture geometry still need
+calibration or representative recorded data.
+[Livox specifications](https://www.livoxtech.com/mid-360/specs).
+
+The [completed 16/32 study](../verification.md#vertical-lidar-density-study--2026-12-12)
+establishes coverage/cost for that generic model and this implementation. It does
+not establish that a real 32-channel LiDAR is too slow or that LiDAR is unsuitable.
+The simulation's synchronous raycasts, transport, mapping and CPU inference are
+not hardware laser acquisition. Conversely, adopting a real scanner's much larger
+point budget could require substantial simulator/mapper work; fidelity does not
+automatically cure the measured freshness failures. The study's recommendation
+against promoting its 32-layer configuration remains valid for that workload.
+
+### Which sensing approach fits this drone?
+
+The following is an engineering assessment based on the sources and local
+constraints, not a new comparative flight benchmark:
+
+| Approach | Potential role in this project | Main condition or unresolved weakness |
+| --- | --- | --- |
+| Calibrated 3D LiDAR plus existing RGB/package depth | Credible main navigation/geometry candidate, including broad surrounding views | Finite vertical/near coverage and package/body shadows require mount assessment; point timing, return validity and compute budget must be represented |
+| Distributed stereo/active-stereo RGB-D views | Credible alternative for dense local geometry and manipulation views | Requires overlap/calibration and usable texture/illumination; invalid depth, near limits and inference/matching cost remain |
+| ToF depth camera or directional range heads | Complementary lower/side/near-field sensing where another head is obstructed | ToF has reflectance/multipath/interference limits; sparse zone sensors do not automatically prove full-volume clearance |
+| One 2D LiDAR alone | Useful planar baseline or complementary direction | A plane cannot establish clearance above/below it for rotors and the rigid package |
+
+Luxonis documents stereo matching, invalid depth and near-range configuration;
+its ToF comparison lists texture/occlusion limitations for stereo and reflective,
+transparent, interference and multipath issues for ToF. A depth image also has
+finite pixels and holes; it does not provide mathematically gap-free coverage.
+[Luxonis stereo](https://docs.luxonis.com/hardware/platform/depth/configuring-stereo-depth),
+[Luxonis ToF](https://docs.luxonis.com/hardware/platform/depth/ToF-depth).
+
+Both main families have aerial precedents: Flyability describes LiDAR plus VIO on
+its indoor inspection drone, while Skydio specifies six top/bottom navigation
+cameras. These are vendor-described architectures, not independent proof that
+either solves our rigid-load pickup/delivery job or is superior on common tests.
+[Flyability Elios 3](https://www.flyability.com/elios-3),
+[Skydio X10 navigation cameras](https://www.skydio.com/x10/technical-specs).
+
+### Recommendation and evidence required before selection
+
+Latest user clarification: the acceptance target is a full delivery in the actual
+TwoWarehouseDelivery Unity scene. Cell size need only provide enough detail for
+reliable obstacle avoidance and usable passages; 10 cm is not a validated design
+requirement. Sensor fidelity and map resolution must be evaluated together, then
+judged through recognition, actual pickup, loaded travel, placement and withdrawal.
+The completed density study evaluated both 10/25 cm grids, but did not select
+a mission resolution or demonstrate full delivery. See [mission acceptance](../PLAN.md#mission-acceptance-for-follow-up-work).
+
+The user's subsequent decision selects **surround RGB-D in place of LiDAR** for
+the simulated delivery task. Add drone-mounted sensors, preferably RGB-D cameras,
+to cover blind views and observe around body/gear/load occlusion. Determine the
+layout and clearance-cell size through course coverage, performance and full
+delivery checks. Real-camera material/texture limitations and hardware selection
+are out of scope for now. Preserve the package-recognition view. This is a chosen
+engineering direction, not a demonstrated performance gain or completed migration;
+see [the current plan](../PLAN.md#agreed-direction-for-the-long-running-task).
+The broader sensor-family comparison above remains research background.
+
+For any future LiDAR work outside the selected RGB-D direction, specify a candidate's actual angular
+sampling over the permitted time window, minimum target size and distance, near
+and vertical coverage, mount/load occlusion, and full processing/stop budget.
+Use representative recorded point clouds/official timing or an explicitly bounded
+physical model. Validate smallest relevant posts/rack edges, high/low obstacles,
+dark/glossy/transparent challenges and loaded/unloaded boundary poses. Test the
+whole swept assembly, not just point-cloud appearance or total free-cell count.
+Sensor scan motion and safely admitted aircraft motion are distinct; do not rotate
+the aircraft through unknown space to obtain initial evidence.
+
+A defensible simulated model need not reproduce every photon, but must represent
+the sampling, time, range and failure mechanisms material to the task and state
+what it omits. Keep unknown-space blocking, endpoint reserve and physical shadows;
+do not add arbitrary angular offsets, cone filling or free-volume exemptions just
+to obtain clearance. No new scan algorithm, configuration or acceptance change
+was implemented by this research. The later RGB-D direction is recorded separately
+above; its implementation and mission acceptance remain pending.
+
 ## How other drones place their sensors
 
 These examples establish documented layouts and purposes. They do not demonstrate
@@ -347,7 +513,9 @@ layout examples; RealSense, Luxonis, ST, Ouster, Hokuyo, TI and MaxBotix provide
 modality/specification detail. Kalibr provides calibration guidance. Maersk's
 account bounds what the warehouse deployment example actually establishes.
 
-Initially researched: **2026-12-09**. External sources inspected on that date;
+Initially researched: **2026-12-09**. Last substantive recheck: **2026-12-12**
+for LiDAR scan semantics, model fidelity and sensor-family suitability. Original
+external sources were inspected on the initial date;
 older paper/specification dates are preserved where they affect interpretation.
 Local context: Unity 6000.6.0f1, ROS 1 Noetic, assumed 4 kg aircraft and 1 kg rigidly
 attached package. Documentation/source inspection only; no new runtime result.

@@ -47,6 +47,7 @@ public class DroneCameraPublisher : MonoBehaviour
     [SerializeField, Min(0.001f)] private float minimumDepth = 0.2f;
     [SerializeField, Min(0.002f)] private float maximumDepth = 15f;
 
+    readonly RenderedCaptureScheduler captureScheduler = new RenderedCaptureScheduler();
     private ROSConnection ros;
     private DroneRgbCamera sensor;
     private RgbDepthCapture capture;
@@ -77,19 +78,38 @@ public class DroneCameraPublisher : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (ros == null || !ros.HasConnectionThread || ros.HasConnectionError) return;
+        if (captureScheduler.IsPending || ros == null || !ros.HasConnectionThread || ros.HasConnectionError) return;
         double now = Time.unscaledTimeAsDouble;
         bool packageDue = requested && now >= nextPackageTime;
         bool clearanceDue = clearanceRequested && now >= nextClearanceTime;
         if (!packageDue && !clearanceDue) return;
 
-        // Independent deadlines, no catch-up bursts. One physical capture serves
-        // both consumers when due together; navigation does not read back RGB.
+        var course = GetComponent<WarehouseCourse>();
+        int reset = course.ResetSequence;
+        // Resources/mounts are prepared in LateUpdate, before normal GPU scene processing.
+        try
+        {
+            if (capture == null) capture = new RgbDepthCapture(sensor, minimumDepth, maximumDepth);
+            captureScheduler.Queue(PublishCapture,
+                () => isActiveAndEnabled && course.ResetSequence == reset &&
+                    ros.HasConnectionThread && !ros.HasConnectionError,
+                CaptureFailed);
+        }
+        catch (Exception error) { CaptureFailed(error); }
+    }
+
+    void PublishCapture()
+    {
+        // Recompute both consumers at acquisition: another deadline may have
+        // elapsed while waiting, and should share this render/readback.
+        double now = Time.unscaledTimeAsDouble;
+        bool packageDue = requested && now >= nextPackageTime;
+        bool clearanceDue = clearanceRequested && now >= nextClearanceTime;
+        if (!packageDue && !clearanceDue) return;
         if (packageDue) nextPackageTime = now + 1.0 / framesPerSecond;
         if (clearanceDue) nextClearanceTime = now + .2;
         try
         {
-            if (capture == null) capture = new RgbDepthCapture(sensor, minimumDepth, maximumDepth);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var stamp = DroneCameraMessages.UtcStamp();
             Vector3 dronePosition = transform.position;
@@ -121,16 +141,18 @@ public class DroneCameraPublisher : MonoBehaviour
                     new StringMsg(JsonUtility.ToJson(geometry)));
             }
         }
-        catch (Exception exception)
-        {
-            Debug.LogException(exception, this);
-            // Fail visibly once instead of repeatedly stalling the main thread.
-            enabled = false;
-        }
+        catch (Exception exception) { CaptureFailed(exception); }
+    }
+
+    void CaptureFailed(Exception exception)
+    {
+        Debug.LogException(exception, this);
+        enabled = false;
     }
 
     private void OnDisable()
     {
+        captureScheduler.Cancel();
         capture?.Dispose();
         capture = null;
     }

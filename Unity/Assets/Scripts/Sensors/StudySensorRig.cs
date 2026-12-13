@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using DroneDelivery;
 using UnityEngine;
+using UnityEngine.Rendering.HighDefinition;
 
 /// <summary>Opt-in study acquisition. No ROS subscriptions or flight authority.</summary>
 public sealed class StudySensorRig : IDisposable
@@ -33,10 +34,12 @@ public sealed class StudySensorRig : IDisposable
     [Serializable] public sealed class Head
     {
         public string id, kind;
+        public string housing_model;
         public bool required;
         public Vector3 mount_position;
         public Quaternion mount_rotation;
         public int width, height;
+        public int depth_stride; // Omitted in older camera configs, defaulting to four on the wire.
         public float horizontal_fov_degrees, vertical_fov_degrees;
         public float minimum_range, maximum_range, interval_seconds;
         // Assumed complete sensor+housing mass, represented by the uniform housing box.
@@ -47,6 +50,8 @@ public sealed class StudySensorRig : IDisposable
         {
             float norm = mount_rotation.x * mount_rotation.x + mount_rotation.y * mount_rotation.y +
                 mount_rotation.z * mount_rotation.z + mount_rotation.w * mount_rotation.w;
+            if (depth_stride != 0 && (kind != "camera" || (depth_stride != 2 && depth_stride != 4)))
+                throw new ArgumentException("Invalid camera depth stride for " + id);
             if (!SafeId(id) || (kind != "camera" && kind != "lidar" && kind != "tof") ||
                 !FlightMath.Finite(mount_position) || !float.IsFinite(norm) || Mathf.Abs(norm - 1) > .001f ||
                 width < 1 || height < 1 || (long)width * height > 1000000 ||
@@ -58,6 +63,7 @@ public sealed class StudySensorRig : IDisposable
                 horizontal_fov_degrees <= 0 || horizontal_fov_degrees > (kind == "lidar" ? 360 : 170) ||
                 vertical_fov_degrees <= 0 || vertical_fov_degrees >= 170)
                 throw new ArgumentException("Invalid study head " + id);
+            StudyMassProperties.HousingCenterFor(this); // Validate the selected physical model too.
             if (kind == "camera")
             {
                 float expected = 2 * Mathf.Atan(Mathf.Tan(horizontal_fov_degrees * Mathf.Deg2Rad / 2) * height / width) * Mathf.Rad2Deg;
@@ -86,6 +92,7 @@ public sealed class StudySensorRig : IDisposable
 
     public sealed class Acquisition
     {
+        public int cameraStride = 4;
         public Record record;
         public float[] samples;
         public byte[] states;
@@ -125,14 +132,7 @@ public sealed class StudySensorRig : IDisposable
             {
                 var sensor = new Sensor { head = head, mount = new GameObject("Study_" + head.id) };
                 sensors.Add(sensor);
-                sensor.mount.transform.SetParent(handling.transform, false);
-                sensor.mount.transform.SetLocalPositionAndRotation(head.mount_position, head.mount_rotation);
-                // Declared ideal housing behind the aperture; participates in self shadows.
-                var housing = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                housing.name = "StudyHousing";
-                housing.transform.SetParent(sensor.mount.transform, false);
-                housing.transform.localPosition = StudyMassProperties.HousingCenter;
-                housing.transform.localScale = StudyMassProperties.HousingSize;
+                ConfigureHousing(sensor.mount.transform, handling.transform, head);
                 if (head.kind == "camera")
                 {
                     sensor.camera = sensor.mount.AddComponent<DroneRgbCamera>();
@@ -145,6 +145,38 @@ public sealed class StudySensorRig : IDisposable
             course.RefreshFlightColliders();
         }
         catch { Dispose(); throw; }
+    }
+
+    public void ConfigureDepthOnlyViews(string rgbSource)
+    {
+        // The metric pass reads opaque depth before transparents. Keep the RGB
+        // view's lighting and every camera's lens, clipping and depth pass intact.
+        var effects = new[] { FrameSettingsField.ShadowMaps, FrameSettingsField.SSAO,
+            FrameSettingsField.SSGI, FrameSettingsField.Volumetrics, FrameSettingsField.Postprocess };
+        foreach (var sensor in sensors)
+        {
+            if (sensor.camera == null || sensor.head.id == rgbSource) continue;
+            var data = sensor.camera.GetComponent<HDAdditionalCameraData>();
+            data.customRenderingSettings = true;
+            foreach (var effect in effects)
+            {
+                data.renderingPathCustomFrameSettings.SetEnabled(effect, false);
+                data.renderingPathCustomFrameSettingsOverrideMask.mask[(uint)effect] = true;
+            }
+        }
+    }
+
+    // The offline course evaluator needs identical mounts without rendering cameras.
+    public static void ConfigureHousing(Transform mount, Transform root, Head head)
+    {
+        mount.SetParent(root, false);
+        mount.SetLocalPositionAndRotation(head.mount_position, head.mount_rotation);
+        // Physical casing participates in sensing, collision and clearance.
+        var housing = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        housing.name = "StudyHousing";
+        housing.transform.SetParent(mount, false);
+        housing.transform.localPosition = StudyMassProperties.HousingCenterFor(head);
+        housing.transform.localScale = StudyMassProperties.HousingSize;
     }
 
     public static bool SafeId(string value)
@@ -186,6 +218,13 @@ public sealed class StudySensorRig : IDisposable
         var stamp = DroneCameraMessages.UtcStamp();
         double started = DroneTelemetryPublisher.UtcSeconds();
         Transform mount = sensor.mount.transform;
+        // Cameras describe the rendered visual pose. Range queries must instead
+        // share one current physics snapshot with their metadata and self bounds.
+        var physics = head.kind == "camera" ? null : new StudyPhysicsSnapshot(handling);
+        Vector3 rootPosition = physics == null ? handling.transform.position : physics.Position;
+        Quaternion bodyRotation = physics == null ? handling.transform.rotation : physics.Rotation;
+        Vector3 sourcePosition = physics == null ? mount.position : rootPosition + bodyRotation * head.mount_position;
+        Quaternion sourceRotation = physics == null ? mount.rotation : bodyRotation * head.mount_rotation;
         var record = new Record {
             configuration = configuration.id, source = head.id, kind = head.kind,
             rgb_encoding = includeRgb ? "rgb8" : "",
@@ -195,10 +234,12 @@ public sealed class StudySensorRig : IDisposable
             seconds = stamp.sec, nanoseconds = stamp.nanosec,
             acquired_utc_s = stamp.sec + stamp.nanosec / 1e9, simulation_time_s = Time.timeAsDouble,
             width = head.width, height = head.height,
-            root = DroneRosFrames.ToRosWorld(handling.transform.position),
-            body_rotation = DroneRosFrames.ToRosBodyRotation(handling.transform.rotation),
+            root = DroneRosFrames.ToRosWorld(rootPosition),
+            body_rotation = DroneRosFrames.ToRosBodyRotation(bodyRotation),
             loaded = handling.HasPackage,
-            self_geometry = handling.GetComponent<DroneCameraPublisher>().CaptureSelfGeometry(stamp)
+            self_geometry = physics == null
+                ? handling.GetComponent<DroneCameraPublisher>().CaptureSelfGeometry(stamp)
+                : physics.CaptureSelfGeometry(handling, stamp)
         };
         float[] samples;
         byte[] states = null;
@@ -221,15 +262,15 @@ public sealed class StudySensorRig : IDisposable
         {
             samples = new float[head.width * head.height];
             states = new byte[samples.Length];
-            bool inside = Physics.OverlapSphere(mount.position, .001f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore).Length != 0;
+            bool inside = Physics.OverlapSphere(sourcePosition, .001f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore).Length != 0;
             for (int row = 0; row < head.height; row++)
             for (int column = 0; column < head.width; column++)
             {
                 int sample = row * head.width + column;
                 if (inside) continue;
                 Vector3 optical = Beam(head, row, column);
-                Vector3 direction = mount.rotation * new Vector3(optical.x, -optical.y, optical.z);
-                if (Physics.Raycast(mount.position, direction, out RaycastHit hit, head.maximum_range,
+                Vector3 direction = sourceRotation * new Vector3(optical.x, -optical.y, optical.z);
+                if (Physics.Raycast(sourcePosition, direction, out RaycastHit hit, head.maximum_range,
                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 {
                     if (hit.distance < head.minimum_range) continue;
@@ -241,10 +282,12 @@ public sealed class StudySensorRig : IDisposable
                 else { samples[sample] = head.maximum_range; states[sample] = 2; }
             }
         }
-        record.position = DroneRosFrames.ToRosWorld(mount.position);
-        record.rotation = Quaternion.LookRotation(DroneRosFrames.ToRosWorld(mount.forward), DroneRosFrames.ToRosWorld(-mount.up));
+        record.position = DroneRosFrames.ToRosWorld(sourcePosition);
+        record.rotation = Quaternion.LookRotation(DroneRosFrames.ToRosWorld(sourceRotation * Vector3.forward),
+            DroneRosFrames.ToRosWorld(sourceRotation * Vector3.down));
         record.capture_ms = (DroneTelemetryPublisher.UtcSeconds() - started) * 1000;
-        return new Acquisition { record = record, samples = samples, states = states, rgb = rgb };
+        return new Acquisition { cameraStride = head.depth_stride == 0 ? 4 : head.depth_stride,
+            record = record, samples = samples, states = states, rgb = rgb };
     }
 
     public static void Save(Acquisition acquisition, string folder)

@@ -22,6 +22,8 @@ public sealed class PhysicsVerificationSession
     public void Begin(bool physicsProfile)
     {
         if (SessionState.GetBool(key, false)) throw new InvalidOperationException("Verification is already running.");
+        if (PhysicsFlightProfile.WarehouseHold)
+            throw new InvalidOperationException("Deselect warehouse HOLD before starting a separate verification fixture.");
         resetState();
         SessionState.SetBool(key + ".PreviousProfile", SessionState.GetBool("Drone.PhysicsBench", false));
         SessionState.SetBool(key + ".PreviousWarehouse", SessionState.GetBool("Drone.PhysicsWarehouse", false));

@@ -24,18 +24,29 @@ public static class PhysicsFlightVerification
     [Serializable] class Measurements { public List<BrakeMeasurement> braking; }
     static string Output => Environment.GetEnvironmentVariable("PHYSICS_OUTPUT") ?? "../ROS1/build/physics-verification/implementation";
 
+    [MenuItem("Drone Delivery/Flight Profile/Warehouse HOLD (next Play)")]
+    public static void SelectWarehouseHold()
+    {
+        SelectProfile(false, true);
+    }
+
+    static void SelectProfile(bool bench, bool hold)
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play before changing profile.");
+        SessionState.SetBool("Drone.PhysicsBench", bench);
+        SessionState.SetBool("Drone.WarehouseHold", hold);
+    }
+
     [MenuItem("Drone Delivery/Flight Profile/Physics Bench (next Play)")]
     public static void SelectPhysics()
     {
-        if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play before changing profile.");
-        SessionState.SetBool("Drone.PhysicsBench", true);
+        SelectProfile(true, false);
         Debug.Log("Selected physics_bench for next Play; clear area at Unity (-200,10,-200).");
     }
     [MenuItem("Drone Delivery/Flight Profile/Legacy (next Play)")]
     public static void SelectLegacy()
     {
-        if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play before changing profile.");
-        SessionState.SetBool("Drone.PhysicsBench", false);
+        SelectProfile(false, false);
         Debug.Log("Selected legacy kinematic flight for next Play.");
     }
 

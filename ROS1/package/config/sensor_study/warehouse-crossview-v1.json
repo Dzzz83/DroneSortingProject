@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "id": "warehouse-crossview-v1",
+  "sources": [
+    {
+      "id": "package-view",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0.95,
+        "y": -0.6,
+        "z": 0.5
+      },
+      "mount_rotation": {
+        "x": 0.5,
+        "y": 0,
+        "z": 0,
+        "w": 0.8660254037844386
+      },
+      "width": 800,
+      "height": 600,
+      "horizontal_fov_degrees": 124.58707264740345,
+      "vertical_fov_degrees": 110,
+      "minimum_range": 0.2,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    },
+    {
+      "id": "top-front",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": 0.65,
+        "z": -1.25
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 0.0,
+        "z": 0,
+        "w": 1.0
+      },
+      "width": 256,
+      "height": 256,
+      "horizontal_fov_degrees": 150,
+      "vertical_fov_degrees": 150,
+      "minimum_range": 0.1,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    },
+    {
+      "id": "top-back",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 0,
+        "y": 0.65,
+        "z": 1.25
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 1.0,
+        "z": 0,
+        "w": 6.123233995736766e-17
+      },
+      "width": 256,
+      "height": 256,
+      "horizontal_fov_degrees": 150,
+      "vertical_fov_degrees": 150,
+      "minimum_range": 0.1,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    },
+    {
+      "id": "bottom-left",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": -1.2,
+        "y": -0.85,
+        "z": 0
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": 0.7071067811865475,
+        "z": 0,
+        "w": 0.7071067811865476
+      },
+      "width": 256,
+      "height": 256,
+      "horizontal_fov_degrees": 150,
+      "vertical_fov_degrees": 150,
+      "minimum_range": 0.1,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    },
+    {
+      "id": "bottom-right",
+      "kind": "camera",
+      "required": true,
+      "mount_position": {
+        "x": 1.2,
+        "y": -0.85,
+        "z": 0
+      },
+      "mount_rotation": {
+        "x": 0,
+        "y": -0.7071067811865475,
+        "z": 0,
+        "w": 0.7071067811865476
+      },
+      "width": 256,
+      "height": 256,
+      "horizontal_fov_degrees": 150,
+      "vertical_fov_degrees": 150,
+      "minimum_range": 0.1,
+      "maximum_range": 15,
+      "interval_seconds": 0.2,
+      "mass_kg": 0.12
+    }
+  ]
+}

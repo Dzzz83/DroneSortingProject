@@ -69,6 +69,43 @@ public static class StudyModelVerification
                 catch (ArgumentException) { refused = true; }
                 Require(refused, "Invalid tensor blocks model composition");
             }
+            // Independent below-aperture vectors: the 0.1 kg casing centre is
+            // one metre above the 4 kg aircraft. Rotation is checked separately.
+            reference.inertia = new Vector3(1.6f, 2.4f, 1.6f);
+            reference.inertiaRotation = Quaternion.identity;
+            head.kind = "lidar";
+            head.housing_model = "below_aperture_box_v1";
+            head.mount_position = new Vector3(0, 1.04f, 0);
+            UnityEngine.Object.DestroyImmediate(composed);
+            composed = StudyMassProperties.Compose(reference, configuration);
+            Require(Vector3.Distance(composed.centerOfMass, new Vector3(0, 1f / 41, 0)) < 1e-6,
+                "Below-aperture casing weighted COM");
+            actual = StudyMassProperties.Tensor(composed.inertia, composed.inertiaRotation);
+            expected = new double[,] { { 1.697587642, 0, 0 }, { 0, 2.400133333, 0 }, { 0, 0, 1.697694309 } };
+            for (int row = 0; row < 3; row++)
+            for (int column = 0; column < 3; column++)
+                Require(Math.Abs(actual[row, column] - expected[row, column]) < 1e-6, "Below-aperture independent tensor");
+            head.mount_position = new Vector3(-1.04f, 0, 0);
+            head.mount_rotation = Quaternion.Euler(0, 0, 90);
+            UnityEngine.Object.DestroyImmediate(composed);
+            composed = StudyMassProperties.Compose(reference, configuration);
+            Require(Vector3.Distance(composed.centerOfMass, new Vector3(-1f / 41, 0, 0)) < 1e-6,
+                "Rotated below-aperture casing weighted COM");
+            actual = StudyMassProperties.Tensor(composed.inertia, composed.inertiaRotation);
+            expected = new double[,] { { 1.600133333, 0, 0 }, { 0, 2.497587642, 0 }, { 0, 0, 1.697694309 } };
+            for (int row = 0; row < 3; row++)
+            for (int column = 0; column < 3; column++)
+                Require(Math.Abs(actual[row, column] - expected[row, column]) < 1e-6, "Rotated below-aperture independent tensor");
+            foreach (string model in new[] { "unknown", "below_aperture_box_v1" })
+            {
+                head.housing_model = model;
+                head.kind = "tof";
+                bool refused = false;
+                try { configuration.Validate(); }
+                catch (ArgumentException) { refused = true; }
+                Require(refused, "Unsupported housing model/kind is rejected");
+            }
+            head.housing_model = null;
             head.mass_kg = 0;
             bool rejected = false;
             try { var invalid = StudyMassProperties.Compose(reference, configuration); UnityEngine.Object.DestroyImmediate(invalid); }

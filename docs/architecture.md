@@ -4,6 +4,58 @@ ROS owns mission decisions and movement; Unity owns physical execution, sensing
 and package mechanics. The optional dashboard has no movement authority. Source
 paths in code spans are relative to the repository root.
 
+## Ideal local occupancy profile — proposed
+
+**Agreed direction, 2026-12-13; not implemented.** This opt-in profile replaces
+obstacle sensing with collider-derived local occupancy. Unity produces obstacle
+observations and independently checks physical execution. ROS owns map updates,
+route search, full-envelope clearance, mission logic and commands. The existing
+workflow contracts below continue to describe their named profiles.
+
+The initial snapshot covers 8 m X × 8 m Y × 6 m Z with 0.25 m cells
+(32 × 32 × 24), requested at 10 Hz. Use ROS warehouse coordinates
+`(Unity x, Unity z, Unity y)` metres, Z up. Keep a fixed world lattice with a
+snapped rolling window near the drone, publishing exact origin and dimensions.
+A cell intersecting obstacle geometry is occupied; the complete remaining local
+volume is explicitly free, including behind walls. Exclude owned aircraft/gripper
+and the actually attached package only. Resting/released packages remain obstacles;
+nonphysical triggers and markings are excluded. This is ideal simulated occupancy,
+not camera or LiDAR visibility. Conservative collider overlap must account for
+thin surfaces, mesh interiors and boundaries.
+
+The proposed complete snapshot needs frame, lattice origin, resolution, dimensions,
+state encoding/index order, acquisition timestamp, sequence, session and reset.
+Topic names, ROS message type and binary layout are not yet implemented; freeze
+both sides in PLAN stage 1. Use the existing ROS-TCP connection. ROS derives
+distances; a per-cell distance array and global scene export are unnecessary.
+Unity never selects routes or supplies diagnostic waypoints. The dashboard map
+remains display-only; this publisher is an explicit, separate navigation input.
+
+ROS replaces states within a valid complete snapshot, retains session-local static
+knowledge for search and authorizes only stopping sweeps covered by fresh free
+occupancy. Outside the window is unknown. Reject stale, malformed, incomplete,
+out-of-order or wrong-run input and hold on loss of usable evidence. Retained
+map knowledge does not grant fresh motion approval. Preserve initial 0.5 s
+observation/0.35 s plan limits, 0.25 m command lead and 200 ms maximum segment
+lifetime, then measure achieved timing and stopping bounds without relaxing them.
+Reset clears map/routes; load/geometry changes invalidate approvals. Direct
+occupancy is not ray evidence: do not import depth endpoint reserves, camera
+health gates or validated-current-clearance exemptions into its adapter.
+
+First acceptance uses a real fixture-attached load and kinematic fixed-heading
+axial travel from A to B; validate actual loaded rectangular geometry plus the
+0.25 m margin and independent Unity sweeps. Later visual pickup keeps a downward
+RGB-D camera and YOLO. ROS knows only the pickup-area goal, then derives the
+package position from matched RGB/depth, calibration and acquisition pose.
+Occupancy supports approach clearance; it does not replace grasp-depth measurement.
+Attachment/release remain actual package operations with same-run feedback.
+Scoped intended-contact handling is required for grasp/support/placement phases.
+
+See [PLAN](PLAN.md) for implementation sequence and failure checks. The loaded
+fixture, fixed-altitude feasibility, B goal, numeric tolerances and wire format
+must be finalized before integrated acceptance. No new topic or command is
+supported by this documentation change.
+
 ## Component ownership
 
 See the [project context index](project_context.md#ros-components-and-tests) for
@@ -262,8 +314,8 @@ only declared sensor rays into the finite-history map. `StudyCaptureMessages` an
 `StudyCapturePublisher` send native sampled images and metadata through the existing
 ROS-TCP connection. `mapping/study_transport.py` pairs exact source frame/stamp
 identities into bounded per-head slots. ROS rewrites Image header sequences;
-source ordering comes from capture metadata. The passive `nodes/study_mapping.py`
-keeps 0.1 m resolution and records its declared local window (horizontal radius
+source ordering comes from capture metadata. In passive mode, `nodes/study_mapping.py`
+defaults to 0.1 m resolution and records its declared local window (horizontal radius
 parameter default 8 m, vertical radius 3 m) in status. Changing window size
 changes available evidence and requires separate coverage/timing evaluation.
 Its opt-in `accelerated_rays` backend calls the Catkin-built
@@ -278,8 +330,8 @@ movement publisher or admission authority. An opt-in same-camera RGB stream and
 requires exact RGB/depth/metadata acquisition identity, retaining original source
 sequence/stamp independently of ROS topic counters. Pixel boxes are bounded and
 rechecked for freshness at publication; source expiry/setup changes hold health.
-There is no study 3D localization or grasp/movement consumer yet. Production fixed-mount
-decoders above retain their validation and supported launch behavior.
+Passive `study_mapping.launch` publishes no package candidates or navigation plans.
+Production fixed-mount decoders retain their existing validation.
 
 `StudyGeometryAudit` exports conservative body-relative collider boxes, including
 rotor regions, gripper, housings and the jointed load. Replay's `AssemblyShape`
@@ -385,6 +437,35 @@ volume scans, otherwise the accepted observation age). Course observations
 supply reset identity and attachment state. Attachment selects the unloaded or
 carried planner envelope; package positions and course obstacle geometry are not
 perception inputs for mapping or route selection.
+
+### Kinematic surround trial
+
+The [opt-in course launch](operations.md#kinematic-surround-trials) runs the
+combined mission and controller with one endpoint. Unity `KinematicSurround`
+disables legacy sensor publishers and local flight, installs rotor, fitting,
+gripper and camera geometry, and publishes the unloaded setup and captures.
+The setup pins the configuration hash, session, reset and load state.
+The course detection node uses `StudyRgbTransport.take_rgbd` and scales boxes
+and intrinsics to the sampled depth grid. It publishes visible surfaces and
+grasp estimates on `/drone/package_candidates` separately from pixel diagnostics.
+
+By default the controller requests STOP and publishes the mission goal for
+screening. With `first_stop:=true`, the mapper can publish a warehouse-frame
+path and status on `/drone/local_planner/{path,status}`. It uses fresh session and reset-matched
+`/drone/trajectory_status` positions to track the confirmed envelope.
+Unity checks initial physical overlap and each applied displacement.
+ROS requires observed margins initially. It then subtracts the current
+validated boxes from the continuous stopping sweep before testing unknown
+cells. Occupied cells anywhere in the sweep block. The record belongs to
+one static, unloaded setup. No free cells are written into the map.
+
+The controller consumes one axial leg at a time. Only `MotionController`
+publishes commands. Unity requires a matching session, a STOP before restart,
+an exact connector and unchanged axis and sign in a chain. ROS waits for
+matching stopped feedback with an empty queue. The 0.1 m/s cap, 2 cm queue
+and command expiry apply to all movement variants. See the
+[trial limits](operations.md#kinematic-surround-trials). The live approach
+does not execute detours, precise positioning or loaded motion.
 
 ## Dashboard telemetry and transport
 

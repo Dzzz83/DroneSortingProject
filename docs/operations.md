@@ -4,6 +4,26 @@ Use the [README](../README.md) for a quick start. This reference retains the
 detailed workflow variants, tuning and dashboard operations. All source paths
 in code spans and shell commands are relative to the repository root.
 
+## Ideal occupancy navigation — planned
+
+The [active plan](PLAN.md) first targets loaded A-to-B obstacle avoidance with a
+real package attached by fixture setup, without pickup/drop-off. Unity will report
+local collider occupancy (initially 8 × 8 × 6 m, 0.25 m cells, requested 10 Hz).
+ROS will map, plan and command; no obstacle camera or YOLO is needed for this first
+milestone. Later pickup uses the downward RGB-D/YOLO path from a known area hover.
+
+**No launcher/profile for this workflow exists yet.** Commands below still run
+existing workflows; `kinematic_surround.launch` is the historical eight-camera
+unloaded experiment. Do not use it as an occupancy or loaded navigation launcher.
+New operation instructions must be added after both sides of the interface and
+the loaded fixture are implemented and verified.
+
+Before a future trial: validate loaded startup clearance, select the matching
+Unity/ROS profile, use one endpoint and command publisher, choose a new ignored
+evidence directory and record grid configuration, goal, geometry, timing and
+physical outcomes. Stop competing profiles first. Fixture attachment is not a
+successful autonomous pickup. Preserve existing launchers and evidence.
+
 For force-driven flight, use the separate [reference physics bench](physics-flight.md#selection-and-operation).
 Select its Unity profile before Play and launch `physics_demo.launch` in Noetic;
 the normal demo launchers continue to select legacy movement. The bench starts
@@ -194,6 +214,73 @@ inside B with no reported contacts. That fixture checked transport and package
 mechanics; the later detector-guided autonomous deliveries are recorded under
 [current status](../README.md#current-status-and-limitations).
 [Verification details](../Unity/TWO_WAREHOUSE.md#repeatable-verification).
+
+## Kinematic surround trials
+
+The experimental profile starts the combined mission at the saved course pose.
+The default trial holds for sensor and planning measurements. A separate bounded
+trial permits 10 cm toward the observation goal. The longer options below
+also stop before pickup. Unity and ROS both select eight-camera v10 and
+check setup identity. Leave the other demo, physics and study launchers
+stopped. Use a fresh ROS graph and Play session per run. The configured
+Catkin workspace must include
+the native ray traversal module.
+
+Start the detector from the repository root on the host.
+
+```bash
+OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 ROS1/build/detector-venv/bin/python ROS1/tools/detector.py \
+  --weights ROS1/models/package_detector.pt --device cpu --confidence 0.25 --image-size 320 --context-scale 1.0
+```
+
+In Noetic, from the same checkout, run the following.
+
+```bash
+source /opt/ros/noetic/setup.bash
+source ROS1/build/linux-camera-workspace/devel/setup.bash
+export ROS_MASTER_URI=http://127.0.0.1:11311 ROS_IP=127.0.0.1
+roslaunch drone_sorting kinematic_surround.launch
+```
+
+Start the rendered editor from another host terminal. Save any previous
+`Unity/Library/ros-delivery-verification.jsonl` before running. The verifier
+replaces it, enters Play for up to 30 seconds and exits this editor.
+
+```bash
+DRONE_FLIGHT_PROFILE=kinematic_surround COURSE_CHECK_EXIT=1 \
+  "$HOME/Unity/Hub/Editor/6000.6.0f1/Editor/Unity" -projectPath "$PWD/Unity" \
+  -executeMethod CourseDeliveryVerification.BeginProfile -logFile "$PWD/Unity/Library/surround.log"
+```
+
+For the first stop, append `first_stop:=true` to roslaunch and set
+`DRONE_FLIGHT_PROFILE=kinematic_first_stop` on the editor command.
+Choose at most one extension in addition to those first-stop settings.
+
+| Trial | Extra roslaunch argument | Extra Unity environment setting | Verifier method |
+| --- | --- | --- | --- |
+| Second 10 cm after seven seconds stopped | `second_stop:=true` | `DRONE_SECOND_STOP=1` | `CourseDeliveryVerification.BeginProfile` |
+| Rolling 10 cm approvals toward observation, up to 5 m | `observation_access:=true` | `DRONE_OBSERVATION_ACCESS=1` | `CourseDeliveryVerification.BeginBounded` (120 s) |
+
+Optional `snapshot_dir:=/absolute/new/directory` records immutable grids,
+setup, pose, feedback and screening status in timestamped NPZ files plus
+`events.jsonl` for commands, feedback and detections. Use a new directory
+under ignored `ROS1/build/warehouse-mission/`. Grid recording pauses when
+no integrated camera observation is fresh within 0.5 seconds. Event recording
+continues independently. Stop the graph after Play.
+
+For repeated runs with Unity Pipeline, launch the editor with the profile
+environment above, omitting `COURSE_CHECK_EXIT` and `-executeMethod`. From
+the root, use `unity status --project-path Unity --until-ready` and
+`unity command --project-path Unity script eval 'CourseDeliveryVerification.BeginProfile();'`
+(or `BeginBounded` for access). Archive each physical trace before the next
+run. Check `editor status` and `console status` through the same CLI.
+
+Inspect `/drone/study/status`, `/drone/package_candidates`, `/drone/approved_trajectory`
+and `/drone/trajectory_status` alongside the physical trace. Bounded exit alone
+does not establish a successful stop. Check the session, matching STOP sequence,
+applied distance, empty queue, position and contacts. A physical reset ends
+the active mission and invalidates the pinned sensor setup. Stop ROS and YOLO
+with Ctrl+C after the trial. See [results](verification.md#kinematic-surround-trials).
 
 ## Workflow
 

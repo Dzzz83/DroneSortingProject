@@ -48,7 +48,7 @@ class LocalGoalPlanner:
         def center(cell):
             values = tuple((c+.5)*r for c in cell)
             return values if dimensions == 3 else (*values,start[2])
-        if not clearance.sweep_free(start, center(origin)):
+        if not self.planner.connector(start, center(origin), clearance.sweep_free):
             return PlanResult('HOLD', 'endpoint_connector_not_observed_free')
         offsets = ((1,0),(-1,0),(0,1),(0,-1)) if dimensions == 2 else (
             (1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))

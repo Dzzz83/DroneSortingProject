@@ -1,10 +1,37 @@
 # Configurable sensing study
 
-This opt-in capture/replay and passive live mapper were implemented under the
-previous physics/sensor study. The rewritten [PLAN](PLAN.md) reuses these components
-for a proposed three-head warehouse experiment; that experiment has not started.
-The existing capture/mapper supplies no navigation permission. Production decoders,
-launchers, freshness limits and saved scenes remain unchanged.
+> **Historical/optional workflow:** the [active project plan](PLAN.md) now uses
+> ideal local collider occupancy for obstacle avoidance. These sensor studies and
+> the eight-camera trials remain available with their recorded limitations, but
+> are not prerequisites for the loaded A-to-B milestone. Downward RGB-D/YOLO is
+> retained for later package discovery and precise pickup localization.
+
+This opt-in capture/replay and passive live mapper supports the existing
+three-head stationary warehouse study as well as isolated benches. The
+[PLAN](PLAN.md) retains the completed 16/32-layer vertical density comparison:
+coverage improves but the passive workload worsens, so 64 layers were not tested
+and no configuration is promoted. The preceding physics-range pose repair is implemented;
+[checks](verification.md#physics-range-pose-repair--2026-12-12) preserve its results.
+Rendered geometry/lifecycle checks pass and fresh loaded replay/inventories are
+available. The earlier LiDAR workload failed freshness and clearance.
+The separate [kinematic trials](operations.md#kinematic-surround-trials)
+reuse this transport for onboard mapping and YOLO localization. Only that
+course launch with the first-stop option can publish a bounded plan from
+these study nodes. The [directional trials](verification.md#directional-clearance-results)
+use eight-camera v10 with paired acquisition during movement.
+[Camera-only trials](verification.md#warehouse-hold-and-camera-trials) use
+`warehouse-surround-v1.json`, `warehouse-crossview-v1.json` and
+`warehouse-corners-v3.json` through `warehouse-corners-v5.json` with
+`BeginWarehouse` at the saved start with `loaded=false`. All retain the
+package view. Stop Play and select Legacy before using a study fixture.
+No candidate is approved for flight.
+Sensor and map-resolution choices ultimately require
+[historical full-delivery acceptance](PLAN.md#mission-acceptance-for-follow-up-work).
+The [active plan](PLAN.md) now separates loaded navigation from later visual pickup.
+The tested 10/25 cm grids are comparison settings, not a proven optimal cell size;
+neither a cell size nor another scan pattern is validated for full delivery here.
+The passive `study_mapping.launch` supplies no navigation permission. The camera candidates are separate
+from legacy profiles. Freshness limits and saved scenes remain unchanged.
 
 ## Operation
 
@@ -57,6 +84,57 @@ Support occlusion is excluded from floor comparisons. The timing calculation
 includes acquisition/capture cost, excluding file serialization, live transport,
 planning and execution. It cannot close the production sensing timing gate.
 
+## Vertical LiDAR density comparison
+
+The density study uses separately selectable
+`warehouse-three-lidar-32-v1.json`; the active configuration remains unchanged.
+It differs from `warehouse-three-lidar-housing-v1.json` only in ID and vertical
+layers (32 versus 16). Horizontal columns, optical/casing geometry, cameras,
+mass, range, requested intervals and map/freshness limits stay unchanged.
+
+`StudyDensityVerification.BeginWarehouse(configurationPath, output, loaded,
+live=false, captureSeconds=30, compareLayers=0)` wraps the existing bounded
+warehouse fixture. It records distinct rendered frames with monotonic wall,
+simulation and fixed-time clocks plus hardware/render settings. `compareLayers=32`
+adds one controlled diagnostic pair to a 16-layer fixture; it is rejected with
+`live=true`. The pair reuses the existing physical housing, varies sampling
+synchronously without advancing physics, restores its configuration in `finally`,
+and independently checks every first hit and self bound. Both evaluator maps reuse
+exactly the same saved, normally rendered camera inputs. These camera acquisitions
+have their own earlier visual poses; they are not restamped to the range pair.
+
+`PhysicsRangeCaptureVerification.RunControls(output, layers=16, densityPairs=false)`
+also supports paired acquisitions at its eight moving/rotating control poses.
+Those are range-only synthetic controls, separate from warehouse coverage and
+physical mission acceptance. Diagnostic audits must stay outside performance runs.
+
+In sourced Noetic with the existing package/tools paths, compare a recorded pair:
+
+```bash
+/usr/bin/python3 ROS1/tools/analyze_study_density.py <capture>/paired <fresh-analysis-directory>
+```
+
+The analysis decodes each source under its own frozen configuration, exports
+explicit evaluator composites at both resolutions, rejects unequal query poses
+or cells, and retains gains, losses, occupied changes and actual ray witnesses.
+Sampling-gap targets are re-established for each declared window; the historical
+514-cell set is not reused as a current target. More layers shift cell-centred
+angles, so coverage need not increase monotonically.
+
+For a completed normal passive run and its existing status/detection recordings:
+
+```bash
+/usr/bin/python3 ROS1/tools/analyze_study_density.py <capture> <report.json> --passive-observer <observer-directory>
+```
+
+This invokes the existing physical/mapping/inference analyzers and reports frame
+progress, capture/revisit costs, sampled integration costs and binary payload
+rates. Frame observations must bracket acquisition. Observed integration counts
+are not exhaustive logs; payload estimates exclude JSON, ROS headers and TCP.
+See [density results](verification.md#vertical-lidar-density-study--2026-12-12)
+for measured outcomes, workload settings and limitations. This tooling grants no
+movement permission or automatic configuration promotion.
+
 ## Static phase visibility
 
 `StudySensorCaptureVerification.BeginVisibility(configurationPath, outputPath, phase, approachDistance=3)`
@@ -93,9 +171,10 @@ This diagnosis never treats that envelope as a free-space prior: its boundary
 voxels and open corners of component bounds may include unsensed external space.
 Both offline analyzers accept
 `--map-radius` (default 8 m) and `--map-resolution` (default 0.25 m), and record
-both. To compare bounds at the live voxel size, explicitly use
-`--map-radius 4 --map-resolution 0.1`. Existing reports retain their declared
-0.25 m offline resolution; neither default nor live resolution changed.
+both. Match the live run's recorded `map_settings` when comparing coverage.
+For example, use `--map-radius 4 --map-resolution 0.1` for live01 and
+`--map-radius 4 --map-resolution 0.25` for live02 and live03 in the
+[warehouse camera trials](verification.md#warehouse-hold-and-camera-trials).
 
 `combined-manipulation.json` combines the existing front, LiDAR, ToF and manipulation
 heads. `downward-85.json` changes only the manipulation camera's body pitch to
@@ -151,6 +230,23 @@ Camera depth is rendered optical depth; invalid/out-of-range pixels remain unkno
 The configuration's `minimum_range`/`maximum_range` bound optical Z for cameras
 and Euclidean ray length for range heads.
 
+Rendered callers prepare mounts/renderer state before normal GPU processing and
+queue acquisition through `RenderedCaptureScheduler`. It requires a subsequent
+player-loop scene-update opportunity and a normal game-camera render context;
+sensor renders cannot recursively drain pending work. A two-second missing-render
+timeout is visible while the player loop is advancing. Direct low-level camera
+capture outside this boundary is rejected. Timestamps, poses and self geometry
+belong to acquisition, not queue time; reset/disable/disposal cancels obsolete work.
+The default physics-only forward stream and range measurements remain synchronous.
+Study LiDAR/ToF aperture checks and rays use a snapshot of the current aircraft
+Rigidbody pose and declared rigid mount, with matching source/root/body metadata.
+`StudyPhysicsSnapshot` transforms renderer local-bound corners at each owning
+Rigidbody's physics pose, including the independently jointed payload. Unit-scale
+roots without nested bodies are required; unsupported owners fail visibly.
+`StudyGeometryAudit.Capture` exports assembly components in that physics basis.
+Cameras keep the existing visual-pose `CaptureSelfGeometry` path and render ordering;
+acquisition stamps, schema, return states, topics and ROS mount validation are unchanged.
+
 Each acquisition produces JSON metadata and little-endian float32 samples.
 Depth is written as endian-correct blocks, preserving the previous BinaryWriter
 bytes (including NaN/signed zero) and CreateNew collision behavior.
@@ -187,7 +283,8 @@ runs integrate all declared heads, but fail freshness; see
 | `/drone/study/setup` | `std_msgs/String` | Current configuration hash/ID, Unity session/reset, attachment state and own assembly geometry; repeated once per second, with no external layout |
 | `/drone/study/status` | `std_msgs/String` | ROS-only acquisition readiness, per-source integration sequence/time/cost, receipt counts, finite evidence counts and rejection/setup faults; never movement approval |
 
-Camera transport selects original pixels `(0, 4, 8, ...)` in both dimensions and
+Camera transport selects original pixels from row and column zero at the
+configured `depth_stride` (4 by default, 2 for denser sampling). Unity
 sends `32FC1` optical Z, preserving NaN invalids. Metadata retains the original
 dimensions and intrinsics; the receiver reconstructs only that sparse pixel grid,
 without interpolating unknown pixels. The stride is explicitly declared and must
@@ -229,7 +326,18 @@ C API or extra runtime library is required. Explicit Debug/Release build flags
 are retained; an unspecified build mode optimizes only this helper with `-O2`.
 The helper returns the same bounded union of actual ray voxels, including tied
 faces and clipped window exit; no interpolation or cone fill occurs.
-Status records `map_settings` (0.1 m live resolution, selected radius, 3 m vertical
+The passive launch accepts `map_resolution:=0.25` for comparison with the
+0.1 m default (study range 0.1–0.25 m). Live history remains six seconds.
+In `analyze_study_capture.py`, use `--camera-stride 1` for every recorded
+depth pixel or `--history-s 31` for a longer offline history. Defaults are
+stride 4 and six seconds. Use `--accelerated-rays` with the sourced Catkin
+kernel for dense replays. Use `--transport-sampling` to match each camera's configured
+depth stride, including mixed strides. The report records `camera_strides`
+for the actual decoded pixels. Replay uses all saved frames, so dropped live frames still
+require separate timing analysis. Pair clearance exports with their matching
+`--output` report for the exact settings. Acquisition freshness stays at 0.5 s.
+
+Status records `map_settings` (selected resolution and radius, 3 m vertical
 radius and traversal backend), and timing replay rejects settings changes within a run. Unknown space
 beyond that window remains blocking. The Unity fixture and ROS node must use the same original
 file bytes and attachment setting. Start a fresh node/map for every Unity run;
@@ -273,7 +381,7 @@ RGB from that same configured camera render, saves native top-down `.rgb` bytes,
 and publishes `/drone/study/rgb` (`sensor_msgs/Image`, `rgb8`). It adds no sensor.
 Metadata declares `rgb_encoding`, and setup declares the single `rgb_source`.
 Frame and integer seconds/nanoseconds match the original depth acquisition;
-RGB retains native dimensions while mapping depth retains its declared stride 4.
+RGB retains native dimensions regardless of the configured depth stride.
 
 Select the matching `rgb_source` in the passive launch to start
 `nodes/study_detection.py`; start the existing host detector separately with its
@@ -326,7 +434,8 @@ guarded navigation and whole-job sensing sufficiency remain unverified.
 
 The current examples declare assumed complete sensor/housing masses of 0.12 kg
 for a camera, 0.15 kg for a range head and 0.02 kg for sparse ToF. Each is modeled
-as a uniform 0.12 × 0.04 × 0.04 m housing centred 0.04 m behind its aperture.
+as a uniform 0.12 × 0.04 × 0.04 m housing. The historical/default center is
+0.04 m behind its aperture; the opt-in corrected LiDAR center is 0.04 m below it.
 This generic layout is inappropriate as a model of the discussed dome-above-case
 360-degree LiDAR arrangement; see the [current limitation](#lidar-housing-model-limitation).
 These are controlled reference assumptions, not real-device specifications.
@@ -379,11 +488,14 @@ and complete-workload acceptance still open.
 
 ## Warehouse saved-start capture
 
-`StudySensorCaptureVerification.BeginWarehouse(configurationPath, outputPath, live)`
+`StudySensorCaptureVerification.BeginWarehouse(configurationPath, outputPath, live=false, loaded=false, captureSeconds=5)`
 opens the course in explicit warehouse physics mode, retains saved aircraft/package
 poses and course geometry, and excludes bench floors/walls/teleports. Use
 `ROS1/package/config/sensor_study/warehouse-three.json`; package-view RGB is required.
-This unloaded stationary diagnostic keeps external flight command reception disabled.
+This stationary diagnostic keeps external flight command reception disabled.
+Optional `captureSeconds` accepts 5–30 seconds for bounded verification (live
+retains a minimum 15-second workload). Optional `loaded=true` uses the existing independent jointed-package fixture
+attachment before measurement; it does not establish an actual pickup.
 `live=false` saves RGB/depth/range locally; `live=true` additionally publishes them
 for the existing passive graph, with `loaded:=false`, the exact configuration and
 `rgb_source:=package-view`. Start a fresh graph per run and record both health topics
@@ -411,7 +523,7 @@ from the original camera direction to this candidate.
 Replay now uses the passive live study's `clear_range_evidence=true`, retaining
 NaN/invalid camera depth as unknown. Reports include all map settings and the
 configuration SHA-256. Older reports retain their original policy; do not compare
-them as if the ray policy were unchanged. Live snapshot equivalence is still pending.
+them as if the ray policy were unchanged. Exact accepted-prefix live/replay equivalence is recorded in the [resumed validation](verification.md#lidar-housing-validation-resumed--2026-12-12); all-capture chronological replay is a different workload.
 
 From the project root in the sourced Noetic environment:
 
@@ -430,9 +542,112 @@ This first viewer does not yet display actual sensor rays/frusta, cause selectio
 or exact surface occlusion; component outlines are world AABBs. A colored cell is
 measured map evidence, not a universal visibility or physical-clearance guarantee.
 
+### Aircraft cylinder replay
+
+With the project closed, run the configured Unity Editor from the repository
+root in a fresh batch process. The survey opens the saved course without
+saving changes. It uses the v10 configuration and the reference flight asset.
+
+```bash
+"$UNITY_EDITOR" -batchmode -nographics -projectPath "$PWD/Unity" \
+  -executeMethod StudyCylinderVerification.Run -quit
+```
+
+Check the Editor exit and fresh `CYLINDER_SURVEY` log entry. In Noetic with
+the project Python and tools paths and the built native ray kernel available,
+run the following for each retained recording. Inspect `cylinder_comparison`
+in the JSON for conflicts and counts. The inputs must be unloaded and match
+the survey configuration and grouped dimensions.
+
+```bash
+for run in small repeat; do
+  /usr/bin/python3 ROS1/tools/analyze_study_capture.py \
+    "ROS1/build/warehouse-mission/hitbox-$run" --transport-sampling \
+    --map-radius 4 --map-resolution 0.25 --history-s 6 --accelerated-rays \
+    --cylinder-survey Unity/Library/study-cylinder.json --summary \
+    --output "ROS1/build/warehouse-mission/cylinder-$run.json"
+done
+```
+
+See [measured limits](verification.md#aircraft-cylinder-results). This offline
+comparison cannot grant motion or replace a physical loaded test.
+
+## Loaded unknown-cell diagnosis
+
+The commands below retain the historical loaded case. Fresh synchronized data is
+under `capture-synchronization/fresh-loaded-01`, with `fresh-grid-025` and
+`fresh-grid-010` results: unique unions 893/14,838, all four queries still blocked.
+See [verification](verification.md#camera-capture-synchronization-repair--2026-12-12)
+for exact counts, source identities and timing limits. Do not overwrite or relabel
+the historical 905-cell viewer or the separate 35-cell probe.
+
+The [fresh retained-input diagnosis](DEBUG.md#current-checkpoint--fresh-causes-diagnosed-proposals-ready-for-discussion)
+now explains these cells across all queries and both resolutions, with ranked
+proposals for discussion. Its inspected static side/top example and reproducible
+analysis are under `ROS1/build/front-sensor-verification/unknown-space-diagnosis/`;
+see [checks and limits](verification.md#fresh-unknown-space-diagnosis--2026-12-12).
+No coverage redesign has been implemented or trialed. Subsequent repaired
+`physics-range-pose-repair/live-01` data has four-query unknown counts
+788/927/799/772 at 0.25 m and 11,717/16,122/11,673/11,558 at 0.1 m; unions 988/16,704.
+All queries still block. This different pose/window and physics-basis setup is not
+a paired coverage comparison; do not relabel the earlier cause inventory.
+
+The [invalid-return follow-up](DEBUG.md#invalid-return-follow-up--diagnosed-fixes-proposed-only)
+uses new unchanged-config stationary probes to distinguish camera range/no-surface
+limitations from a demonstrated physics-ray pose mismatch at two LiDAR casing-edge
+directions. The [physics-pose repair](verification.md#physics-range-pose-repair--2026-12-12) is implemented and verified. Legitimate casing
+occlusion and all ranges/reserves remain unchanged; [verification](verification.md#invalid-return-follow-up--2026-12-12)
+separates passing physical probes from a failed exhaustive-mesh diagnostic.
+
+`ROS1/tools/study_unknown_diagnosis.py` reuses completed-capture validation,
+production decoding/map replay and conservative clearance sweeps. In the sourced
+Noetic environment, from the repository root:
+
+```bash
+/usr/bin/python3 ROS1/tools/study_unknown_diagnosis.py ROS1/build/front-sensor-verification/lidar-housing-v1/new-loaded ROS1/build/front-sensor-verification/loaded-clearance-diagnosis/grid-025
+/usr/bin/python3 ROS1/tools/study_unknown_diagnosis.py ROS1/build/front-sensor-verification/lidar-housing-v1/new-loaded ROS1/build/front-sensor-verification/loaded-clearance-diagnosis/grid-010 --resolution .1
+```
+
+Keep this separately selectable corrected-casing configuration distinct from active
+`warehouse-three.json`. Outputs include full-precision `diagnosis.json`, input
+hashes, replay/clearance reports and, at 0.25 m, `loaded-unknown.html` built from
+`study_unknown_view.html`. It shows the loaded package, side/top slices, current
+conservative envelope filtering, movement checks and selectable recorded ray
+witnesses. Assembly outlines/sensor/ray positions are projections; cell state is
+shown for the selected slice. Selecting another-slice cell is explicitly labeled.
+The inline viewer rounds display geometry only; full-precision evidence remains
+in JSON. Actual browser layout has not been inspected.
+
+### Interpreting the loaded viewer
+
+Start with the side view to distinguish the main body, landing gear and explicitly
+labeled attached package. The top view shows horizontal distribution at a chosen
+height. Cells belong to the selected slice; assembly outlines, sensor markers and
+ray witnesses are projected. An outline is a conservative bound, not a literal
+filled mesh. The package camera marker is a sensor, not the package.
+
+Unknown cells lack sufficient measured evidence; they are not detected obstacles.
+The movement selector, slice and external-only filter change what is shown, so a
+visible slice cannot establish the distribution of the whole clearance volume.
+The measured coarse-grid union has 817/905 cell centres below the root, but only
+74 voxels wholly below the package AABB. The first comparison uses a reference
+point and voxel centres; the second uses whole voxels and package bounds. Both
+cover all four queries, including current-envelope cells. Neither establishes
+that the attached package caused those cells to remain unknown.
+
+The inventory includes internal and external unknown cells, query and component
+membership, sweep/margin roles and camera/LiDAR view diagnostics. Centres/corners
+are diagnostic points, not whole-voxel visibility proofs. Mechanisms overlap.
+Counterfactual ray extensions never become free evidence or movement permission.
+`--snapshot-only` explicitly handles a supplementary evaluator snapshot with
+matching `first-hits.json`; it requires a completed containing fixture and its
+physical trace, and does not claim a complete observation window. Historical
+invalid samples lose exact blocker/raw-depth subtypes; a separate nearby-pose probe
+cannot silently restore them. See [results and unresolved producer question](verification.md#loaded-unknown-clearance-inventory--2026-12-12).
+
 ## LiDAR housing model limitation
 
-StudySensorRig currently uses the same rear housing box for cameras and LiDAR.
+The default StudySensorRig model uses the same rear housing box for cameras and LiDAR.
 StudyMassProperties defines its 0.12 x 0.04 x 0.04 m size, center (0,0,-0.04) in
 sensor-local metres, mass composition and inertia. Physics range sampling hits that
 box; a rearward horizontal ray meets its near face 2 cm from the aperture, below
@@ -445,10 +660,44 @@ correcting our aperture/case arrangement before interpreting this shadow as real
 pattern, mass or precise ray origins. No specific hardware model has been implemented.
 Do not present the current 128x16/90-degree head as a validated MID-360 model.
 
-A future correction must preserve physical mass/collision geometry and genuine
+Any housing correction must preserve physical mass/collision geometry and genuine
 body obstruction while locating/modeling the sensing aperture appropriately. Merely
 hiding housing rendering does not remove physics hits. An ignored-housing comparison
 is an explicit idealized diagnostic, not a physical-model fix. Use a distinct model
 identity, recompute geometry/self bounds/inertia and repeat the same captured cases,
-recognition and complete workload checks. No correction or new experiment ran as
-part of the handoff refresh; movement remains disabled in warehouse capture mode.
+recognition and complete workload checks. The previous 2026-12-11 handoff did not
+implement a correction; the candidate checkpoint below supersedes that status.
+Movement remains disabled in warehouse capture mode.
+
+Candidate correction (2026-12-12, not promoted): per-head `housing_model` accepts
+missing/null/empty or `rear_box_v1` for historical geometry, and LiDAR-only
+`below_aperture_box_v1` for a casing centered `(0,-0.04,0)` below the unchanged
+optical origin. Size/mass remain assumed uniform-box values. Unsupported selectors
+or use of the new model on cameras/ToF fail validation on both sides.
+`warehouse-three-lidar-housing-v1.json` selects the new model with a distinct ID;
+active `warehouse-three.json` still selects the original yaw-0 configuration.
+`StudyMassProperties.HousingCenterFor` is shared by construction and mass/inertia;
+actual render/collider geometry continues to feed self and assembly exports.
+
+`StudyHousingVerification.Run(outputPath)` is an asynchronous Play-Mode-only
+independent casing/ray fixture using a disposable local physics scene; the caller
+owns the outer session. `StudyModelVerification.Run(outputPath)` remains an
+Edit-Mode mass/tensor fixture. See [checkpoint](verification.md#lidar-housing-correction-checkpoint--2026-12-12)
+for completed checks and remaining live/replay gates. No motion is admitted.
+
+The [resumed validation](verification.md#lidar-housing-validation-resumed--2026-12-12)
+replays old/new loaded/unloaded captures at both resolutions and verifies actual
+loaded first hits. Same-pose snapshots preserve camera depths exactly while changing
+LiDAR evidence. A separately instrumented accepted live prefix replays to exactly
+the same grid at the same cutoff. Normal passive mapping passes one observed timing
+window, but inference still has three stale-health gaps; candidate promotion is
+blocked. Do not treat old baseline timing results as acceptance for this model.
+
+![Aperture-local casing and beam projections](images/lidar-housing-comparison.png)
+
+This figure projects sampled directions and the declared physical box into top
+and side views. Near casing endpoints are geometrically reconstructed because
+invalid measurements do not store their distance; they are not measured free rays.
+The top view superimposes the aperture on the casing footprint; the side view
+shows their actual height separation. Body, rotor and environment surfaces are
+omitted from this close-up and remain present in the simulation.

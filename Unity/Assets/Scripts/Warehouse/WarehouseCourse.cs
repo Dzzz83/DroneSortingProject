@@ -39,6 +39,7 @@ public sealed class WarehouseCourse : MonoBehaviour
 
     void Awake()
     {
+        if (KinematicSurround.Selected) gameObject.AddComponent<KinematicSurround>();
         UnitySessionId = Guid.NewGuid().ToString("N");
         if (!Application.isEditor)
         {

@@ -8,6 +8,23 @@ public static class StudyMassProperties
     public static readonly Vector3 HousingSize = new Vector3(.12f, .04f, .04f);
     public static readonly Vector3 HousingCenter = new Vector3(0, 0, -.04f);
 
+    // The mount is always the optical origin. Historical configurations keep
+    // their rear casing; the opt-in LiDAR casing sits below that same origin.
+    public static Vector3 HousingCenterFor(StudySensorRig.Head head)
+    {
+        switch (head.housing_model)
+        {
+            case null:
+            case "":
+            case "rear_box_v1":
+                return HousingCenter;
+            case "below_aperture_box_v1" when head.kind == "lidar":
+                return new Vector3(0, -.04f, 0);
+            default:
+                throw new ArgumentException("Unsupported study housing model: " + head.housing_model);
+        }
+    }
+
     public static FlightSettings Compose(FlightSettings reference, StudySensorRig.Configuration configuration)
     {
         reference.Validate();
@@ -18,7 +35,7 @@ public static class StudyMassProperties
         {
             if (head.mass_kg <= 0) throw new ArgumentException("Model audit requires positive sensor mass: " + head.id);
             mass += head.mass_kg;
-            weightedCenter += head.mass_kg * (head.mount_position + head.mount_rotation.normalized * HousingCenter);
+            weightedCenter += head.mass_kg * (head.mount_position + head.mount_rotation.normalized * HousingCenterFor(head));
         }
         Vector3 center = weightedCenter / mass;
         double[,] tensor = Tensor(reference.inertia, reference.inertiaRotation);
@@ -29,7 +46,7 @@ public static class StudyMassProperties
             var diagonal = head.mass_kg / 12 * new Vector3(size.y * size.y + size.z * size.z,
                 size.x * size.x + size.z * size.z, size.x * size.x + size.y * size.y);
             double[,] housing = Tensor(diagonal, head.mount_rotation);
-            AddParallelAxis(housing, head.mass_kg, head.mount_position + head.mount_rotation.normalized * HousingCenter - center);
+            AddParallelAxis(housing, head.mass_kg, head.mount_position + head.mount_rotation.normalized * HousingCenterFor(head) - center);
             for (int row = 0; row < 3; row++)
             for (int column = 0; column < 3; column++) tensor[row, column] += housing[row, column];
         }

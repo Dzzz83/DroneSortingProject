@@ -57,6 +57,13 @@ class StudyRgbTests(unittest.TestCase):
             self.assertEqual(rgb.data, bytes(range(96)))
             self.assertIsNone(receiver.take(10.3))
 
+    def test_rgbd_returns_the_joined_depth_buffer_once(self):
+        self.populate(self.receiver)
+        record, rgb, depth = self.receiver.take_rgbd(10.3)
+        self.assertEqual(record['sequence'], 1)
+        self.assertEqual((rgb, depth), (self.rgb, self.depth))
+        self.assertIsNone(self.receiver.take_rgbd(10.3))
+
     def test_wrong_stamp_missing_part_and_stale_work_never_infer(self):
         self.receiver.metadata(self.record, 10.2)
         self.receiver.image(self.depth, 10.2)

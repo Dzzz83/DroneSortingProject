@@ -19,7 +19,7 @@ public static class TwoWarehouseCourseVerification
     static IEnumerator run;
     static bool failed;
     static readonly System.Collections.Generic.List<string> checks = new System.Collections.Generic.List<string>();
-    static TwoWarehouseCourseVerification() { EditorApplication.update += Tick; }
+    static TwoWarehouseCourseVerification() { EditorApplication.update += Tick; EditorApplication.playModeStateChanged += OnPlayModeChanged; }
 
     [MenuItem("Drone Delivery/Run Two Warehouse Play Checks")]
     public static void Begin()
@@ -305,6 +305,15 @@ public static class TwoWarehouseCourseVerification
             executor.AdvanceTrajectory(.1f,100100);
             Require(Mathf.Abs(Vector3.Distance(executor.transform.position,expiredPosition)-.024f)<.00001f,
                 "The next frame continues the same partial descent at its approved speed.");
+            expiredPosition = executor.transform.position;
+            executor.ResetForTrial();
+            Packet(1,false,expiredPosition,expiredPosition,true);
+            Packet(2,true,expiredPosition,expiredPosition+Vector3.right*.1f);
+            Packet(3,false,expiredPosition+Vector3.right*.1f,expiredPosition+Vector3.right*.2f);
+            executor.AdvanceTrajectory(1f,100150);
+            Require(executor.transform.position == expiredPosition+Vector3.right*.2f,
+                "A long frame cannot travel beyond the two approved legs.");
+            VerifySurroundSweep(executor.transform);
             Debug.Log("NAVIGATION_SMOOTHNESS_CHECKS_PASS");
         }
         finally
@@ -313,6 +322,25 @@ public static class TwoWarehouseCourseVerification
             executor.transform.position=saved;
             Physics.SyncTransforms();
         }
+    }
+
+    static void VerifySurroundSweep(Transform root)
+    {
+        var box = new StudyGeometryAudit.Component {
+            minimum_unity_body = -Vector3.one * .1f, maximum_unity_body = Vector3.one * .1f };
+        var wall = new GameObject("Surround thin wall");
+        try
+        {
+            wall.AddComponent<BoxCollider>().size = new Vector3(.002f, .01f, .01f);
+            wall.transform.position = root.position + new Vector3(.09f, .09f, .09f);
+            Physics.SyncTransforms();
+            Require(!KinematicSurround.ClearBox(root, box, Vector3.zero), "Occupied start corner.");
+            wall.transform.position = root.position + new Vector3(.2f, .09f, .09f);
+            Physics.SyncTransforms();
+            Require(KinematicSurround.ClearBox(root, box, Vector3.zero), "Initial volume clear.");
+            Require(!KinematicSurround.ClearBox(root, box, Vector3.right * .4f), "Crossed a thin wall.");
+        }
+        finally { UnityEngine.Object.DestroyImmediate(wall); }
     }
 
     [MenuItem("Drone Delivery/Verify Hardcoded A to B Flight")]
@@ -362,7 +390,35 @@ public static class TwoWarehouseCourseVerification
     {
         if(course.CollisionObserved) throw new InvalidOperationException("Automatic flight contact: "+course.ContactName);
     }
+    static void OnPlayModeChanged(PlayModeStateChange state)
+    {
+        if (state != PlayModeStateChange.ExitingPlayMode) return;
+        captureScheduler.Cancel();
+        SessionState.SetBool(Running,false);
+        (run as IDisposable)?.Dispose();
+        run = null;
+    }
+
+    static readonly RenderedCaptureScheduler captureScheduler = new RenderedCaptureScheduler();
+
     static void Tick()
+    {
+        if (SessionState.GetBool("TwoWarehouse.FlightVerification",false))
+        {
+            Advance(); // This separate physics/flight check does not render sensor frames.
+            return;
+        }
+        if (!EditorApplication.isPlaying || !(SessionState.GetBool(Running,false)))
+        {
+            captureScheduler.Cancel();
+            return;
+        }
+        captureScheduler.Queue(Advance,
+            () => EditorApplication.isPlaying && (SessionState.GetBool(Running,false)),
+            error => { Debug.LogException(error); SessionState.SetBool(Running, false); EditorApplication.isPlaying = false; });
+    }
+
+    static void Advance()
     {
         if(!SessionState.GetBool(Running,false) || !EditorApplication.isPlaying || EditorApplication.isPaused) return;
         try
@@ -461,6 +517,7 @@ public static class TwoWarehouseCourseVerification
 
         using(var capture=new RgbDepthCapture(DroneRgbCamera.EnsureOnDrone(drone.gameObject)))
         {
+            yield return null; // New camera/lens setup must reach the normal scene update.
             var frame=capture.Capture();
             Require(frame.Rgb.Length==frame.Width*frame.Height*3 && frame.DepthMetres.Length==frame.Width*frame.Height,
                 "HDRP RGB and metric depth capture return matching image dimensions.");
@@ -475,11 +532,13 @@ public static class TwoWarehouseCourseVerification
             while(EditorApplication.timeSinceStartup<wait) yield return null;
             Capture(Camera.main,"Library/course-view-"+view+".png");
         }
-        CheckSensorViews(views,drone);
+        var sensorChecks = CheckSensorViews(views,drone);
+        try { while (sensorChecks.MoveNext()) yield return null; }
+        finally { (sensorChecks as IDisposable)?.Dispose(); }
         Require(course.ResetSequence==3,"Repeatable resets expose a monotonically increasing trial sequence.");
     }
 
-    static void CheckSensorViews(WarehouseCourseViews views,PackageHandling drone)
+    static IEnumerator CheckSensorViews(WarehouseCourseViews views,PackageHandling drone)
     {
         var sensor=DroneRgbCamera.EnsureOnDrone(drone.gameObject);
         Vector3 originalPosition=sensor.transform.localPosition;
@@ -498,6 +557,7 @@ public static class TwoWarehouseCourseVerification
         {
             using(var capture=new RgbDepthCapture(sensor))
             {
+                yield return null; // Let ordinary GPU scene processing observe the fixture.
                 var baseline=capture.Capture();
                 int centre=(baseline.Height/2)*baseline.Width+baseline.Width/2;
                 Require(Mathf.Abs(baseline.DepthMetres[centre]-2.9f)<.05f,
@@ -505,6 +565,7 @@ public static class TwoWarehouseCourseVerification
                 for(int view=0;view<3;view++)
                 {
                     views.SelectView(view);
+                    yield return null;
                     var frame=capture.Capture();
                     Require((sensor.SensorCamera.cullingMask & (1<<roofLayer))!=0 &&
                         views.roofs.All(r=>r==null || r.enabled) &&

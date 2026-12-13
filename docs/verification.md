@@ -1,5 +1,23 @@
 # Verification and recorded results
 
+## Ideal occupancy planning checkpoint — 2026-12-13
+
+The user selected local collider-derived occupancy to focus on ROS obstacle
+avoidance. The first new milestone is loaded A-to-B navigation with a physically
+fixture-attached package; visual discovery/pickup and placement follow later.
+Starting grid: 8 × 8 × 6 m, 0.25 m cells (24,576), requested 10 Hz.
+These are design settings, not measured results. See [PLAN](PLAN.md).
+
+This checkpoint changes documentation only. No occupancy publisher/adapter,
+loaded launch/profile or integrated run exists yet. No new runtime tests, Unity
+compilation, ROS typecheck or mission results are claimed. Documentation review
+checks consistency, links and whitespace. Prior results below retain their
+original profiles and limits; they do not establish ideal-occupancy navigation.
+Camera coverage and freshness failures remain recorded without blocking the new
+profile. Future acceptance must retain physical traces, attachment/contact state,
+full-envelope clearance, arrival/stop, timing and algorithm metrics. Loaded fixture
+travel alone cannot establish autonomous pickup, placement or full delivery.
+
 Source paths and shell commands are relative to the repository root. Recorded
 results apply to their stated source, scene and speed; fixtures and screenshots
 do not establish autonomous delivery.
@@ -324,7 +342,7 @@ kernel are in `before-native-traversal/`; profiles are
 `native-equivalence-profile.json` and `native-equivalence-profile-unoptimized.json`
 under `mount-sensitivity-20261211/`. Three fresh native 8 m live runs still
 fail: maximum publication age 0.667711 / 0.653754 / 0.586416 s; unready samples
-14/34, 8/32 and 6/33. Every saved capture is received (155 per run), with backend
+14 / 34, 8/32 and 6/33. Every saved capture is received (155 per run), with backend
 and dimensions recorded. Maximum sweep times are 385.54/369.83/366.53 ms. This
 improves processing without closing freshness. The separate native 4 m cohort
 passes all three sampled depth/range windows before block recording: maximum ages
@@ -1803,3 +1821,1339 @@ model; no corrected model, manufacturer-specific capability or hardware result
 has been verified. Image appearance does not establish vertical FOV, minimum range,
 beam pattern, mass or exact origins. See [model limitation](sensor-study.md#lidar-housing-model-limitation).
 This documentation/handoff update ran no runtime checks and changed no sensors.
+
+## LiDAR housing correction checkpoint — 2026-12-12
+
+Work stopped at the user's explicit request. Uncommitted candidate
+`warehouse-three-lidar-housing-v1.json` selects `below_aperture_box_v1`, a uniform
+box centered `(0,-0.04,0)` in Unity sensor-local metres below the unchanged top
+optical mount. Dimensions, mass, FOV, sampling/ranges and both cameras are retained.
+The shared resolver drives rig construction and mass/inertia composition. Defaults
+retain old behavior; active `warehouse-three.json` is unchanged. This is an ideal
+model correction, not calibrated MID-360 hardware or flight acceptance.
+
+Completed evidence under ignored local
+`ROS1/build/front-sensor-verification/lidar-housing-v1/`:
+
+- Unity 6000.6.0f1 compilation completed without errors. Final Console read shows
+  `compilationFailed=false`, `consoleErrors=0`; no Console clear was performed.
+- `StudyModelVerification.Run`: 52 assertions pass, including new independent
+  below-aperture COM/full tensor and rotated-mount vectors. Evidence `model/`.
+- Reusable `StudyHousingVerification.Run`: 11,301 ray checks pass in Play Mode,
+  including 11,296 independent slab comparisons (0.00001 m distance tolerance),
+  four cardinal external targets and a too-near opaque target. Evidence
+  `ray-regression/housing-checks.txt`. Horizontal own-casing hits are
+  rear 1,431/3,600 versus corrected 0/3,600; sampled grid hits 660/2,048 versus
+  280/2,048. Remaining downward casing intersections are retained, not cleared.
+- `old-unloaded`, `new-unloaded`, `old-loaded`, `new-loaded`: fixture completion
+  exit=0, total captures 67/69/56/67. Physical traces report no contacts, correct
+  unloaded/loaded states, max loaded joint errors 0.000109/0.000584 m. Fixture
+  attachment is not actual pickup. Summary/model data: `checkpoint-summary.json`.
+- Identical-pose paired ray audit in `new-unloaded/paired-ray-audit.json`:
+  clear returns 675 → 1,095; casing too-near 660 → 280; Drone hits 262 → 121;
+  conservative rotor hits 100 → 128. Other genuine first hits remain. Audits in
+  loaded-run folders ran before fixture attachment and are NOT loaded-ray audits.
+  Full capture windows use slightly different hover poses (first unloaded roots
+  differ approximately 2.3 mm); do not claim exact full-window pose matching.
+- Real unchanged CPU HTTP detector: target association IoU >0.5 in 17/17 old and
+  17/17 candidate unloaded frames. Minimum reported confidence 0.981245/0.980752.
+  Evidence `recognition.json`; this does not establish matched depth validity or
+  loaded/all-phase recognition/localization. Detector stopped at handoff.
+- Host Python 3.14/NumPy 2.5.5: `test_study_capture test_study_transport
+  test_study_geometry test_local_depth_map test_study_capture_analysis`, 64 total,
+  58 pass/6 ROS-dependent skips. Changed Python parses; whitespace check passes.
+  This is fallback evidence, not Noetic acceptance.
+
+The required Noetic test/typecheck commands could not enter Distrobox in the agent
+session: `newuidmap: Could not set caps`. A direct host Pyright fallback reports
+59 missing-import errors because ROS/aiohttp dependencies are unavailable there;
+no clean typecheck is claimed and rules were not changed. User independently ran
+`distrobox enter --name ros-noetic -- bash -lc 'source /opt/ros/noetic/setup.bash &&
+/usr/bin/python3 -c "import rospy, numpy; print(\"Noetic OK\", numpy.__version__)"'`
+in a normal host terminal and reported success. The container is healthy; agent
+container access is restricted. Do not create a replacement container.
+
+An initial disposable ray probe attempted runtime scene creation in Edit Mode
+and threw; the corrected reusable fixture runs in Play Mode and passes. An initial
+Python test wrongly compared LiDAR angular-grid output against a ToF projection;
+the assertion now compares old/new housings within the same sensor kind. These
+were fixture issues, not demonstrated production sensing faults.
+
+Not run: new clearance replays/exports at either resolution, full loaded first-hit
+attribution, common-cutoff live/replay equivalence, combined live timing/source-loss
+checks, or autonomous flight. Candidate promotion remains gated on these checks.
+No updated startup unknown counts or safe-motion result is established. Unity left
+open, Play false, scene clean, both profile flags false, fps -1, vsync 0, background
+false. User will supply the next instruction; experiments must not resume on their own.
+
+## LiDAR housing validation resumed — 2026-12-12
+
+The user explicitly resumed the plan after the earlier stop. Noetic container
+access now succeeds (system NumPy 1.17.4). All 64 affected capture/transport/
+geometry/local-map/replay tests pass without skips, and
+`bash ROS1/scripts/run_typecheck.sh` reports zero errors/warnings/information.
+This supersedes the earlier environment blocker for the resumed session only.
+No source or safety-limit changes were needed for these checks.
+
+Eight replays (four retained old/new unloaded/loaded captures, each at 0.25 and
+0.1 m, 4 m horizontal/3 m vertical radius, camera stride4, 6 s history, clear rays
+enabled) complete with independent physical-trace validation. Warehouse fixture
+`calibration_passed=false` remains expected because its bench plane ROIs do not
+intersect this scene; it is not a measured sensor calibration error or a pass.
+
+| Query | Unloaded old → candidate unknown, 0.25 m | Loaded old → candidate unknown, 0.25 m | Unloaded old → candidate unknown, 0.1 m |
+| --- | --- | --- | --- |
+| Forward 0.25 m | 929 → 795 | 863 → 730 | 11,895 → 11,445 |
+| Unity yaw +45° | 1,075 → 892 | 1,011 → 839 | 16,525 → 15,579 |
+| Pickup direction +ROS Y 0.25 m | 972 → 772 | 902 → 738 | 12,371 → 11,321 |
+| Startup descent 0.1 m | 877 → 738 | 799 → 710 | 11,674 → 11,160 |
+
+Every query remains blocked; occupied required cells are zero. Counts across
+resolutions are not equal volumes. Full windows differ slightly in hover poses,
+capture count and resulting query geometry. The old loaded window also has three
+capture-only unready samples and peak required age 0.601315 s, versus candidate
+0.307638 s/no unready; this is not an equal-load live timing experiment.
+
+To isolate geometry, `paired-unloaded-02/{rear_box_v1,below_aperture_box_v1}/` records
+all three actual sensor acquisitions in one synchronous call at exactly identical
+root/body poses; the aperture remains fixed. These are evaluator-only snapshots,
+not full accepted capture windows. At 0.25 m the query cell sets are identical:
+
+| Query | Unknown old → candidate | Unknown → free | Free → unknown |
+| --- | --- | --- | --- |
+| Forward | 937 → 795 | 176 | 34 |
+| Yaw | 1,088 → 898 | 258 | 68 |
+| Pickup direction | 972 → 772 | 234 | 34 |
+| Descent | 880 → 738 | 176 | 34 |
+
+All lost cells have old free-ray witnesses at grid indices now invalidated by the
+lower casing. `paired-loss-attribution.json` records counts; diagnostic old-ray
+paths never enter the candidate map. Both camera arrays have identical finite masks
+and bit-equivalent finite values (maximum depth difference 0). Real detector target
+association remains 17/17 per unloaded model; all 25 target-center patch pixels are
+finite in every frame, median depth ranges 3.66655–3.66967 m old and 3.66850–3.67164 m
+candidate. These are startup depth observations, not 3D localization or grasp proof.
+
+`loaded-audit-02/` waits for assembly export **after actual fixture attachment**,
+checks `HasPackage`, and then compares first hits at one fixed loaded pose. Old/new
+casing too-near hits 656→276, clear 681→1,089, Drone 256→125, rotor proxies 100→128.
+No top ray hits the package at this pose; this does not prove absence of payload
+occlusion at other poses/heads. All three apertures pass actual 1mm overlap checks;
+source casing positions match the selected model. Completion exit 0, 64 captures.
+The prior pre-attachment audits inside loaded-run folders remain labeled correctly.
+
+### Passive integration and exact replay comparison
+
+Two fresh candidate runs use real endpoint/ROS mapping/same-camera RGB/CPU HTTP
+inference with external flight disabled. Observer windows cover the entire declared
+steady window and continue through natural source loss. No configuration/run/reset/
+ordering rejections or setup faults occur. After sources stop, both mapping and
+inference become unready as required. No continuous-age guarantee is inferred.
+
+| Check | live-01 (one in-memory snapshot audit) | live-02 (standard supported launch) |
+| --- | --- | --- |
+| Physical captures | 173 | 185 |
+| Map publication samples / unready | 93 / 3 | 100 / 0 |
+| Maximum map publication age | 0.602726 s | 0.486707 s |
+| Map sampled freshness result | Fail | Pass |
+| Inference samples / unavailable | 33 / 3 | 35 / 3 |
+| Maximum age of published processed result | 0.330288 s | 0.363962 s |
+| Maximum inference processing duration | 276.60 ms | 264.91 ms |
+| Inference continuity result | Fail | Fail |
+
+Inference failures are health-timer `UNAVAILABLE` events, reason
+`No fresh processed study RGB acquisition`. In the standard steady window the last
+processed acquisition is 0.627779, 0.572922, 0.552405 s old at those three events, beyond
+the unchanged 0.5 s limit. Successful result ages alone cannot pass continuity. Exact
+upstream allocation among source cadence/render readback/transport/scheduling/HTTP
+processing remains unisolated. Neither rejection counters nor empty detections
+explain these events. The instrumented and standard runs are distinct workloads;
+do not infer that instrumentation caused the first mapping outlier from one pair.
+
+The audit wrapper records actual accepted integration order and one in-memory map
+snapshot, writing only on shutdown. Replaying those same 81 integrations at cutoff
+1797043245.006264 gives identical bounds/shape and **zero differing cell states**
+(90,178 free /3,739 occupied) on native 0.1 m / 4 m / 3 m,6s history. This establishes
+accepted-prefix equivalence, not all-capture chronological replay or future timing.
+The initial task-local launch wrapper attempts failed before measurement due node
+lookup and working-directory assumptions; corrected invocation is retained in
+`live.launch` and `live-map-audit.py`. Production nodes were not modified.
+
+Evidence remains ignored in `ROS1/build/front-sensor-verification/lidar-housing-v1/`:
+`*/replay-{0.25,0.1}.json`, matching clearance JSON/HTML, `clearance-comparison.json`,
+`paired-comparison.json`, `paired-loss-attribution.json`, `loaded-audit-02/`,
+`live-0{1,2}/`, their observer folders, `live-map-report.json`,
+`live-inference-report.json`, `live-02-{map,inference}-report.json`,
+`live-snapshot.json` plus `.npy`, `snapshot-equivalence.json`, and health-gap reports.
+Reproduction scripts remain alongside this evidence. The visual at
+[images/lidar-housing-comparison.png](images/lidar-housing-comparison.png) uses the
+same grid and declared dimensions; invalid casing endpoints are explicitly
+reconstructed, not invented sensor measurements. Rendered figure inspected.
+
+**Decision:** housing geometry repair verified for this ideal model; candidate
+promotion is blocked by live inference freshness. Active `warehouse-three.json`
+remains byte-identical to the yaw-0 baseline. No new sensor, smaller margin, filled
+unknown region, timing relaxation or flight authorization was added. Residual
+angular/downward/body shadows and full-delivery gates remain open. Explicit grazing/
+inside-solid producer fixtures and broader pose calibration are not claimed by the
+11,301 casing-ray checks; current-pose aperture overlap checks and existing decoder
+failure tests are the bounded evidence.
+
+Final Unity state: no compiler/Console errors, Play=false, scene clean, both profile
+flags false, fps -1 / vsync 0 / background false. Console warnings include `Vulkan -
+Suboptimal memory type used for buffer because of low memory`; this is a performance
+risk observed after runs, not an isolated cause of timing gaps. Task-owned detector,
+launches and observers stopped. No whole mission was executed. The focused review
+reused unchanged code checks and inspected new diagnostics/docs; failures above
+remain visible and are not converted into acceptance by documentation.
+
+## Loaded unknown-clearance inventory — 2026-12-12
+
+Executed the loaded diagnosis scope in PLAN, without sensor changes or movement.
+The complete retained `lidar-housing-v1/new-loaded` capture has 67 acquisitions,
+75 independent physical samples, continuous attachment and maximum joint error
+0.000583649 m. Its config bytes match the separately selectable corrected-casing
+candidate. Original code/scene hashes were not embedded in the capture; the new
+input manifest hashes retained files and separately identifies the current
+replay code/scene. Do not claim those hashes recover historical build identity.
+
+`study_unknown_diagnosis.py` replays the production decoder/map/sweeps with the
+same final cutoff, radius 4 m / vertical 3 m, six-second history, stride 4 and
+clear-range evidence. Every retained query cell/state reproduces at both grids.
+
+| Query | Unknown 0.25 m | Current envelope | External | Unknown 0.1 m |
+| --- | ---: | ---: | ---: | ---: |
+| body_forward_025m | 730 | 279 | 451 | 10674 |
+| unity_yaw_45deg | 839 | 279 | 560 | 14343 |
+| pickup_direction_025m | 738 | 279 | 459 | 10658 |
+| startup_descent_010m | 710 | 279 | 431 | 10681 |
+
+Across queries, unique unknown unions are **905 / 14,868 cells**, corresponding
+voxel-union volumes 14.140625 / 14.868 m³ at the two resolutions. Query unions
+include 279 / 3,437 current-envelope unknowns; external unions are 626 / 11,431.
+These are voxel volumes, not missing-sensing volume entirely outside the aircraft.
+Bounds are conservative; four coarse unknown cells lie wholly within an exported
+component box, while many other current-envelope cells cross component boundaries.
+Repeated component names retain independent index identities.
+
+At 0.25 m, 817/905 centres lie below the root, but only 74 cells lie wholly below
+the package's world AABB; 136 cells intersect its 0.25 m vicinity. Unknown centres
+span approximately body FLU forward -1.86…1.89 m, left -2.11…2.14 m,
+up -1.88…0.37 m. This is not simply a cluster underneath the payload.
+At 0.1 m, 11,619/14,868 centres are below the root and 671 cells wholly below the
+package. Zone labels overlap; centre tests do not classify entire voxels.
+
+### Recorded-ray explanation and its limits
+
+Every unknown cell retains query membership, world bounds, body coordinates,
+conservative component intersection/full containment, zero-margin sweep/margin
+roles, package-relative metrics and per-source view diagnostics. Every retained
+acquisition is inspected, keeping exact frame/sequence/time and sampled pixel/
+beam witnesses. Counterfactual extensions only diagnose direction; none enter
+free evidence. Camera optical-Z and LiDAR Euclidean ranges remain distinct.
+
+| Overlapping union mechanism | 0.25 m cells | 0.1 m cells |
+| --- | ---: | ---: |
+| No sampled ray crosses voxel interior | 367 | 6,753 |
+| Invalid LiDAR sample along a crossing direction | 350 | 4,187 |
+| Recorded self return before cell | 231 | 3,605 |
+| Invalid camera sample along a crossing direction | 73 | 818 |
+| Valid segment reaches cell only inside 0.1 m endpoint reserve | 4 | 203 |
+
+Mechanism rows overlap and must not be summed. Exclusive combinations are in
+`diagnosis.json`. There are zero unexplained valid rays reaching beyond the
+mapper's reserve into these unknown cells. All observations fall within the
+six-second history; this does not establish future live freshness.
+At 0.25 m none of the 367 sample-less cells has a usable-view centre. At 0.1 m,
+543 sample-less cells do have such a centre: a demonstrated sampling gap at this
+grid. Other sample-less cells include view-boundary cases. Centre/corner labels
+and ray intersections are distinct; they do not prove a whole voxel is outside
+all frusta or fully observed.
+
+### Stationary attached-load producer probes
+
+New ignored evidence is under `loaded-clearance-diagnosis/`. Supplementary
+same-call snapshots are explicitly identified as snapshots, not complete windows
+or exact reconstructions of the retained historical pose. Each containing fixture
+completed with actual independent joint attachment and a checked physical trace.
+Operational depth/range values are saved before diagnostics. Camera raw shader
+output is read from the existing same-acquisition readback, without changing
+near/far limits or filling NaNs. Actual LiDAR first-hit identity/range is recorded.
+
+`probe-04-diagnosis` has 1,015 unique unknown cells from three same-call sources;
+35 retain a render/mesh disagreement. It is a different pose and history from
+`new-loaded`; its cell counts must not be substituted into the retained table.
+Its invalid LiDAR crossings are below-minimum first hits on `StudyHousing`.
+Self terminations include body, rotor proxies, GPS/antenna and the attached
+package. Camera invalidity separates rendered no-surface zero, below-minimum
+optical depth and beyond-maximum optical depth. No-surface physics hits on
+external conservative proxies miss their child meshes in tested cases.
+
+The initial `probe-02` mesh comparison produced unreadable-mesh assertions;
+its mesh classifications are invalid. `probe-03/04` use
+`MeshUtility.AcquireReadOnlyMeshData` and direct triangle intersections;
+`probe-08` additionally restricts checks to active enabled renderers. These still
+find some package/landing-gear front-face intersections with zero rendered depth.
+Do not attribute this to transparency, back-face culling or a shader bug without
+another discriminating check. `probe-05` disables/restores occlusion culling:
+both camera finite masks and finite values are unchanged. `probe-06` registered
+its render observer too early and recorded no projections; `probe-07` registers
+after Play initialization and measures both requested dimensions/projections,
+matching declared intrinsics. A reversible per-renderer property-block CPU-path
+comparison (`probe-09`) also leaves both camera masks/finite values unchanged.
+It neither establishes nor repairs GPU Resident Drawer causality. Keep failed/
+inconclusive probes labeled.
+
+### Verification and continuation
+
+New diagnostic and existing capture/geometry/map/replay suites: **60 tests pass**
+in sourced Noetic, no skips. Required project typecheck: **0 errors/warnings/info**
+(production scope; the standalone diagnostic is covered by parsing/tests).
+No Unity production code changed. Stationary probes completed; the initial mesh
+assertions above are retained in Console history, while later read-only probes
+introduced no further assertions. Final editor/runtime settings are checked separately.
+
+`study_unknown_view.html` produces the loaded side/top/slice viewer, explicit
+attached-package label, all-query counts, current-envelope filter and selectable
+ray witnesses. Control/data/syntax checks exercise all four queries, both views,
+external filtering and slices at widths 320/736 in a mock DOM. **Actual browser
+rendering has not been inspected.** Full-precision data is in `diagnosis.json`;
+inline drawing coordinates are rounded for size only. No sensor solution,
+configuration promotion, movement, mission or full-delivery success is claimed.
+
+Final review preserved independent identities for repeated component names and
+kept an integration-gap warning even when a separate same-acquisition probe exists.
+Added regressions cover that warning and an empty unknown-ray inventory; final
+suite total is 60 passing tests. Input manifests now include supplemental probe
+and physical-trace inputs, as well as current evaluator/template hashes.
+All nine containing probe fixtures pass independent physical-trace checks; none
+is a performed pickup or delivery. Final Unity: Play=false, scene clean, both
+profile flags false, fps -1, vsync 0, background false; no current Console errors
+or compiler failure. The 410 historical unreadable-mesh assertions from probe-02
+remain in history; they were not hidden or treated as passing mesh evidence.
+
+## Camera depth/GPU scene synchronization — 2026-12-12
+
+Diagnosis only, before further loaded unknown-cell analysis or coverage solutions.
+Unity 6000.6.0f1, Vulkan, installed HDRP `0fde43047655` and SRP Core
+`1691dee1b9ce`; GPU Resident Drawer mode `InstancedDrawing`. Current configuration
+remains `warehouse-three-lidar-housing-v1.json`, selected separately from the
+active baseline. No production code, saved scene, material or pipeline asset was
+changed. Temporary scripts/shaders and distinct fixture outputs are under ignored
+`ROS1/build/front-sensor-verification/loaded-clearance-diagnosis/`.
+
+**Finding:** on-demand Editor capture can use GPU scene data that has not caught
+up with the current CPU geometry. Updating that data at an unchanged loaded pose
+recovers missing camera surfaces. This diagnoses the reproduced producer defect;
+a supported permanent repair has not been implemented or verified.
+
+| Discriminating check | Measured result |
+| --- | --- |
+| `probe-10`: nearest visible renderer/submesh/triangle, native depth and metric GPU/CPU readback | Native direct and sampled depth are far/zero at tested disagreement pixels. Both cameras have zero metric GPU/CPU differences. Floor-marking mesh optical Z 2.115379 m versus metric 2.115310 m. Loss precedes metric conversion/readback. |
+| `probe-14/17`: native depth after postprocessing; actual HDRP camera constants | Later sampling remains empty at disagreement pixels. HDRP camera position/rotation/projection matches CPU camera, with the expected camera-relative view translation. |
+| `probe-15`: independent explicit-matrix render of affected meshes | Recovers landing-gear surfaces absent from normal camera depth. Temporary reference target/shader disposed. |
+| `probe-16/17`: full deferred prepass, then full prepass plus no object-motion exclusion | Effective settings recorded; camera arrays remain exactly unchanged under these same-frame overrides and after restoration. |
+| `probe-18`: actual GPU Resident Drawer disabled/reinitialized | Representative missing rail/foot/package depths recover. The containing fixture later fails `stop_timeout`; this is supporting renderer evidence, not a completed physical run. |
+| `probe-19`: invoke the drawer's normal late-update synchronization once, without disabling it | Representative depths recover and repeat identically; fixture completes normally. |
+| `probe-20`: invoke only GPU `WorldProcessor.Update`, with independent nearest-triangle comparisons | All 25 historical disagreement pixel directions have positive depths matching nearest visible meshes within 0.00002266 m. Same frame 247; body, package and camera poses bit-identical before/after. Repeated arrays before and after are each exactly identical. Fixture completes normally. |
+
+The 25 directions come from the 35 unresolved cells of the separately identified
+`probe-04-diagnosis`, not the primary retained window. At the fresh `probe-20`
+pose, 20 directions start at zero and five have finite but inaccurate depth;
+after synchronization all 25 agree with geometry. The whole package-camera image
+changes at 23,587 pixels: 8,934 zero→positive and 20 positive→zero. Scene-data
+synchronization corrects evidence; it does not monotonically add free space.
+These numbers are pixels, not cell counts. The maximum error is about 0.023 mm,
+within the 0.1 mm diagnostic comparison bound, not a hardware accuracy claim.
+
+The current fixture calls acquisition from `EditorApplication.update`;
+`RgbDepthCapture.Capture` immediately submits a render request. The installed GPU
+drawer processes scene changes in `PostLateUpdate`, just before
+`FinishFrameRendering`. Its `WorldProcessor.Update` processes camera, renderer,
+material/mesh and transform changes and updates GPU instance data.
+`Physics.SyncTransforms` does not perform that synchronization. The exact internal
+dispatch subtype and the full callback timeline were not separately instrumented;
+the confirmed intervention is GPU world-data synchronization. Scope remains the
+reproduced Editor fixture, not every runtime producer or exact historical pose.
+
+Probe execution used `unity command --project-path <repo>/Unity script eval
+--file <repo>/ROS1/build/front-sensor-verification/loaded-clearance-diagnosis/depth-investigation/ProbeWorldUpdate.cs
+--timeout 90`, with fresh output paths. Its private reflection call is temporary
+diagnostic instrumentation, not a proposed production API. `summary.json` retains
+input/source hashes and independently checked results. All 71 physical samples in
+`probe-20` remain joint-attached with no contacts; maximum joint error
+0.00089361 m, capture `exit=0`, 63 ordinary acquisitions.
+
+Negative/inconclusive work is preserved: `probe-11` material substitution changes
+depth but immediate restoration does not recover the baseline, so it does not
+isolate a material defect. `probe-12` same-frame motion-vector toggles do not
+change arrays. `probe-13` saves cross-frame arrays and restores settings, but its
+final JSON report fails on a Unity-vector reference loop; changing poses also
+prevent exact array equality comparisons. `probe-18`'s stop timeout remains in
+Console history. Earlier property-block `probe-09` did not directly disable GPU
+Resident Drawer and therefore did not rule it out. Old `probe-02` mesh evidence
+remains invalid.
+
+All executed diagnostic scripts compile in Unity after correcting a temporary
+matrix-probe variable name. Data checks assert exact poses/frame/repeats, all 25
+nearest hits and depth agreement, continuous attachment/no contacts and successful
+`probe-20` completion. Final Editor: Play=false, scene clean, study/bench/warehouse
+flags=false, GPU mode restored to InstancedDrawing, fps=-1, vsync=0,
+background=false. Current Console ground truth: zero errors, no compilation
+failure, one warning; retained history contains the `probe-18` exception. Earlier
+Python tests/typecheck were not rerun because this continuation changes only
+documentation and ignored diagnostic sources. No ROS services or flight enabled.
+
+Next: the rewritten [PLAN](PLAN.md) defines a supported synchronization repair
+and geometry/depth regression. Planning is complete; implementation and repair
+verification have not started. Then capture/replay fresh loaded data before
+proposing coverage changes. Keep the
+historical inventory intact. Newly recovered landing-gear depths are still below
+the package camera's 0.2 m minimum; package surfaces are self returns. Neither
+recovery proves free space, resolves angular blind regions, passes live inference
+freshness or authorizes motion.
+
+
+## Camera capture synchronization repair — 2026-12-12
+
+Implemented after the diagnosis above. `RenderedCaptureScheduler` waits for a
+public player-loop scene-update opportunity after preparation and then drains
+bounded producer work from a normal game-camera `endContextRendering`. It filters
+sensor-only contexts and prevents recursive drains. Missing render opportunities
+fail visibly after two seconds while the player loop is advancing. Producers
+revalidate connection, owner/reset and explicit-view identity. Acquisition stamps,
+poses and self geometry are sampled at execution; pending work is cancelled before
+resource disposal. Package RGB/clearance deadlines are recomputed there so newly
+due consumers share the render. GPU Resident Drawer remains enabled.
+
+The default physics-only forward path remains synchronous. The optional rendered
+forward path prepares its mount and per-renderer CPU eligibility before normal GPU
+processing, then applies/restores its own-body mask only around sensor rendering.
+Study acquisition and direct Editor rendered fixtures use the same boundary;
+study physical supervision continues independently from Editor update. No topic,
+message schema, sensor configuration, saved scene or safety limit changed.
+
+Evidence root: ignored
+`ROS1/build/front-sensor-verification/capture-synchronization/`.
+
+| Check | Result |
+| --- | --- |
+| `lifecycle-01`, unchanged original path versus supported boundary | All 25 historical directions fail immediate capture; all 25 match after the normal context, maximum error 0.000018444 m. Containing physical fixture passes. |
+| Loaded geometry sessions `final-03`, `final-04`, `final-05` | Each passes 17 groups: both cameras, two passes over all 25 historical package directions, analytic opaque/oblique/near/far/no-surface controls, aligned RGB, continuous interpolated motion, body masking, cancellation/coalescing and obsolete identity. Historical-direction maximum errors are 0.000016213 / 0.000022471 / 0.000012448 m. |
+| Independent physical traces for those three sessions | 288 / 290 / 278 samples, continuously attached, no contacts; maximum joint error 0.002137 / 0.002192 / 0.000368 m, all below 0.01 m. Captures 269 / 272 / 276, all `exit=0`. Rails, rubber feet and actual package/tape surfaces are exercised in every session. |
+| `lifecycle-final/scheduler-lifecycle.json` | Removing normal render opportunities produces the expected timeout, no acquisition; rendering resumes normally, cancelled work never executes. |
+| Final runtime publisher, `runtime-03` | Physical fixture `exit=0`, 198 study captures. Actual ROS recorder retains 16 complete package bundles, 30 complete clearance bundles, 14 shared acquisitions; matching stamps/poses/calibration, no duplicates and no acquisition in disabled/disconnected intervals. Both streams resume; maximum observed receipt age 0.180797 s. Requested cadence is not guaranteed. |
+| Fresh offline loaded fixture | `fresh-loaded-01`, `exit=0`, 67 acquisitions. Config bytes match the separate corrected-housing candidate. |
+| Existing physics-only geometry regression | `FixedSensorCoverageVerification.BeginGeometry()` passes known wall, self shadow and below-minimum return checks through its original Editor-update path. Physics-only depth-scan and separate flight checks retain their original scheduling. |
+| Unity compilation | Successful; final Console ground truth has no compiler failure/errors. Historical compiler/test faults and transport warnings are retained, not cleared. |
+
+The new evaluator initially mishandled front-image dimensions and static batching.
+It now uses actual image dimensions, `Renderer.localToWorldMatrix` and only that
+renderer's assigned combined-mesh submeshes. The 1 mm near plane also exposes a
+separate numerical projection bias: at geometric Z 2.899994 / 3.876617 / 7.899994 m,
+metric depths are 2.899870 / 3.876379 / 7.899036 m. The rounded projection predicts
+these within 0.000007 m. Historical near-body samples retain the 0.1 mm geometric
+bound. Far front-camera and analytic controls additionally declare the absolute
+projection-derived bias before comparison; reports retain both errors and bounds.
+No shader/range change or hardware accuracy claim follows from this allowance.
+
+Failed attempts remain explicit: regression 01 has an evaluator index error;
+02–04 investigate mesh/projection comparisons; 05's broad cleanup message releases
+the fixture load; component-scoped cleanup fixes it, and 06 passes. `final-02`
+is cancelled before acquisition by a harness restart before actual Edit Mode
+entry. The reusable fixture now awaits `EnteredEditMode`. Runtime 01 covers only
+package output because the one-time clearance enable did not exercise that path;
+02 exercises both, and 03 reruns the final at-acquisition deadline correction.
+The first late-connect runtime attempt also produces telemetry queue warnings;
+intentional disconnects produce endpoint socket-close messages. These are not
+silently counted as clean transport runs.
+
+Per-run hashes distinguish revisions. Three geometry sessions cover the retained
+render boundary/low-level implementation; later startup-preference restoration
+and runtime-deadline changes are exercised by the fresh/passive/runtime sessions.
+Their unaffected geometry results are reused. `fresh-loaded-01-build-manifest.json`
+and `fresh-acquisition-source/` preserve exact matching producer/config/scene bytes;
+`final-source-hashes.json` records the final source identities.
+
+Repeat the reusable checks through Pipeline (fresh absolute outputs):
+
+```text
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline script eval 'return await CaptureSynchronizationVerification.RunWarehouse("<config>", "<fresh-output>");' --timeout 120
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline script eval 'return await CaptureSynchronizationVerification.RunSchedulerLifecycle("<fresh-output>");' --timeout 60
+```
+
+The retained `FinalRegression.cs`, runtime probe/observer and
+`check_runtime_transport.py` record the actual multi-session and ROS checks.
+No production Python changed; historical Python tests/typecheck were not rerun.
+No autonomous mission, physical pickup/drop or warehouse flight was enabled.
+
+### Passive timing and fresh inventory
+
+Standard passive launch: `study_mapping.launch`, exact candidate configuration,
+`loaded:=true map_radius:=4 accelerated_rays:=true rgb_source:=package-view`,
+existing CPU detector with normal 2× context. Unity uses
+`BeginWarehouse(..., live:true, loaded:true)`. The complete `live-01` fixture has
+172 acquisitions and physical `exit=0`. Mapping has zero rejected inputs/setup
+faults, but **one unready sample**, peak publication age **0.534530 s**. Inference
+has zero rejections/setup faults but **three unavailable samples**; processed
+replies peak at 0.258258 s age. Both observers cover the full steady window and
+report natural source loss as unready. Timing gates fail; no thresholds change.
+This run does not isolate a scheduling contribution from other workload costs,
+and does not resolve the previously documented inference blocker.
+
+Fresh replay/inventory uses the production decoder, four unchanged queries,
+4 m horizontal / 3 m vertical radius, six-second history, clear-range evidence
+and 0.25 m geometric margin. Each `study_unknown_diagnosis.py` invocation also
+writes its replay and clearance export. `fresh-reconciliation.json` independently
+checks every query's unknown set against its inventory, union equality, zero
+occupied cells and all retained input hashes. No query passes clearance.
+
+| Resolution | Forward / yaw / pickup / descent unknowns | Unique union |
+| --- | --- | --- |
+| 0.25 m | 724 / 834 / 724 / 700 | 893 |
+| 0.1 m | 10,557 / 14,348 / 10,548 / 10,567 | 14,838 |
+
+Outputs are `fresh-grid-025` and `fresh-grid-010`. Compare with historical
+905/14,868 unions only with their different hover poses/windows stated; this is
+not a paired-pose attribution of the count changes to synchronization. The old
+35-cell report and every original capture remain intact. Recovered too-near gear
+stays invalid, and package surfaces do not reveal free space behind them. Fresh
+HTML layout remains uninspected. Sensor solutions, candidate promotion and motion
+admission remain separate decisions.
+
+Task-owned ROS launch, observers and detector were stopped. Editor returns to
+Edit Mode with a clean scene, profile flags false, GPU InstancedDrawing,
+frame rate -1 / vsync 0 / background false. The task's focused self-review fixed
+physical-supervision, cancellation/prepared-identity and startup-restoration gaps;
+affected checks ran as described above. No commit or push was requested.
+
+## Fresh unknown-space diagnosis — 2026-12-12
+
+Executed the diagnosis/proposal plan after the camera repair. This task analyzes
+the retained synchronized capture; it does not implement or trial solutions.
+[DEBUG](DEBUG.md#current-checkpoint--fresh-causes-diagnosed-proposals-ready-for-discussion)
+owns the readable forward example, full per-query mechanism table, uncertainties
+and ranked alternatives with later acceptance tests.
+
+Input remains `capture-synchronization/fresh-loaded-01` and its `fresh-grid-025`
+and `fresh-grid-010` reports. The exact corrected-housing candidate stays separate
+from the active baseline. Original captures, reports and the historical 35-cell
+snapshot are unchanged. The completed renderer/physical checks above are reused.
+
+New ignored output root:
+`ROS1/build/front-sensor-verification/unknown-space-diagnosis/`.
+
+| Newly executed retained-input check | Outcome |
+| --- | --- |
+| `analyze_retained.py`: input/evaluator identity | 171 input hashes and eight evaluator/scene hashes match per grid; eight archived capture source/config/scene files match their manifest. |
+| Exact query and union reconciliation | All four unknown sets and memberships match at each resolution; unions 893/14,838, zero occupied required cells. Exclusive combinations sum to each query and union. |
+| Recorded witness validation | All 646/8,786 witness references match raw stored samples, source, sequence, timestamp and six-second history. Camera optical-Z samples are converted to ray distances for comparison; range states remain distinct. |
+| Analytic fixed-mount casing intersection | 176/178 coarse and 280/282 fine distinct invalid-LiDAR witness beams intersect the modeled cuboid at 0.029781–0.059367 m, below the 0.3 m minimum. Two beams miss it; actual first-hit identity remains unrecorded. |
+| `plot_forward.py` and visual inspection of its actual PNG | Side slice has 62 unknowns; top slice 180. Both current-envelope and external cells are included. Body/gear/package bounds, root, sensors, 0.25 m displacement and one measured self ray versus hypothetical continuation are labeled. The older HTML layout is not newly verified. |
+
+The first diagnostic casing check tested the hypothesis that every invalid witness
+direction intersects this cuboid. That hypothesis failed: `(15,119)` and `(15,8)`
+are exceptions. The final report retains those exceptions; the check was changed
+to report measured support/limits rather than assert the rejected explanation.
+No production behavior or test rule was weakened.
+
+Coarse forward 724 unknowns comprise 278 current-envelope, 86 additional zero-margin
+conservative sweep and 360 margin-only cells. Its exclusive mechanisms are
+324 no sampled crossing + 86 self-only + 191 invalid-LiDAR-only + 87 self/invalid
+LiDAR + 16 invalid-camera-only + 17 self/invalid-camera + 3 reserve/self/invalid
+LiDAR. Shared causes do not make the other queries identical: coarse yaw has
+556 external unknowns, forward/pickup 446 each, descent 422. Fresh full-union
+location counts are 806 centres below root and 69 whole voxels below package AABB.
+
+Fine-grid union: 6,751 no-crossing cells include 514 usable-centre/top-view cells;
+3,602 have self paths, 4,177 invalid LiDAR paths, 800 invalid camera paths and 207
+reserve paths. The latter counts overlap. Coarse no-crossing cells have zero
+usable centres. Four coarse cells lie wholly inside conservative package bounds;
+fine containment includes non-solid conservative Drone/gripper regions, so blanket
+exemption is unjustified. Known-solid accounting is a separate proposed design
+question from external measurement coverage. No valid-ray integration/history
+loss is demonstrated in the retained trace.
+
+Reproduction from the repository root (host Python/NumPy/Matplotlib; no ROS graph):
+
+```bash
+python3 ROS1/build/front-sensor-verification/unknown-space-diagnosis/analyze_retained.py
+python3 ROS1/build/front-sensor-verification/unknown-space-diagnosis/plot_forward.py
+```
+
+No production Python/C#, configuration, sensor, scene or map policy changed.
+No Unity/ROS process, new loaded acquisition or mission was started; tests/typecheck
+and renderer runs were not repeated for unchanged code/inputs. The task's focused
+self-review checked the analysis scripts, counts, evidence qualifications, figure
+and documentation scope/links. It made the exclusive query-role calculation more
+explicit and clarified slice/overlap labels; affected analysis and plotting checks
+ran again successfully. `git diff --check` passes. Exact camera invalid subtypes and first-hit
+identities remain unresolved; selecting a concrete mount or range change would
+need more evidence. No predicted gain is presented as measurement. Passive timing,
+candidate promotion and motion admission remain blocked. Proposals are delivered
+for discussion; no solution is selected or implemented.
+
+## Invalid-return follow-up — 2026-12-12
+
+The user requested diagnosis and fix proposals for invalid camera measurements
+and the two exceptional top LiDAR directions. No production repair or coverage
+solution was implemented. Exact configuration, casing/origin geometry, sensor
+ranges, camera semantics and endpoint reserve remain unchanged.
+
+Ignored evidence root:
+`ROS1/build/front-sensor-verification/invalid-return-diagnosis/`.
+`InvalidReturnProbe.cs` runs ephemerally through Pipeline outside Assets. Probe
+source snapshots, raw bottom-up metric depth, operational samples/metadata,
+same-acquisition physics hits and mesh checks are retained with `summary.json`,
+`analyze_results.py`, `input-hashes.json`, Editor log and source restore archive.
+No `.cs` or `.meta` files were added to Unity Assets.
+
+| Newly executed check | Outcome |
+| --- | --- |
+| Temporary C# compile | Initial dry run needed `using DroneDelivery`; corrected script compiles without diagnostics. Later runs compile and execute their declared versions. |
+| `stationary-01`, representative camera/raw/mesh and top audit | Physical `exit=0`, 386 regular captures, 1,073 physical samples, attached throughout/no contacts; maximum joint error 0.000024319 m. Three audits per camera; 32 top audits, both exceptional beams state 3 throughout. |
+| Camera targets in that passing run | Union of 112 front and 628 package-view historical witness pixel directions, reacquired at new poses. Front aggregate: 303 no-rendered-depth and 33 beyond-range; package-view aggregate: 1,684 no-rendered-depth, 198 below-minimum, two valid. Per-audit targets and full stride-4 categories are retained. |
+| Camera ranges/mesh controls | Front beyond-range optical Z 8.677496–27.366875 m exceeds its 6 m maximum. Package-view optical Z 0.126194–0.155843 m is below its 0.2 m minimum, with rail/foot first hits. Ten front and 12 package-view zero-depth mesh controls across the passing audits have no mesh hit on either face. |
+| `stationary-02`, exhaustive zero-depth mesh comparison | All 101 front and 562 package-view zero-depth targets at that acquisition have no front/back mesh intersection within camera clipping planes. But the long same-frame audit stalls the main thread: containing fixture fails `stop_timeout`, three regular captures and only two physical samples. It is static comparison evidence, **not** a physical or timing acceptance pass. |
+| `stationary-03`, lightweight top-only pose/first-hit audit | Physical `exit=0`, 407 regular captures, 434 physical samples, continuously attached/no contacts; maximum joint error 0.000170231 m. Of 160 audited top acquisitions, 157 have two ordinary self returns and three have both invalid (six invalid ray samples). |
+| Same-acquisition discrimination in those three events | Actual nearest collider is `Drone/Study_top/StudyHousing`, at 0.029545–0.029600 m (<0.3 m). Visual-pose ideal box misses the ray; physics/visual body-position differences are 0.124–0.164 mm. Counterfactual rays calculated from the current Rigidbody physics mount pose instead hit `Drone` at ~0.938116 m in all six cases. No geometry or interpolation setting changes. |
+| `analyze_results.py` | Rechecks raw-to-operational range/NaN conversion for every saved audited camera image, sampled pixel values, LiDAR states/ranges and first-hit classifications. Confirms the two passing versus one failed fixture and six Unity source files byte-identical to the pre-diagnosis archive. Coordinates/limitations are explicit in the summary. |
+| Cleanup/Console | Fixtures restore Edit Mode, clean TwoWarehouseDelivery scene, study/bench/warehouse false, fps −1, vsync 0, background and PlayerSettings background false, GPU InstancedDrawing. Final ground truth: compilationFailed false, current Console errors 0, warnings 1; cumulative history retains one expected failed-probe error. Task-owned Editor is closed cleanly without saving or discarding scene changes. No ROS/detector started. |
+
+To rerun a passing diagnostic from a clean Editor using a fresh output name:
+
+```text
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline script run --file <repo>/ROS1/build/front-sensor-verification/invalid-return-diagnosis/InvalidReturnProbe.cs --entry InvalidReturnProbe.Run --args '["fresh-name",160,true,false]' --timeout 160
+```
+
+For the representative camera audit use arguments `["fresh-name",32,false,true]`.
+The script's present capture window is 30 seconds; `stationary-01` used an earlier
+25-second version. `ProbeStationary02.cs` and `ProbeStationary03.cs` retain the
+later exact versions; no identical-source claim is made for all sessions. Avoid
+repeating the all-zero-mesh mode in a live loaded fixture: its main-thread cost
+invalidated physical acceptance. The retained failed report remains available.
+
+Diagnosis supports a physics-range pose-consistency repair, separately from the
+completed GPU rendered-camera repair. The proposed change must align range rays,
+source/root/body metadata and body/load self geometry with a physics snapshot,
+preserving rigid mounts, real casing blockage, visual interpolation and camera
+render ordering. ROS `decode_capture` derives expected mount poses from each
+record's root/body pose, so changing only ray origins is incomplete. A later
+implementation needs independent interpolated-pose/range/identity controls and
+affected integration checks; the counterfactual diagnostic queries are not a
+verified production fix, map evidence, clearance acceptance or timing result.
+
+No camera conversion defect is demonstrated at the probed directions/poses.
+Historical NaN subtypes and collider identities remain historical gaps; the new
+same-acquisition evidence does not retroactively recover them. No Python
+production/tests, Unity production source, configuration or scene changed in this
+task, so production tests/typecheck were not rerun. The focused self-review covers
+only this task's diagnostic sources, evidence interpretation and documentation.
+It preserves the failed probe's limits, qualifies the proposed repair and historical
+NaN gaps, and checks actual versus counterfactual queries and coordinate frames.
+The analyzer and focused raw/state checks pass; diagnostic C# compilation and
+`git diff --check` pass. No permanent repair verification is claimed.
+
+Subsequent physics-pose repair planning and compaction preparation changed
+documentation only. [PLAN](PLAN.md) is ready but unexecuted; the diagnostic results
+above remain the measured baseline. No new compile, ROS/Unity run or repair
+acceptance result is claimed by those documentation updates.
+
+## Physics-range pose repair — 2026-12-12
+
+Executed the preceding physics-range repair plan after user authorization. Production changes are limited
+to `StudySensorRig`, new `StudyPhysicsSnapshot` and the demonstrated study assembly
+basis correction in `StudyGeometryAudit`. Range aperture/rays, source/root/body
+metadata and renderer local-corner self bounds share current physics poses; the
+separately jointed payload uses its own pose. Cameras retain the visual geometry
+path and render scheduler. No schema/topic/configuration/scene/safety limit changed.
+
+Ignored evidence root:
+`ROS1/build/front-sensor-verification/physics-range-pose-repair/`.
+It retains a dirty-baseline source restore archive/status, before/after controls,
+loaded/unloaded regular captures plus extra pose audits, actual ROS status, camera
+compatibility, complete replay/clearance exports, scripts, summary and hash manifests.
+`PhysicsRangeCaptureVerification.cs` is the reusable permanent Editor fixture.
+
+| Newly executed check | Outcome |
+| --- | --- |
+| Baseline moving regression, `before-controls` | Fails old producer: source differs from independent physics mount. Controlled translation and rotation create interpolation differences without waiting for a rare grazing failure. |
+| `after-controls-01` | Range and LiDAR/ToF boundaries pass. Setup still reports visual-root offsets 5.35–10.51 mm; this demonstrates the additional setup-basis correction. |
+| `after-controls-03`, final controls | Eight moving acquisitions, each 2,048 independent angular/first-hit comparisons; physics source/root/self bounds and setup root pass. Optical axes agree. Both LiDAR/ToF cover external, below-minimum, no-hit, inside-solid, real body self return and an adjacent external obstacle outside all self bounds. Real casing invalids remain. |
+| `live-01`, loaded producer and physical audit | Physical `exit=0`, 166 regular captures, 118 physical samples, continuously attached/no contacts, maximum joint error 0.000850201 m. 100 audits × 2,048 independent first-hit comparisons pass; 54 audits have position difference >1 µm, maximum 0.000318036 m. Both grazing beams state 3 in every audit. Aircraft/payload bounds match independent renderer corners. |
+| `unloaded-01` | Physical `exit=0`, 195 regular captures, 157 physical samples, no attachment/no contacts. 100 × 2,048 independent first-hit comparisons pass; 64 audits with position difference >1 µm, maximum 0.000008530 m. Both grazing beams state 3 throughout. |
+| Real passive ROS/Unity smoke | Exact candidate bytes, loaded, radius 4 m, native traversal, empty `rgb_source`. Graph contains only rosout, study mapping and endpoint. All 166 metadata and 166 sample inputs received; zero rejected/setup faults; all three sources integrate, with 154 distinct integrations observed across 133 session status snapshots. No motion admission. Snapshot observation count is not a claim of exhaustive integration logging. |
+| Real producer decoder controls | Existing decoder accepts repaired range records and rejects a 1 cm source mismatch (`study_mount_mismatch`) and wrong self-geometry run (`study_self_geometry_identity`); no tolerance relaxed. Complete replay independently decodes all 166 records. |
+| Focused sourced Noetic tests | 46 tests pass without skips: study capture, transport, geometry and capture analysis. NumPy 1.17.4 verified in ROS `/usr/bin/python3`. Initial invocation overwrote ROS PYTHONPATH and skipped six import-dependent tests; corrected invocation retains ROS packages and runs all 46. |
+| Camera compatibility, `camera-compatibility-01` | All 17 existing geometry/RGB-depth/range/lifecycle report groups pass. Physical `exit=0`, 229 captures, 163 physical samples, attached/no contacts; maximum joint error 0.000080585 m. |
+| Complete loaded replay / clearance | 166 captures replayed with the existing evaluator and native-equivalent traversal. Four-query state/unique-cell accounting agrees at both resolutions; zero occupied required cells and all queries blocked. |
+
+Fresh loaded unknown counts, forward/yaw/pickup/descent: **788/927/799/772** at
+0.25 m; **11,717/16,122/11,673/11,558** at 0.1 m. Unique unions **988/16,704**.
+`grid-025` / `grid-010` hold `replay.json` and `clearance.json`; `summarize.py`
+reconciles exact counts, state agreement across shared cells, source identities,
+physical traces and protocol acceptance. This different pose/window and corrected
+assembly basis cannot establish a causal count improvement or regression against
+the earlier 893/14,838 reports. Those reports and their cause inventory stay intact;
+a full new forensic inventory was unnecessary for this measurement repair.
+
+Commands use the pinned Unity 6000.6.0f1/Vulkan/GPU InstancedDrawing Editor:
+
+```text
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline script recompile
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline script recompile_status
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline editor.playmode start
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline script eval 'return await PhysicsRangeCaptureVerification.RunControls("<fresh absolute output>");' --timeout 30
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline editor.playmode stop
+unity command --project-path <repo>/Unity --caller plugin --skill unity-pipeline script eval 'return await PhysicsRangeCaptureVerification.RunWarehouse("<absolute candidate>", "<fresh absolute output>", true, true);' --timeout 160
+```
+
+For the live fixture, first source Noetic and the configured Catkin workspace, then
+run `roslaunch drone_sorting study_mapping.launch configuration:=<absolute candidate>
+loaded:=true map_radius:=4 accelerated_rays:=true`; leave `rgb_source` empty.
+`observe_protocol.py` records passive status, with no request publisher. Replays
+run `replay_repair.py` in sourced Noetic with package/tools/native-extension paths;
+`summarize.py` runs offline from the host. Production Python did not change, so
+project typecheck was not repeated. The exact focused test selection is:
+
+```bash
+/usr/bin/python3 -m unittest test_study_capture test_study_transport test_study_geometry test_study_capture_analysis -b
+```
+
+Attempt limits: initial fixture compile had an unnamed-tuple declaration error,
+corrected before the baseline run. `loaded-01` completes physically (`exit=0`, 184
+captures) and runs 100 audits, but report serialization fails on Unity Vector3;
+it is not a complete verification report. The corrected `live-01` passes. Failed
+attempts stay retained rather than being relabeled. Expected baseline/report
+errors remain in Console history; final ground truth is checked separately.
+
+The focused self-review checks only task changes against the saved dirty baseline,
+coordinate/pose contracts, local-corner geometry, supported ownership, camera
+isolation, test independence, report clarity and documentation consistency. It
+adds explicit optical-axis and adjacent-obstacle checks; only those affected
+controls rerun (`after-controls-03`), with unchanged production/warehouse results
+reused. No self-hit endpoint is extended behind the body; no free prior or broad
+self exemption is introduced. Timing acceptance, hardware calibration, actual
+pickup/drop, coverage solutions, candidate promotion and autonomous flight remain
+unverified/deferred. Cleanup and final compiler/Console state are recorded below.
+
+Final observation: compiler completed with no errors; Console ground truth has
+`compilationFailed=false`, zero current errors and zero current warnings. The scene
+is clean in Edit Mode, study/bench/warehouse flags false, fps −1 / vsync 0 /
+background false (including PlayerSettings), GPU Resident Drawer InstancedDrawing.
+The task-owned ROS launch/master/endpoint and observer stopped; the task-owned
+Editor closed cleanly with no scenes saved or discarded. Reusable reports/scripts
+and the restore archive are retained; task script caches are removed. Source/input
+hashes and a snapshot of acquisition source/config/scene bytes are retained.
+`git diff --check` and final documentation/link inspection pass. No commit or push.
+
+Subsequent density-study planning and new-chat preparation are documentation-only.
+[PLAN](PLAN.md) now proposes 16/32/conditional 64 vertical layers, same-pose coverage
+comparison and repeated passive performance/inference measurements. None has run.
+The handoff refresh checks essential retained JSON readability, repository state
+and absence of Unity/its Pipeline descriptor; it does not repeat runtime checks or
+revalidate every historical input hash. Repair results above remain their original
+measured evidence. No density-output folder or density acceptance result exists.
+
+## Vertical LiDAR density study — 2026-12-12
+
+Executed [PLAN](PLAN.md) after user authorization. **32 vertical layers improve
+measured coverage but worsen the current passive workload; no promotion and no
+64-layer experiment.** Cause 4 is partially improved, not eliminated. Causes 1/2
+remain separate design work; cause 3's remaining physical/range limitations and
+cause 5's endpoint reserve remain intentional. Neither completed sensing repair
+was reopened. No aircraft motion, actual pickup/drop, hardware validation or
+mission acceptance is established.
+
+### Scope, tooling and retained evidence
+
+New experiment `warehouse-three-lidar-32-v1.json` changes only ID and height from
+`warehouse-three-lidar-housing-v1.json`. Horizontal columns remain 128; optical
+mount/casing, 360°×90° FOV, 0.3–15 m range, 0.1 s requested interval, both cameras,
+mass/inertia and all safety/map limits remain unchanged. Active
+`warehouse-three.json` and the 16-layer candidate are unchanged.
+
+New `StudyDensityVerification` observes distinct rendered frames with monotonic
+wall/simulation/fixed clocks and performs evaluator-only pairs using the fixture's
+existing rig/housing. It changes sampling synchronously, restores the configuration
+in `finally`, and checks physical poses and independently transformed self bounds.
+No duplicate housing or operating-aircraft teleport is introduced. Both maps reuse
+identical, normally acquired camera depth/metadata under their original identities;
+these cameras have their own visual acquisition poses, preceding the physics pair.
+The composite is explicitly labeled and never submitted to live transport.
+`PhysicsRangeCaptureVerification` now accepts configurable layers/paired moving
+controls and optionally saves independent first-hit collider paths/distances.
+`analyze_study_density.py` validates equal poses, geometry and query cells, traces
+gains/losses, and summarizes the existing mapping/inference analyzers plus frames
+and stage costs. `test_study_density.py` protects comparison/measurement failures.
+No production sensing, mapping, motion, schema, topic or saved scene changed.
+
+Ignored local evidence root:
+`ROS1/build/front-sensor-verification/lidar-density-study/`.
+It contains the dirty-source restore archive/baseline hashes, all attempted captures,
+normal frame/physical traces, exact configurations, observers/graphs, complete
+replays, controlled comparisons, scripts, summary and source/input hashes. This
+is local evidence, not Git-backed; check availability on another machine.
+Primary controlled reports: `loaded-pair-final/`, `unloaded-pair-final/` and
+`final-moving-pair-0` through `final-moving-pair-7`. Earlier `*-analysis*` and
+`moving-*-01` results retain their own revisions/poses and are not relabeled.
+Exact collider exports were added after timed runs only to the diagnostic path;
+the performance observer and production acquisition path remained unchanged.
+
+### Controlled coverage and fresh baseline
+
+A complete repaired 16-layer loaded window (`loaded-diagnostic-01`) has unknown
+unions **892/14,522** at 0.25/0.1 m. Four-query counts are
+717/830/722/696 and 10,425/14,033/10,377/10,407. Its usable-view/no-crossing subset
+is **0/335** cells, replacing neither the old 514-cell report nor other windows.
+This capture includes diagnostic work and is not a performance run.
+
+The final same-pose loaded pair (`loaded-diagnostic-02/paired`) has the following
+results. Query sets are exactly equal within each resolution; positive traversal
+before the actual return minus the unchanged 0.1 m reserve witnesses every gain.
+Counts overlap between queries; sum neither query totals nor mechanisms as unions.
+
+| Grid | Query | Unknown 16 → 32 | Unknown → free | Free → unknown |
+| --- | --- | ---: | ---: | ---: |
+| 0.25 m | Forward | 831 → 802 | 31 | 2 |
+| 0.25 m | Yaw | 928 → 877 | 55 | 4 |
+| 0.25 m | Pickup direction | 813 → 784 | 31 | 2 |
+| 0.25 m | Descent | 798 → 773 | 25 | 0 |
+| 0.1 m | Forward | 11,978 → 10,957 | 1,101 | 80 |
+| 0.1 m | Yaw | 16,467 → 14,602 | 1,963 | 98 |
+| 0.1 m | Pickup direction | 11,966 → 10,901 | 1,145 | 80 |
+| 0.1 m | Descent | 11,887 → 11,064 | 894 | 71 |
+
+Loaded union: **1,005 → 949** coarse, with 62 gains/6 losses; **17,139 → 15,153**
+fine, with 2,094 gains/108 losses. Of the controlled fine baseline's **3,288**
+usable-centre/no-crossing cells, **1,659** are cleared (about 50.5%). No such
+coarse target is present. The other 435 fine gains involve different earlier ray
+terminations; they are not counted as cleared sampling-gap targets. Directions
+shift rather than retaining every old ray. All four queries still block, with
+zero occupied required cells. Blind views, body/casing/load obstruction, invalid
+measurements and endpoint reserve remain; more rays cannot solve them all.
+
+The final unloaded pair has 930 → 874 coarse unknowns (62 gains/6 losses), and
+16,133 → 14,149 fine unknowns (2,092 gains/108 losses), clearing 1,657/3,288 targeted
+fine gaps. Eight independently moving/rotating range-only control pairs also pass
+exact same-pose comparisons at both resolutions. These small synthetic geometry
+controls are distinct from warehouse coverage; no thin-object detection reliability
+or missed physical obstacle is established.
+
+Concrete example: fine cell `(318,492,33)` occupies ROS world
+X [31.8,31.9), Y [49.2,49.3), Z [3.3,3.4) m. It was between sampled rays at 16
+layers. The 32-layer beam `(20,89)` enters it at **2.272561 m**, then actually hits
+`Warehouse A/Cardboard_Shelf/Cardboard B2/Cardboard_B2/Cardboard_B` at **8.729474 m**.
+Its valid free segment ends at **8.629474 m** after reserve, well beyond the cell.
+This measured line supplies missing evidence; no filled cone or invented depth
+is used. The query union/window differs from the complete baseline above, so
+3,288 and 335 are separate target sets, not a regression or causal comparison.
+
+### Repeated full passive workload
+
+Three loaded 30-second captures per density, fresh maps/nodes/observers each time,
+in order **16,32,32,16,16,32**. Every run uses the normal warehouse fixture,
+`study_mapping.launch loaded:=true map_radius:=4 accelerated_rays:=true
+rgb_source:=package-view`, and real CPU HTTP inference. The graph contains only
+rosout, endpoint, mapping, detection and the read-only observer; no motion node.
+Observers bracket the full declared windows and natural source expiry. All six
+physical captures pass, continuously attached/no contacts, maximum joint error
+0.001020923 m. Each complete capture replays at both resolutions; all 48
+query/resolution/run results still block, zero occupied required cells.
+Unmatched hover-window counts are retained in each `live-*-grid-*/clearance.json`
+and are not the causal coverage comparison above.
+
+Settings: Unity 6000.6.0f1, Vulkan, GPU Resident Drawer `InstancedDrawing`, requested
+60 fps, vSync 0, time scale 1, fixed step about 0.005 s, background enabled during
+capture. AMD Ryzen 5 5600H/12 logical CPUs, RTX 3060 Laptop GPU, 15,833 MB system
+RAM. Actual rendered-frame increments are one in the recorded windows; these are
+rendered frames/s, not Editor update frequency. Native mapper, 0.1 m voxels,
+4 m horizontal/3 m vertical bounds and six-second history remain unchanged.
+Detector: Python 3.11.16, PyTorch 2.5.1+cpu, Ultralytics 8.3.195, local package
+weights, CPU, confidence 0.25, image size 640, context scale 2, four intra-op/one
+inter-op threads; inherited OMP_NUM_THREADS=1. These are newly measured baselines,
+not transfers of historical workloads' timing acceptance. No forensic audit,
+replay or unit/type check ran during the six timed windows.
+
+| Run | Frames/s | Simulation/wall | Mapping max age | Mapping unready / samples | Stale rejects | Inference unready / samples |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 `live-16-02` | 2.934 | 0.888 | 0.785 s | 67/155 | 0 | 54/114 |
+| 32 `live-32-01` | 2.177 | 0.705 | 2.138 s | 80/80 | 7 | 98/127 |
+| 32 `live-32-02` | 2.916 | 0.865 | 1.322 s | 46/49 | 5 | 64/118 |
+| 16 `live-16-03` | 3.059 | 0.897 | 0.739 s | 66/138 | 0 | 59/118 |
+| 16 `live-16-04` | 2.981 | 0.873 | 0.748 s | 79/158 | 0 | 67/123 |
+| 32 `live-32-03` | 2.623 | 0.817 | 1.296 s | 60/60 | 6 | 77/128 |
+
+Both gates fail for every run; unchanged 0.5 s limits remain in force. Candidate
+rejections report stale/future capture/transport, not setup/configuration faults.
+All published metadata/sample inputs are received (16: 238/240/233; 32: 192/237/216),
+but receipt is not successful integration. Per-source observed integration counts
+and pending slots remain in the raw reports. They are sampled lower bounds, not
+an exhaustive accounting of coalesced/replaced work or continuous availability.
+ROS connector queue-full warnings occurred; their exact topic/stage attribution
+is unresolved. Do not claim transport had no drops simply because study counters
+match. No new freshness repair or threshold change follows.
+
+The following ranges are across the **three per-run medians**, not pooled samples:
+
+| Cost/progress | 16 layers | 32 layers |
+| --- | ---: | ---: |
+| Front capture | 98.20–119.71 ms | 110.75–130.91 ms |
+| Package-view capture | 33.23–35.15 ms | 34.34–47.72 ms |
+| LiDAR capture | 3.46–3.70 ms | 5.67–6.08 ms |
+| LiDAR ROS decode | 2.12–2.20 ms | 2.14–2.45 ms |
+| LiDAR integration | 96.33–106.56 ms | 176.48–178.11 ms |
+| Mapping sweep | 52.29–129.87 ms | 253.79–420.07 ms |
+| CPU inference | 262.93–284.12 ms | 271.21–288.03 ms |
+| LiDAR achieved cadence (whole common cost window) | 2.90–3.05 Hz | 1.98–2.79 Hz |
+| LiDAR binary payload/acquisition | 16,384 bytes | 32,768 bytes |
+
+Per-source p50/p95/max capture, revisit, decode/integration; payload rate; mapping
+age/sweep/snapshot; inference cost; and frame distributions are retained in
+`live-*-report.json` and `comparison-summary.json`. For example, per-run LiDAR
+integration p95 spans 180.03–197.40 ms versus 286.89–331.94 ms, and frame-interval
+p95 spans 445.83–496.43 ms versus 491.33–700.16 ms. Inference cost distributions
+overlap; there is no isolated detector regression claim. Top integration/acquisition
+costs consistently increase, and candidate-only stale rejections plus reduced
+frame/simulation progress make escalation to 64 unjustified. Absolute performance
+is poor even at baseline. Exact allocation among CPU/GPU, map size, scheduling
+and queueing remains unresolved; three repeats are not a general worst-case bound.
+
+### Checks, attempt limits and continuation
+
+Unity compilation passes. Final controls exercise both LiDAR/ToF near/inside-solid,
+no-hit, external, self and immediately adjacent-external cases; all eight moving
+16/32 pairs pass full independent angular/first-hit/optical/self checks, including
+first/last rows rather than a hard-coded row 15. Loaded/unloaded final pairs each
+pass 6,144 independent first-hit comparisons. Reused camera geometry/lifecycle
+checks remain applicable: camera acquisition/render code was not changed.
+
+75 focused sourced Noetic tests pass without skips, followed by **8 final density
+tests** after the witness/cost validation additions (two new row/audit regressions).
+NumPy 1.17.4 is verified in ROS `/usr/bin/python3`. Changed Python parses and final
+`bash ROS1/scripts/run_typecheck.sh` reports 0 errors/warnings/informations.
+No traversal implementation changed; its existing equivalence evidence is reused.
+Final Console has compilationFailed=false, zero errors and one warning; retained
+history includes existing obsolete-API/HDRP reinitialization warnings and live
+queue warnings. No warning was hidden to claim a clean performance pass.
+
+Attempt limits: `live-16-01` is a harness startup timeout caused by waiting on
+buffered log text, before any Unity capture began. Its graph log is retained and
+task-owned processes were stopped. Readiness now checks actual ROS registrations;
+`live-16-02` is a separate completed baseline. First diagnostic captures have
+completed physical reports but predate exact collider export; final `*-02` pairs
+retain their own source revision and poses. The frame observer was adjusted to
+begin during warm-up and dispose at reload before all six timed runs. An attempted
+render-mode query used the wrong generic API and failed to compile as an eval;
+public asset-property inspection then confirmed `InstancedDrawing`. This did not
+change project source, mode or any timed run.
+
+The focused same-agent review checks task-only changes against the dirty restore
+archive, readability, unchanged producer/contracts, query equality, actual ray
+witnesses, physical/return boundaries, rejected-input reporting and source/window
+qualifications. It adds first-hit identity/distance and self-geometry equality
+checks, with affected pair replays/tests rerun; unaffected timing runs are reused.
+Final source/config/scene bytes and hashes, original/failed captures and
+reproducible scripts remain local. Pre-study hashes establish unchanged production
+acquisition sources; the final evaluator snapshot includes the later diagnostic
+collider export. Per-run Editor binaries were not archived; the final source
+snapshot is not claimed as a contemporaneous binary manifest for every run. Disposable task caches are removed. Final scene is clean in
+Edit Mode, study/physics flags false, fps −1/vSync 0/background false, GPU mode
+unchanged; task-owned graph, detector and Editor are stopped without saving scenes.
+No commit/push or active configuration change.
+
+**Recommendation:** keep 32 as an unpromoted experiment, do not test 64 under this
+workload. Discuss bounded alternating/interlaced directions as a possible next
+cause-4 experiment, with coverage losses/history/freshness constraints, before
+implementing it. Coverage of blind/occluded space (causes 1/2), timing repair and
+known-solid accounting remain separate. Preserve the completed repairs, expected
+invalid-return semantics, 0.1 m endpoint reserve and 0.25 m movement margin.
+
+## Warehouse HOLD and camera trials
+
+2026-12-12, TwoWarehouseDelivery, actual saved start. Evidence under ignored
+`ROS1/build/warehouse-mission/`. No bench teleport, fixture attachment or
+movement through unknown space. Camera trials were passive and separate from
+the ROS HOLD run. No motion approval, pickup or delivery has passed.
+
+### Saved-start HOLD
+
+With `warehouse_hold.launch` and the matching Editor profile, ROS ran one
+motion controller and the endpoint. The profile omits the intent subscription.
+Unity rejected a separate well-formed POSITION probe after STOP confirmation,
+remaining stopped at the same target. The Rigidbody was dynamic with gravity,
+legacy writer and package action components disabled. In `run01/hover.json`,
+33 and 53 flight samples before/after a real course reset stayed within 1 cm
+of ROS (34, 50, 3) m. Both intervals ended HOVER_READY with acknowledged
+commands, same Unity session, reset 0 then 1, maximum sampled state age under 25 ms.
+All 31 and 49 course observations showed no contact, attachment or delivery.
+No travel limits beyond the existing bench protocol have been validated.
+
+### Rendered camera trials
+
+Each row uses a different physical assembly. These are independent unloaded
+screens, so differences in counts cannot establish matched-cell gains.
+The diagnostic is a 25 cm translation toward pickup along ROS +Y. It includes
+a 25 cm margin, no dynamic stopping bound. Every layout keeps package-view.
+A 4 m horizontal radius, six seconds of history and stride 4 were used.
+
+| Capture | Camera layout | Unknown at 25 cm | Unknown at 10 cm |
+| --- | --- | ---: | ---: |
+| surround01 | Six outward views plus package | 1,203 | 14,701 |
+| cross01 | Four opposing views plus package | 343 | 8,058 |
+| corners03 | Eight total, balanced corner arrangement | 19 | 2,375 |
+| corners04 | Eight total, revised lower positions and sampling | 16 | 2,262 |
+
+The upper outward view returned no usable sampled depth. The first two corner
+designs (`corners01`, `corners02`) failed motor headroom validation before
+capture. Rebalancing the mount locations retained the 0.12 kg per-camera
+assumption and original motor limits. The eight-camera aircraft weighs 4.96 kg
+before pickup. All completed rows still block forward, turn, pickup-direction
+and descent checks. Bench calibration targets are absent in this scene.
+
+### Passive ROS and Unity
+
+One 30-second capture per row, 4 m map radius, native traversal, CPU package
+detector at 640 pixels with four intra-op threads and one inter-op thread.
+The detector context scale changes whether it also processes a padded view.
+Use `live0N-mapping.json` and `live0N-inference.json` for the exact windows.
+
+| Run | Layout, grid, context scale | Mapping unready / sampled, max age | Inference unready / sampled, max age |
+| --- | --- | --- | --- |
+| live01 | crossview v1, 10 cm, 2 | 2/221, 0.556 s | 12/90, 0.524 s |
+| live02 | crossview v1, 25 cm, 1 | 0/848, 0.412 s | 0/83, 0.225 s |
+| live03 | corners v4, 25 cm, 1 | 0/744, 0.407 s | 0/84, 0.186 s |
+
+All three observers bracketed the measured windows. No setup faults or
+rejections. The last two passed sampled freshness and reported boxes in all
+measured processed frames. Timing changes are confounded. Single-view inference
+has no close-grasp validation. The Editor logged queue warnings, though ROS
+received all 472, 505 and 808 depth inputs respectively. Startup is separate.
+The full live03 acquisition replay reached 0.710 s with four unready samples.
+Never assume readiness from a steady-window result.
+
+For live01, extending replay history from 6 to 31 seconds reduced unknowns
+toward pickup from 352 to 328 at 25 cm and 8,039 to 7,576 at 10 cm. For live03,
+both histories left the same 16 unknowns at 25 cm. Full saved pixels with 31 s
+history left six, matching a separate corners04 dense replay. Full pixel
+processing is offline only. To reproduce from a sourced Noetic checkout,
+use fresh output paths and compare the same input with and without overrides.
+
+```bash
+/usr/bin/python3 ROS1/tools/analyze_study_capture.py ROS1/build/warehouse-mission/live03 --map-radius 4 --map-resolution .25 --camera-stride 1 --history-s 31 --accelerated-rays --output /tmp/warehouse-report.json --clearance-output /tmp/warehouse-cells.json --summary
+```
+
+### Warehouse hitbox trials — 2026-12-13
+
+At the saved start, the v5 aircraft occupies Unity body bounds
+(-1.330, -0.753, -1.330) to (1.330, 0.522, 1.358) m and the gripper
+(-0.520, -1.010, -0.135) to (0.520, -0.090, 0.135) m. Both passed the
+snapshot overlap check in `hitbox01`. There was no payload. Grouping
+`corners05` by the same roles gave matching bounds within 0.01 mm.
+In `hitbox-edge`, a temporary 2 cm cube intersected no component colliders.
+The snapshot check rejected it in an empty corner and at 1 mm overlap,
+then accepted a 2 cm gap. It was removed before the next physics step.
+All four common unknown cells fit inside the aircraft. Occupied evidence
+and raw unknown counts remain unchanged by the classification.
+
+Final-pose exposed unknown counts in the 4 m window, with zero occupied
+cells in these queries. Columns represent body forward 25 cm, Unity yaw
+45 degrees, ROS +Y 25 cm toward pickup and descent 10 cm respectively.
+
+| Capture | Grid / stride / history | Forward | Yaw | Pickup | Descent |
+| --- | --- | ---: | ---: | ---: | ---: |
+| historical-boxes and hitbox01 (v5) | 25 cm / 1 / 31 s | 0 | 43 | 1 | 0 |
+| hitbox01 (v5) | 10 cm / 1 / 31 s | 351 | 1724 | 337 | 249 |
+| hitbox03 (v6) | 25 cm / 1 / 31 s | 1 | 40 | 4 | 1 |
+| hitbox-live (v7) | 25 cm / 4 / 6 s | 3 | 67 | 5 | 3 |
+| hitbox-live (v7), hitbox-v8, hitbox-v9 | 25 cm / 2 / 6 s | 0 | 36 | 0 | 0 |
+
+The mixed-stride v10 replay (`--transport-sampling`, 25 cm, six seconds)
+had 0, 41, 0 and 0 exposed cells respectively. A separate v9 diagnostic
+using the last three frames per source showed one unseen cell (133,208,13)
+for a 35 cm pickup-direction sweep. That length is a sensitivity probe,
+not a measured stopping bound.
+
+The nine-camera attempt in `hitbox02` failed motor reserve before capture.
+V6 and v7 instead adjusted the upper right and upper left rear views
+respectively relative to v5. V8 uses the v7 layout with stride 2 on the wire.
+Replay uses all saved frames. Zero exposed unknowns here excludes dynamic
+stopping and does not grant movement. The original sensor-only gate still
+reports the four internal cells as unknown.
+
+Passive ROS/Unity timing with CPU inference, 30-second captures. Counts
+are unready publications over measured publications in each analyzer window.
+See the corresponding `-mapping.json` and `-inference.json` reports.
+
+| Capture | Mapping / maximum age | Detection / maximum age |
+| --- | --- | --- |
+| hitbox-live (v7) | 838/838, 1.973 s | 124/129, 0.610 s |
+| hitbox-retry (v7) | 8/627, 0.559 s | 17/90, 0.290 s |
+| hitbox-v8 | 10/459, 0.682 s | 27/96, 0.548 s |
+| hitbox-v9 | 5/522, 0.592 s | 4/84, 0.228 s |
+| hitbox-v10 | 0/546, 0.489 s | 3/90, 0.293 s |
+| hitbox-small (v10, 320) | 0/544, 0.417 s | 0/87, 0.222 s |
+| hitbox-repeat (v10, 320) | 14/571, 0.603 s | 2/90, 0.446 s |
+
+V9 reduced package-view to 480×360, detector input to 416 and the requested
+interval to 120 ms. V10 kept stride 2 only on upper-left-front, upper-left-back,
+upper-right-back and lower-left-front. The other four cameras use stride 4.
+All 816 v10 images arrived and all 87 processed detection samples in the
+measured window contained boxes. The complete acquisition replay still saw
+15 unready samples, including startup.
+
+With CPU detector input 320, all 87 and 88 processed window samples
+respectively had boxes. Package-view exceeded 0.5 s in ten repeat mapping
+publications. Six heads exceeded that limit at least once. The runs had
+no setup faults or rejections. One passing window is insufficient.
+
+In `hitbox-repeat-sampled.json`, `pickup_sensitivity` adds the maximum
+corner displacement for an attitude error to the 25 cm margin. At 3°
+the 10 cm sweep has no exposed unknowns and the 25 cm sweep has one
+(133,208,13). At 6° the same sweeps have 33 and 34. No attitude or
+braking limit has been validated for this aircraft. No movement was sent.
+
+Unity reported Vulkan memory pressure. After editor restart the first
+attempt (`hitbox-fresh`) failed unloaded initialization before setup.
+The retry improved timing but still missed the 0.5 s gate. V8 received
+all 672 depth images with no setup faults or rejections. The package
+camera took a median 86 ms after five samples, with 345 ms median
+revisit and 603 ms maximum revisit. Detection ages describe publications
+with a source stamp. Unavailable gaps count separately.
+
+#### Small yaw replay
+
+The two saved v10 snapshots `hitbox-small-sampled.json` and
+`hitbox-repeat-sampled.json` under `ROS1/build/warehouse-mission/` gave
+identical counts for the unloaded **box** at the saved warehouse start.
+
+| Unity yaw from start (degrees) | 0 | 1 | 2 | 3 | 4 | 5 | 7 | 10 | 15 | 20 | 30 | 45 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unresolved cells outside the fully contained set | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4 | 6 | 12 | 28 | 41 |
+
+The read-only Noetic calculation used each matching `assembly-geometry.json`,
+the union of exported query states and the recorded root and attitude.
+For each angle apply the negative ROS world-Z rotation as in
+`study_clearance_export.py`, then call `AssemblyShape.swept_cells` with
+the 25 cm margin and 25 cm cells. Count occupied cells everywhere and
+unknowns outside `interior_cells` at the start. All requested cells had
+exported states. These are independent sweeps from the same starting pose.
+No views were acquired during rotation. The result gives no stopping
+bound, guaranteed 7° limit or evidence of a complete series of turns.
+
+#### Aircraft cylinder results
+
+**2026-12-13. Keep the aircraft box for fixed-heading access.** Unity measured
+29 aircraft colliders before grouping, including eight v10 housings. The
+rotor proxies set the maximum horizontal corner distance at 1.880901 m.
+Rounding out to millimetres gives radius 1.881 m and vertical bounds
+−0.753 to +0.522 m about the root. Both recordings matched the configuration
+hash and grouped aircraft and gripper bounds within 0.01 mm.
+
+The saved scene in a batch Editor passed the initial overlap check. A 2 cm
+cube tangent on +X was detected. The enclosing square (4.262 m wide with
+margin) and separate gripper cleared the saved start to pickup transit pose
+and eight diagnostic route segments through both entrances and aisles at
+fixed heading. The first segment transitions from 3 to 2.8 m. This survey
+excludes grasp descent, payload, tracking and braking. It supplies no map data.
+
+Both [v10 replays](sensor-study.md#aircraft-cylinder-replay) rebuilt 16,520 free
+and 483 occupied cells each. Every tested sweep had zero occupied conflicts
+and four wholly internal unknowns. Exposed unknown counts matched across runs.
+
+| Unloaded sweep from saved start | Box | Cylinder |
+| --- | ---: | ---: |
+| Stationary with 25 cm margin | 0 | 32 |
+| Body forward 25 cm | 0 | 63 |
+| Descent 10 cm | 0 | 38 |
+| Unity yaw 7° / 10° / 45° | 0 / 4 / 41 | 32 / 32 / 32 |
+| Pickup 10 cm with 0° / 3° / 6° allowance | 0 / 0 / 33 | 32 / 47 / 90 |
+| Pickup 25 cm with same allowances | 0 / 1 / 34 | 35 / 49 / 94 |
+| Pickup 35 cm with same allowances | 1 / 1 / 35 | 36 / 50 / 100 |
+
+The cylinder removes aircraft yaw expansion but starts with a wider footprint.
+The gripper still rotates. The box uses the existing conservative sampled
+sweep. The cylinder uses distance to the level solid along the root's
+axis-aligned bounds, padded for recorded tilt. Both add a rotation chord
+for the declared attitude allowance. Extra travel is a sensitivity probe.
+No stopping bound, continuous turn, loaded clearance or live timing was
+verified. The warehouse lacks the bench calibration planes.
+
+Unity compiled and completed the survey with existing obsolete API warnings.
+Noetic ran 40 tests across cylinder, capture analysis, geometry and capture.
+All passed. Project Pyright reported zero diagnostics. Reports under
+`ROS1/build/warehouse-mission/` are `cylinder-survey.json`, `cylinder-small.json`
+and `cylinder-repeat.json`.
+
+### What still blocks motion
+
+The [passive hitbox trials](#warehouse-hitbox-trials--2026-12-13) account
+for the four internal cells at the saved start. Repeatable timing, clearance
+during braking and controlled package contact remain unresolved. The v5
+measurements below explain the original problem with component bounds.
+
+The earlier candidate, `warehouse-corners-v5.json`, turns the lower left rear
+camera toward the two remaining external cells. In `corners05` the 10 cm
+pickup-direction replay still has 2,062 unknowns at stride 4. At 25 cm,
+strides 4, 2 and 1 leave 8, 5 and 4 unknowns respectively. The full-pixel
+result (`dense05.json`) has 1,480 free and zero occupied cells for that
+query. Forward and descent also have four unknowns, yaw has 30. The four
+common cells are the Cartesian product of ROS indices {135,136} × {199,200}
+× {12}. They intersect the **starting** assembly. Any swept move that includes
+this starting volume must resolve them, even before adding braking distance.
+The v5 capture had four unready samples and a 0.648 s maximum required age.
+Live timing of v4 does not transfer to v5 or to full-pixel processing.
+
+Unity collider probes in `contact.txt` used the original vehicle in HOLD at
+the same saved pose. At Unity root offsets (±0.125, 0.125, ±0.125) m the
+points are inside the Drone collider. At (±0.24, 0.24, ±0.20) m the points
+are outside all active non-trigger aircraft box colliders. These pairs lie
+within the same four cells. The additional v5 housings are away from these
+points. Neither a centre test nor the chassis box justifies treating these
+mixed cells as entirely internal. The queries cannot be made safe by simply
+subtracting the current envelope. A finer geometric treatment must still
+prove clearance of each exposed portion and preserve occupied evidence.
+
+There is also a separate, reproducible grasp conflict. In the warehouse
+HOLD session, `Physics.ComputePenetration` evaluated virtual vertical approach
+poses using the actual gripper proxy and resting package, without moving
+either body. At 0.37 m mount-to-centre distance they are separated. At
+0.35 m they overlap by 0.01 m, at 0.23 m by 0.13 m and at 0.22 m by 0.14 m.
+The single open-gripper box spans the jaw gap. `FlightContactObserver`
+counts contact with an unowned package outside the 0.22 m reach as a fault.
+`PackageHandling` requires entry into that reach. A centred descent therefore
+meets a forbidden overlap before pickup, even without adding clearance margin.
+This was a geometric check, not an attempted grasp.
+
+The 0.25 m general movement margin also cannot separate that proxy from
+the intended package at capture. The [plan](PLAN.md#2-define-the-clearance-needed-for-one-movement)
+requires contact-policy review before any relaxation. Retain the current
+limits. A possible design for review is to represent the physical open jaws
+separately and constrain intended contact to the selected package and actual
+gripping surfaces. The approach, load/support separation at lift, release
+and jaw withdrawal need independent negative controls for nearby objects,
+misalignment, stale identities and failed attachment. No exemption, flight
+permission or collision suppression was added.
+
+**Follow-up, 2026-12-13.** The user selected [simple hitboxes and controlled
+package contact](PLAN.md#hitbox-decision--2026-12-13). Separate jaw colliders
+were an earlier proposal. The measurements above describe the previous
+geometry and do not validate the proposed hitboxes.
+
+Unity compiled with no errors. Two historical Console exceptions were the
+rejected corner designs. Connector queue and offline disconnection warnings
+were observed. The Noetic control and launch selection ran 87 tests, the
+study selection 61, and the final replay/transport selection 67 (overlap
+between selections). All passed without skips. Project Pyright reported
+zero errors, warnings or information diagnostics. No full mission was run.
+
+## Kinematic surround trials
+
+2026-12-13, Unity 6000.6.0f1 and Noetic together in the saved
+`TwoWarehouseDelivery` course. See [commands](operations.md#kinematic-surround-trials).
+Retained trial directories below are under `ROS1/build/warehouse-mission/`.
+The editor verifier samples the physical state independently of ROS. A bounded
+exit is a measurement window only.
+
+- `kinematic-base` (batch) and `kinematic-rendered` (rendered editor) ran
+  the original combined depth graph with CPU YOLO 640. Both 30 s trials
+  requested GO_TO_OBSERVATION and remained at (34, 50, 3) m with no contact
+  or attachment. Both editor logs show the two-second normal-camera render
+  timeout in DroneCameraPublisher. The new profile retries startup scheduling
+  before its first assembly capture. Legacy defaults are unchanged.
+- `kininematic-v10` and `kinematic-repeat` used eight cameras, native traversal,
+  25 cm cells, 4 m horizontal radius, six seconds of history, CPU YOLO 320,
+  context scale 1, four threads. From three seconds after the first setup
+  receipt to the last trajectory feedback or reset, 430/430 and 360/360
+  mapping publications were ready and screened a direct 10 cm step toward
+  pickup. Maximum oldest-source ages were 0.346 and 0.374 s. Largest observed
+  per-source acquisition gaps were 0.290 and 0.278 s. All 121 and 70 joined
+  observations localized one visible surface. None supported a top-face grasp.
+  Only STOP was published. The deliberate reset in the repeat cleared the
+  queue, invalidated setup and ended the active mission with
+  `course_reset_during_mission`. This is a negative test.
+- At identity Unity rotation, measured v10 aircraft bounds relative to the
+  root in ROS metres were approximately X ±1.330, Y −1.330 to +1.3585,
+  Z −0.7525 to +0.5218. The gripper was X ±0.520, Y ±0.135,
+  Z −1.010 to −0.090. These are unloaded bounds before adding 0.25 m
+  clearance per face. The separate 0.10 m surface reserve applies to rays.
+- The editor's `TwoWarehouseCourseVerification.VerifyNavigationSmoothness`
+  passed the ordered queue, stale STOP, expiry, restart, reset, long-frame,
+  occupied-corner and thin-wall probes (`first-stop/probe2.log`). The
+  initial long-frame fixture used the pose before a preceding descent and
+  correctly failed restart. The corrected probe uses the applied pose.
+- `first-stop` reached ROS Y 50.099998 m with four connector/sequence
+  interruptions. At 50 Hz the observer saw feedback gaps longer than the
+  200 ms maximum segment lifetime. `stop2` used 25 Hz and four cameras per
+  frame. One chain reached the same endpoint, STOP 35 was acknowledged and
+  the queue was empty. After older evidence expired, cells (129,198,7)
+  and (129,198,11) were exposed unknowns. The 26.15 s post-warm-up window
+  had 13 unready mapping publications and one unavailable inference report.
+  The next trial restored all due cameras per frame and changed only the
+  lower-left-front camera yaw from 45 to 20 degrees in v11.
+- `stop3` (v11, eight cameras) held at the saved start. The last diagnostic
+  with blockers showed unknown cells (131,206,12) and (131,206,13). The
+  configuration is retained in `stop3/configuration.json`.
+- `stop4` (v12) restored v10 and added a ninth, left-facing camera.
+  The aircraft reached ROS Y 50.099998 m with no observed contact. Four
+  `sequence_or_connector_mismatch` reports interrupted the chain. The final
+  feedback acknowledged STOP 66 with zero queued segments. In the 25.95 s
+  window from three seconds after first setup receipt to last trajectory
+  feedback, all 522 map reports were capture-ready. Of these, 236 reported
+  an observed route and 286 reported that the start envelope was not
+  observed free. The last blocker sample contained (129,198,7). All 120
+  package estimates in this window lacked sufficient top-face samples.
+  The physical verifier ended at its time limit without pickup or delivery.
+
+These runs used the full-sweep rule. The logs establish separate timing and
+clearance failures. They do not isolate the cause of each command rejection
+or prove the [proposed directional rule](PLAN.md#which-cells-matter) would
+admit another move. The ROS observer's `samples.jsonl` contains status,
+setup, detections, candidates and trajectory traffic. It lacks the full
+time-indexed occupancy grids needed to reconstruct clearance history.
+
+### Directional clearance results
+
+Local evidence is under `ROS1/build/warehouse-mission/axis1` through
+`axis11`. Each run has a physical `profile.jsonl`, `ros.log` and
+`grids/` with snapshots and `events.jsonl`. The persistent editor log
+for runs 5–11 is in `axis5`. Use the last Unity feedback time as the end
+of the live window. The ROS process can outlive the editor.
+
+- **Matched replay.** The original full sweep in `axis1` reached STOP 75
+  with interruptions. Eight-camera v10 SHA-256 was
+  `4892c0b7960732e28d0a30d8fe9e0afca75b914c705744774e7278a73424cd25`.
+  Replaying the same grids with latest preceding Unity feedback, 269 of
+  271 old start-envelope holds allowed directional continuation. Two lacked
+  valid feedback. The next 10 cm screened clear in all 269. This comparison
+  preceded scheduling changes.
+- **Timing.** Capturing two cameras per frame gave one clean stop in
+  `axis2`, a stationary hold in `axis3` and only 5.12 cm in `axis4`.
+  Pipeline sampled 130 ms and about 150 million triangles in `axis5`.
+  Reducing depth-only effects and spectator effects alone still left
+  `axis6` with a position feedback failure. Switching the spectator to
+  follow with 25 m far clipping gave a 40 ms sample and 4.8 million
+  triangles in `axis7`. These are individual samples. Sensor clipping,
+  camera count and freshness limits stayed unchanged.
+- **First stop.** Three fresh Play sessions and ROS graphs, `axis7–9`,
+  reached STOP 35 at Y 50.099998 m in one chain each with no reported
+  contact and empty queues. Some post-stop snapshots held for source age.
+- **Continuation.** In `axis10` the second chain began about 7.2 seconds
+  after the first STOP command. The preceding grid still showed both
+  (129,198,7) and (129,198,11) unknown. STOP 69 confirmed Y 50.200001 m
+  with an empty queue and no reported contact.
+- **Access.** With the revised braking and queue checks, `axis11` reached
+  STOP 588 at (34, 52.302418, 3) m. The 120 s verifier ended without
+  contact, attachment or delivery. Cell (131,216,9) was unknown in the
+  new leading slab. Offline replay of `1797141360.020252.npz` with the
+  subsequent shortening change returned Y 52.391479 m. This endpoint has
+  not flown. Of 730 candidate grasp estimates, six reported ready, 128
+  lacked enough top samples and 596 failed top-face size or completeness.
+  No stable grasp at the observation point was established.
+
+The initial focused Noetic selection passed 137 tests. Later overlapping
+selections passed 29 planner and goal tests and 84 clearance, control-loop
+and trajectory tests. Project Pyright passed. Unity Pipeline compilation
+passed and the editor executed the approach. The full suite was not run.
+The earlier stops predate the final braking changes. The later queue
+exception import, shortening and recording cutoff have no integrated rerun.

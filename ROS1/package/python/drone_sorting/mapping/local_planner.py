@@ -10,6 +10,7 @@ import itertools
 import math
 
 from drone_sorting.mapping.clearance import ObservedClearance
+from drone_sorting.control.axial_motion import axial_direction
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,7 @@ class PlanResult:
 class LocalPlanner:
     """4-neighbor, fixed-height local search; never assumes unseen space is clear."""
 
-    def __init__(self, local_map, envelope, max_expansions=4000, allow_vertical=False):
+    def __init__(self, local_map, envelope, max_expansions=4000, allow_vertical=False, *, axial_only=False):
         if not isinstance(envelope, VehicleEnvelope):
             raise TypeError("Explicit VehicleEnvelope is required")
         if not isinstance(max_expansions, int) or max_expansions < 1:
@@ -49,7 +50,38 @@ class LocalPlanner:
         self.envelope = envelope
         self.max_expansions = max_expansions
         self.allow_vertical = allow_vertical
+        self.axial_only = axial_only
         self.previous_path = ()
+
+    def connector(self, start, goal, sweep_free):
+        """Include both endpoints. Try each order of the differing coordinates."""
+        if not self.axial_only:
+            return (start, goal) if sweep_free(start, goal) else ()
+        axes = [i for i in range(3) if start[i] != goal[i]]
+        if 2 in axes and not self.allow_vertical:
+            return ()
+        for order in itertools.permutations(axes):
+            path = [start]
+            for axis in order:
+                point = list(path[-1])
+                point[axis] = goal[axis]
+                if not sweep_free(path[-1], tuple(point)):
+                    break
+                path.append(tuple(point))
+            else:
+                return tuple(path)
+        return ()
+
+    @staticmethod
+    def _merge_straight_legs(points):
+        path = []
+        for point in points:
+            if path and point == path[-1]:
+                continue
+            if len(path) >= 2 and axial_direction(path[-2], path[-1]) == axial_direction(path[-1], point):
+                path.pop()
+            path.append(point)
+        return tuple(path)
 
     def envelope_cells(self, position):
         """Voxels with positive-volume overlap; face-only contact is excluded.
@@ -163,7 +195,8 @@ class LocalPlanner:
                 if math.dist(start, projected) > 1e-5 or progress >= 1.-1e-8:
                     continue
                 remaining = (start, *self.previous_path[index+1:])
-                if all(sweep_free(a, b) for a, b in zip(remaining, remaining[1:])):
+                if all((not self.axial_only or axial_direction(a, b)) and sweep_free(a, b)
+                       for a, b in zip(remaining, remaining[1:])):
                     self.previous_path = remaining
                     return PlanResult("READY", "observed_route", remaining, 0)
         self.previous_path = ()
@@ -177,10 +210,17 @@ class LocalPlanner:
             coordinates = tuple((value+.5)*resolution for value in cell)
             return coordinates if self.allow_vertical else (*coordinates, altitude)
 
-        if not sweep_free(start, center(origin)) or not sweep_free(center(destination), goal):
+        if self.axial_only:
+            direct = self.connector(start, goal, sweep_free)
+            if direct:
+                self.previous_path = direct
+                return PlanResult("READY", "observed_route", direct)
+        entry = self.connector(start, center(origin), sweep_free)
+        exit_path = self.connector(center(destination), goal, sweep_free)
+        if not entry or not exit_path:
             return PlanResult("HOLD", "endpoint_connector_not_observed_free")
 
-        if origin == destination:
+        if origin == destination and not self.axial_only:
             if not sweep_free(start, goal):
                 return PlanResult("HOLD", "direct_segment_not_observed_free")
             self.previous_path = (start, goal)
@@ -203,6 +243,9 @@ class LocalPlanner:
                     chain.append(previous[chain[-1]])
                 chain.reverse()
                 middle = [center(cell) for cell in chain]
+                if self.axial_only:
+                    self.previous_path = self._merge_straight_legs((*entry, *middle, *exit_path))
+                    return PlanResult("READY", "observed_route", self.previous_path, expanded)
                 # Cell centres are search nodes, not compulsory stops. Avoid
                 # stepping backward to the origin centre or past the actual
                 # destination, only when the replacement sweep is also clear.

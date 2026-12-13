@@ -1,5 +1,10 @@
 # Fixed LiDAR and RGB-D sensing limitations
 
+> This page records limitations of the preserved sensing workflows. The
+> [current plan](PLAN.md) instead proposes ideal local collider occupancy and
+> loaded A-to-B navigation first. That profile is not implemented or validated;
+> its results will apply to ideal perception, not camera-based obstacle sensing.
+
 Checked on 2026-12-06 against the current two-warehouse course. This records the
 **one fixed top LiDAR + existing package RGB-D camera** experiment. Earlier depth
 delivery passes used moving camera viewpoints and do not validate this layout.

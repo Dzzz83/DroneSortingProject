@@ -62,8 +62,11 @@ public sealed class RgbDepthCapture : IDisposable
         }
     }
 
+    /// <summary>Call from a RenderedCaptureScheduler acquisition, after preparation.</summary>
     public RgbDepthFrame Capture(bool includeRgb = true)
     {
+        if (!RenderedCaptureScheduler.IsAcquiring)
+            throw new InvalidOperationException("Queue rendered acquisition through RenderedCaptureScheduler.");
         if (disposed)
             throw new ObjectDisposedException(nameof(RgbDepthCapture));
         if (sensor.ImageWidth != rgbTarget.width || sensor.ImageHeight != rgbTarget.height)

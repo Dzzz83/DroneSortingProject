@@ -65,6 +65,29 @@ class AssemblyShape:
             raise ValueError('Loaded assembly omits physical payload')
         return shape
 
+    def interior_cells(self, cells, position, rotation, resolution):
+        """Return cells wholly inside one current box, never future swept space.
+
+        This is geometric containment only. The caller still needs a validated
+        current reservation and must check occupied evidence independently.
+        """
+        if not math.isfinite(resolution) or resolution <= 0:
+            raise ValueError('Invalid cell resolution')
+        origin = np.asarray(_finite_vector(position, 3))
+        axes = rotate(np.eye(3), _quaternion(rotation))
+        if not cells:
+            return set()
+        indices = np.asarray(list(cells))
+        centers = ((indices + .5) * resolution - origin) @ axes.T
+        # Project a world cell onto each body axis to bound all eight corners.
+        half = resolution * .5 * np.abs(axes).sum(axis=1)
+        inside = np.zeros(len(indices), dtype=bool)
+        for box in self.boxes:
+            low = box.corners.min(axis=0)
+            high = box.corners.max(axis=0)
+            inside |= np.all((centers - half >= low) & (centers + half <= high), axis=1)
+        return {tuple(int(value) for value in row) for row in indices[inside]}
+
     def fits_bay(self, start_position, end_position, margin, bay):
         # The continuous geometric bound covers only the required swept solid.
         # It does not label partially overlapping voxels outside the bay as free.

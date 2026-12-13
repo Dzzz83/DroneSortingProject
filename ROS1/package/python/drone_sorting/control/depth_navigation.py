@@ -12,6 +12,7 @@ from geometry_msgs.msg import Point, Vector3
 from nav_msgs.msg import Path
 from std_msgs.msg import String
 
+from drone_sorting.control.axial_motion import axial_direction
 from drone_sorting.control.depth_follower import DepthPathFollower, FollowDecision
 from drone_sorting.interfaces import ros_topics as topics
 
@@ -21,6 +22,8 @@ class DepthNavigation:
         self.follower = DepthPathFollower(maximum_observation_age=
             read_float('depth_maximum_observation_age', .5))
         self.reset_sequence = None
+        self.session = None
+        self.first_stop = rospy.get_param('~first_stop', False) is True
         self.package_attached = False
         self.package_received_time = None
         self.mission_target = None
@@ -55,6 +58,7 @@ class DepthNavigation:
             self.local_goal = None
             self.mission_target = None
             self.follower.reset()
+        self.session = observation.get('unity_session_id')
         self.reset_sequence = value
         self.course_received_time = rospy.get_time()
         self.contact_detected |= observation.get("collision_observed") is True
@@ -78,6 +82,9 @@ class DepthNavigation:
             return
         points = [(p.pose.position.x, p.pose.position.y, p.pose.position.z)
                   for p in message.poses]
+        if self.first_stop and (len(points) != 2 or not axial_direction(*points)):
+            self.follower.reset()
+            return
         self.follower.receive_path(points, message.header.stamp.to_sec())
 
     def receive_status(self, message):
@@ -85,6 +92,9 @@ class DepthNavigation:
             status = json.loads(message.data)
             if not isinstance(status, dict) or status.get('package_attached', False) != self.package_attached:
                 self.follower.receive_status(None)
+                return
+            if self.first_stop and (not self.session or self.session != status.get('session')):
+                self.follower.reset()
                 return
             if self.autonomous_goals:
                 requested = status.get('request_goal')

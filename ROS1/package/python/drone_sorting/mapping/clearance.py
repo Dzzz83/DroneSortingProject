@@ -6,7 +6,7 @@ from drone_sorting.mapping.depth_map import EvidenceGrid
 
 
 class ObservedClearance:
-    def __init__(self, local_map, envelope, evidence):
+    def __init__(self, local_map, envelope, evidence, *, reserved=()):
         self.resolution = local_map.settings.resolution
         self.envelope = envelope
         self.bounds = local_map.bounds
@@ -23,6 +23,11 @@ class ObservedClearance:
             if evidence.bounds != self.bounds:
                 raise ValueError('Clearance grid bounds must match the map snapshot')
             free[:] = evidence.free_mask
+            for cell in reserved:
+                if evidence.get(cell) == 'occupied':
+                    continue
+                if all(lo <= value <= hi for value, (lo, hi) in zip(cell, self.bounds)):
+                    free[tuple(value-lo for value, lo in zip(cell, self.lower))] = 1
             cells = []
         else:
             cells = [cell for cell, state in evidence.items() if state == 'free']
@@ -44,11 +49,11 @@ class ObservedClearance:
         limits = ((position[0]-e.half_x, position[0]+e.half_x),
                   (position[1]-e.half_y, position[1]+e.half_y),
                   (position[2]-e.below, position[2]+e.above))
-        result = self._box_free(limits)
+        result = self.box_free(limits)
         self.checked[position] = result
         return result
 
-    def _box_free(self, limits):
+    def box_free(self, limits):
         """Check an axis-aligned volume with the planner's face-contact tolerance."""
         if self.prefix is None:
             return False
@@ -78,7 +83,7 @@ class ObservedClearance:
                              for a, b, lo, hi in zip(start, end, below, above))
         # Most search edges are axis-aligned. Their swept volume is exactly one
         # box; a clear enclosing box also certifies any diagonal it contains.
-        if self._box_free(swept_limits):
+        if self.box_free(swept_limits):
             return True
         if sum(a != b for a, b in zip(start, end)) <= 1:
             return False

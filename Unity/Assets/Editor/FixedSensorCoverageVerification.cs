@@ -40,7 +40,11 @@ public static class FixedSensorCoverageVerification
         public string lidar, camera;
     }
 
-    static FixedSensorCoverageVerification() => EditorApplication.update += Tick;
+    static FixedSensorCoverageVerification()
+    {
+        EditorApplication.update += Tick;
+        EditorApplication.playModeStateChanged += OnPlayModeChanged;
+    }
 
     public static void Begin()
     {
@@ -84,7 +88,37 @@ public static class FixedSensorCoverageVerification
             ROSConnection.GetOrCreateInstance().ConnectOnStart = false;
     }
 
+    static void OnPlayModeChanged(PlayModeStateChange state)
+    {
+        if (state != PlayModeStateChange.ExitingPlayMode) return;
+        captureScheduler.Cancel();
+        SessionState.SetBool(Running,false);
+        SessionState.SetBool(Live,false);
+        (routine as IDisposable)?.Dispose();
+        routine = null;
+    }
+
+    static readonly RenderedCaptureScheduler captureScheduler = new RenderedCaptureScheduler();
+
     static void Tick()
+    {
+        // Physics geometry checks and the live monitor do not acquire rendered frames here.
+        if (SessionState.GetBool(Live,false) || SessionState.GetBool(GeometryOnly,false))
+        {
+            Advance();
+            return;
+        }
+        if (!EditorApplication.isPlaying || !(SessionState.GetBool(Running, false) || SessionState.GetBool(Live, false)))
+        {
+            captureScheduler.Cancel();
+            return;
+        }
+        captureScheduler.Queue(Advance,
+            () => EditorApplication.isPlaying && (SessionState.GetBool(Running, false) || SessionState.GetBool(Live, false)),
+            error => { Debug.LogException(error); Finish(1); });
+    }
+
+    static void Advance()
     {
         if (SessionState.GetBool(Live, false) && EditorApplication.isPlaying)
         {
@@ -155,10 +189,15 @@ public static class FixedSensorCoverageVerification
 
     static void Finish(int result)
     {
-        routine = null;
-        SessionState.SetBool(Running, false);
-        EditorApplication.isPlaying = false;
-        if (Application.isBatchMode) EditorApplication.Exit(result);
+        captureScheduler.Cancel();
+        try { (routine as IDisposable)?.Dispose(); }
+        finally
+        {
+            routine = null;
+            SessionState.SetBool(Running, false);
+            EditorApplication.isPlaying = false;
+            if (Application.isBatchMode) EditorApplication.Exit(result);
+        }
     }
 
     // Evaluation only: direct scene rays never enter the production map/planner.
@@ -282,6 +321,7 @@ public static class FixedSensorCoverageVerification
                         yield return null;
                     }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
+                    yield return null; // Mount/setup changes must reach normal GPU processing first.
                     var stamp = DroneCameraMessages.UtcStamp();
                     RgbDepthFrame frame = capture.Capture();
                     var bundle = DroneCameraMessages.Build(frame,camera.SensorCamera,

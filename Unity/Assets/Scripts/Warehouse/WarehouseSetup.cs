@@ -31,7 +31,14 @@ public static class WarehouseSetup
         if (drone.GetComponent<WarehouseCourse>() != null)
             EnsureComponent<FixedLidar>(drone);
 
-        if (PhysicsFlightProfile.Selected)
+        if (drone.GetComponent<KinematicSurround>() != null)
+        {
+            drone.GetComponent<DroneCameraPublisher>().enabled = false;
+            drone.GetComponent<ForwardObstacleCamera>().enabled = false;
+            drone.GetComponent<FixedLidar>().enabled = false;
+            drone.GetComponent<DroneObstacleSensorPublisher>().enabled = false;
+        }
+        else if (PhysicsFlightProfile.Selected)
         {
             PhysicsFlightProfile.Configure(drone);
             return;

@@ -16,6 +16,7 @@ from std_msgs.msg import Float32, Float32MultiArray, String
 
 from drone_sorting.interfaces import ros_topics
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
+from drone_sorting.control.axial_motion import stopping_speed
 from drone_sorting.control.motion_settings import load_motion_settings
 from drone_sorting.control.position_navigation import PositionNavigation
 from drone_sorting.interfaces.movement_request import MovementRequest
@@ -30,6 +31,11 @@ class MotionController:
 
     def __init__(self):
         self.settings = load_motion_settings()
+        self.surround = rospy.get_param("~surround_course", False) is True
+        self.first_stop = rospy.get_param("~first_stop", False) is True
+        self.trial_speed = 0.
+        if self.first_stop and not (self.surround and self.settings.use_approved_trajectories):
+            raise ValueError("First stop requires approved surround trajectories")
         self.speed = 0.0 if self.settings.enable_dynamic_speed else self.settings.maximum_speed
         self.current_position = None
         self.target_position = None
@@ -174,7 +180,13 @@ class MotionController:
 
     def _trajectory_status_callback(self, message):
         if self.trajectory_execution is not None:
-            self.trajectory_execution.receive_status(message.data, rospy.get_time())
+            if self.first_stop:
+                if self.depth_navigation is None or not self.depth_navigation.session:
+                    return
+                self.trajectory_execution.receive_status(message.data, rospy.get_time(),
+                                                         session=self.depth_navigation.session)
+            else:
+                self.trajectory_execution.receive_status(message.data, rospy.get_time())
 
     def _trajectory_ready(self, now):
         execution = self.trajectory_execution
@@ -187,6 +199,7 @@ class MotionController:
         if readiness.stop_message is not None and self.trajectory_publisher is not None:
             self.trajectory_publisher.publish(String(data=readiness.stop_message))
         if readiness.confirmed_stop_position is not None:
+            self.trial_speed = 0.
             self.command_position = Point(*readiness.confirmed_stop_position)
         return readiness.is_ready
 
@@ -272,6 +285,11 @@ class MotionController:
         self._observe_heuristic_progress(now)
         if not self._within_feedback_limit(self.command_position):
             self._wait_for_position_feedback(now, stop_if_stalled=self.trajectory_execution is not None)
+            return
+        if self.surround and (not self.first_stop or self.active_movement_mode != "TRAVEL"):
+            # Exercise the mission and STOP handshake without authorizing positioning or travel.
+            if self.depth_navigation is not None and self.target_position is not None:
+                self.depth_navigation.goal_publisher.publish(self.target_position)
             return
         if self.active_movement_mode == "TRAVEL" and self.settings.avoidance_mode == "depth":
             self._update_depth_command(now)
@@ -395,6 +413,16 @@ class MotionController:
         if command_position is None or reported_position is None or target_position is None:
             self._stop_trajectory(now=now)
             return
+        if self.first_stop:
+            # Ramp on issued commands only. Keep a full braking distance within the approved line.
+            remaining = .1 if navigation.local_goal is None else math.dist(
+                (command_position.x, command_position.y, command_position.z), navigation.local_goal)
+            self.speed = min(self.speed, stopping_speed(remaining, self.trial_speed, self.settings.update_rate))
+            if self.speed < .001:
+                if math.dist((reported_position.x, reported_position.y, reported_position.z),
+                             (command_position.x, command_position.y, command_position.z)) < .0001:
+                    self._stop_trajectory(now=now)
+                return
         navigation_decision = navigation.update(
             (command_position.x, command_position.y, command_position.z),
             (reported_position.x, reported_position.y, reported_position.z),
@@ -415,6 +443,8 @@ class MotionController:
             command_position, reported_position, approved_position, now, navigation_decision.approval
         ):
             return
+        if self.first_stop:
+            self.trial_speed = self.speed
         self.command_position = approved_position
         self._log_status("DEPTH_APPROVED")
 
@@ -458,7 +488,7 @@ class MotionController:
                 (command_position.x, command_position.y, command_position.z),
                 (reported_position.x, reported_position.y, reported_position.z),
                 (approved_position.x, approved_position.y, approved_position.z),
-                self.speed, now, approval,
+                self.speed, now, approval, axial=self.first_stop,
             )
         except InsufficientTrajectoryTime:
             self._log_status("WAIT_FOR_APPROVAL_WINDOW")
@@ -466,10 +496,15 @@ class MotionController:
         except ValueError:
             self._stop_trajectory(now=now)
             return False
+        if self.first_stop and self.depth_navigation is not None:
+            packet = json.loads(message)
+            packet["session"] = self.depth_navigation.session
+            message = json.dumps(packet, allow_nan=False)
         publisher.publish(String(data=message))
         return True
 
     def _stop_trajectory(self, force=False, now=None):
+        self.trial_speed = 0.
         execution = self.trajectory_execution
         navigation = self.depth_navigation
         if execution is None or navigation is None or self.trajectory_publisher is None:

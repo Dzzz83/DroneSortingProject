@@ -33,6 +33,7 @@ public sealed class PhysicsFlightBridge : MonoBehaviour
     int reset, acceptedSequence, stopSequence;
     double expiry, nextPublish;
     bool requireRestart = true;
+    bool holdOnly;
     Vector3 origin;
     public string Session => course != null ? course.UnitySessionId : session;
     public int ResetSequence => course != null ? course.ResetSequence : reset;
@@ -45,6 +46,7 @@ public sealed class PhysicsFlightBridge : MonoBehaviour
         if (flight != null) return;
         flight = GetComponent<PhysicsFlightController>();
         course = GetComponent<WarehouseCourse>();
+        holdOnly = PhysicsFlightProfile.WarehouseHold;
         session = Guid.NewGuid().ToString("N");
         origin = transform.position;
     }
@@ -96,6 +98,7 @@ public sealed class PhysicsFlightBridge : MonoBehaviour
             expiry = command.expires_utc_s;
             return;
         }
+        if (holdOnly) { Stop("warehouse_hold_only"); return; }
         if (flight.State == "FAULT") return;
         if (requireRestart && (!flight.Stopped || command.restart_stop_sequence != stopSequence || stopSequence == 0)) return;
         // Refreshing YAW must preserve the existing translation hold anchor.

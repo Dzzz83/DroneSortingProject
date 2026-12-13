@@ -118,6 +118,21 @@ class StudyCaptureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_configuration(dict(self.configuration, sources=[self.head, self.head]))
 
+    def test_housing_selection_preserves_legacy_rays_and_rejects_unsupported_models(self):
+        legacy = self.decode()
+        for model in (None, '', 'rear_box_v1'):
+            with self.subTest(model=model):
+                self.head['housing_model'] = model
+                np.testing.assert_allclose(self.decode().points, legacy.points)
+        self.head['kind'] = self.record['kind'] = 'lidar'
+        legacy_lidar = self.decode()
+        self.head['housing_model'] = 'below_aperture_box_v1'
+        np.testing.assert_allclose(self.decode().points, legacy_lidar.points)
+        for kind, model in (('lidar', 'unknown'), ('lidar', 0), ('lidar', False),
+                            ('camera', 'below_aperture_box_v1'), ('tof', 'below_aperture_box_v1')):
+            with self.subTest(kind=kind, model=model), self.assertRaisesRegex(ValueError, 'housing'):
+                validate_configuration(dict(self.configuration, sources=[dict(self.head, kind=kind, housing_model=model)]))
+
     def test_required_source_loss_and_async_age_are_not_hidden(self):
         other = dict(self.head, id='near')
         configuration = dict(self.configuration, sources=[self.head, other])

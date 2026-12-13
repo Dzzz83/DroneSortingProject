@@ -38,3 +38,20 @@ def detect_rgb(rgb, sequence, port):
         return validate_detections(json.loads(body), sequence, rgb.width, rgb.height)
     finally:
         connection.close()
+
+
+def localize_sampled(record, depth, detections, area, heights):
+    """Use the transmitted pixel centres exactly. No interpolated depth."""
+    from drone_sorting.mapping.observations import vector
+    from drone_sorting.perception.package_localization import localize_detections
+    from drone_sorting.perception.package_grasp import estimate_grasp
+
+    stride = record['sample_stride']
+    intrinsics = [value/stride for value in record['intrinsics'][:6]] + [0, 0, 1]
+    scaled = [dict(item, xyxy=[v/stride for v in item['xyxy']]) for item in detections]
+    camera = ((depth.width, depth.height, depth.step, depth.bigendian, depth.data),
+              intrinsics, vector(record['position']), vector(record['rotation'], 'xyzw'), area, heights)
+    result = localize_detections(scaled, *camera)
+    for candidate in result['candidates']:
+        candidate['grasp'] = estimate_grasp(candidate['bbox'], *camera)
+    return result

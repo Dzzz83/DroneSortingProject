@@ -5,6 +5,18 @@ using UnityEngine;
 /// <summary>Explicit, session-only profile. Saved scenes and legacy defaults stay kinematic.</summary>
 public static class PhysicsFlightProfile
 {
+    public static bool WarehouseHold
+    {
+        get
+        {
+            bool selected = Environment.GetEnvironmentVariable("DRONE_FLIGHT_PROFILE") == "warehouse_hold";
+#if UNITY_EDITOR
+            selected |= UnityEditor.SessionState.GetBool("Drone.WarehouseHold", false);
+#endif
+            return selected;
+        }
+    }
+
     public static bool WarehouseSelected
     {
         get
@@ -13,7 +25,7 @@ public static class PhysicsFlightProfile
 #if UNITY_EDITOR
             selected |= UnityEditor.SessionState.GetBool("Drone.PhysicsWarehouse", false);
 #endif
-            return selected;
+            return selected || WarehouseHold;
         }
     }
 
@@ -57,7 +69,8 @@ public static class PhysicsFlightProfile
         flight.Initialize(settings);
         var bridge = drone.AddComponent<PhysicsFlightBridge>();
         // Warehouse capture is passive until its movement-admission gate is implemented.
-        bridge.enabled = !WarehouseSelected;
+        bridge.enabled = !WarehouseSelected || WarehouseHold;
+        if (WarehouseHold) drone.GetComponent<PackageActionBridge>().enabled = false;
         foreach (var views in UnityEngine.Object.FindObjectsByType<WarehouseCourseViews>(FindObjectsSortMode.None))
         { views.InitializeCamera(); views.SelectView(1); }
         Debug.Log(WarehouseSelected ? "PHYSICS_WAREHOUSE_READY saved scene; movement admission unverified" :

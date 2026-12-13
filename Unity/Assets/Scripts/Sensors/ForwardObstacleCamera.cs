@@ -19,6 +19,11 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
     // The forward stream is opt-in and primarily consumed by the depth mapper.
     // Turn this off to restore the original rendered RGB+depth capture.
     [SerializeField] bool physicsDepthOnly = true;
+    readonly RenderedCaptureScheduler captureScheduler = new RenderedCaptureScheduler();
+    bool renderedViewPrepared;
+    DepthViewRequest preparedRequest;
+    Vector3 preparedHeading;
+    int preparedReset;
     DroneRgbCamera sensor;
     RgbDepthCapture capture;
     ROSConnection ros;
@@ -60,7 +65,12 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
         ros.RegisterPublisher<StringMsg>(DroneRosTopics.ForwardViewCapture, queue_size: 1);
         ros.Subscribe<BoolMsg>(DroneRosTopics.ForwardCameraEnabled, message => {
             requested = message.data;
-            if (!requested) viewRequest = null;
+            if (!requested)
+            {
+                captureScheduler.Cancel();
+                renderedViewPrepared = false;
+                viewRequest = null;
+            }
         });
         ros.Subscribe<StringMsg>(DroneRosTopics.ForwardViewRequest, message => ApplyViewRequest(message.data));
         ros.Subscribe<Vector3Msg>(DroneRosTopics.ForwardCameraHeading, ReceiveHeading);
@@ -68,7 +78,13 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
 
     public bool ApplyViewRequest(string json)
     {
-        if (string.IsNullOrEmpty(json)) { viewRequest = null; return true; }
+        if (string.IsNullOrEmpty(json))
+        {
+            captureScheduler.Cancel();
+            renderedViewPrepared = false;
+            viewRequest = null;
+            return true;
+        }
         DepthViewRequest incoming;
         try { incoming = JsonUtility.FromJson<DepthViewRequest>(json); }
         catch (Exception) { return false; }
@@ -91,6 +107,8 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
             }
             else if (incoming.session_started_ms <= viewRequest.session_started_ms) return false;
         }
+        captureScheduler.Cancel();
+        renderedViewPrepared = false;
         viewRequest = incoming;
         heading = ScanDirections[incoming.view_index % 6];
         nextCapture = 0;
@@ -107,15 +125,39 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
             direction.Normalize();
             if ((direction - heading).sqrMagnitude > .000001f)
                 nextCapture = 0; // A new view need not wait for the old view's cadence.
+            if (direction != heading)
+            {
+                captureScheduler.Cancel();
+                renderedViewPrepared = false;
+            }
             heading = direction;
         }
     }
 
     void LateUpdate()
     {
-        if (!requested || ros == null || !ros.HasConnectionThread || ros.HasConnectionError ||
+        if (captureScheduler.IsPending || !requested || ros == null || !ros.HasConnectionThread || ros.HasConnectionError ||
             Time.unscaledTimeAsDouble < nextCapture) return;
         if (viewRequest != null && course != null && viewRequest.reset_sequence != course.ResetSequence) return;
+        if (physicsDepthOnly) { PublishObservation(); return; }
+        try
+        {
+            PrepareRenderedObservation();
+            var request = viewRequest;
+            var direction = heading;
+            if (course == null) course = GetComponent<WarehouseCourse>();
+            int reset = course == null ? 0 : course.ResetSequence;
+            captureScheduler.Queue(PublishObservation,
+                () => isActiveAndEnabled && requested && ReferenceEquals(request, viewRequest) &&
+                    direction == heading && (course == null || course.ResetSequence == reset) &&
+                    ros.HasConnectionThread && !ros.HasConnectionError,
+                CaptureFailed);
+        }
+        catch (Exception error) { CaptureFailed(error); }
+    }
+
+    void PublishObservation()
+    {
         nextCapture = Time.unscaledTimeAsDouble + 1.0 / framesPerSecond;
         try
         {
@@ -128,17 +170,36 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
             ros.Publish(DroneRosTopics.ForwardDepthImage, bundle.Depth);
             if (bundle.ViewCapture != null) ros.Publish(DroneRosTopics.ForwardViewCapture, bundle.ViewCapture);
         }
-        catch (Exception exception)
-        {
-            Debug.LogException(exception, this);
-            requested = false;
-            capture?.Dispose();
-            capture = null;
-        }
+        catch (Exception exception) { CaptureFailed(exception); }
     }
 
-    /// <summary>Capture one calibrated observation without requiring a ROS connection.</summary>
-    public DroneCameraMessages.Bundle CaptureObservation()
+    void CaptureFailed(Exception exception)
+    {
+        Debug.LogException(exception, this);
+        requested = false;
+        captureScheduler.Cancel();
+        capture?.Dispose();
+        capture = null;
+        renderedViewPrepared = false;
+    }
+
+    /// <summary>Prepare an optional rendered view before normal GPU scene processing.</summary>
+    public void PrepareRenderedObservation()
+    {
+        PrepareView();
+        if (capture == null)
+            capture = new RgbDepthCapture(sensor, MinimumDepth, MaximumDepth, reportClearRange: true);
+        foreach (var renderer in GetComponentsInChildren<Renderer>())
+            if (renderer.GetComponentInParent<DeliveryPackage>() == null)
+                EnsureImmediateBodyMask(renderer);
+        if (course == null) course = GetComponent<WarehouseCourse>();
+        preparedReset = course == null ? 0 : course.ResetSequence;
+        preparedRequest = viewRequest;
+        preparedHeading = heading;
+        renderedViewPrepared = true;
+    }
+
+    void PrepareView()
     {
         if (sensor == null)
         {
@@ -165,6 +226,20 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
                 (new Vector3(-heading.z, 0, heading.x) - heading) * 1.25f;
         sensor.transform.SetPositionAndRotation(transform.position + Vector3.down * .5f + offset,
             Quaternion.LookRotation(heading, referenceUp));
+    }
+
+    /// <summary>Physics capture is synchronous; rendered capture requires prior preparation and scheduling.</summary>
+    public DroneCameraMessages.Bundle CaptureObservation()
+    {
+        if (physicsDepthOnly) PrepareView();
+        else if (!renderedViewPrepared || !RenderedCaptureScheduler.IsAcquiring ||
+            !ReferenceEquals(preparedRequest,viewRequest) || preparedHeading != heading ||
+            (course != null && course.ResetSequence != preparedReset))
+            throw new InvalidOperationException("Prepare the rendered view before queuing its acquisition.");
+        renderedViewPrepared = false;
+        var stamp = DroneCameraMessages.UtcStamp();
+        Vector3 bodyPosition = transform.position;
+        Quaternion bodyRotation = transform.rotation;
         RgbDepthFrame frame;
         if (physicsDepthOnly)
         {
@@ -180,8 +255,8 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
                 capture = new RgbDepthCapture(sensor, MinimumDepth, MaximumDepth, reportClearRange: true);
             frame = CaptureWithoutOwnBody();
         }
+        uint viewIndex = viewRequest == null ? sequence % 24 : (uint)viewRequest.view_index;
         // Timestamp the actual physics acquisition, rather than retimestamping cached data.
-        var stamp = DroneCameraMessages.UtcStamp();
         // Includes invisible solid collision proxies. Unsampled pixels remain NaN.
         // Shift the sparse grid between full centre/side sweeps. These are new
         // physical rays, not interpolation into pixels that were never measured.
@@ -190,9 +265,9 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
         uint captureSequence = sequence++;
         var bundle = physicsDepthOnly
             ? DroneCameraMessages.BuildDepth(frame, sensor.SensorCamera,
-                transform.position, transform.rotation, captureSequence, stamp, OpticalFrame)
+                bodyPosition, bodyRotation, captureSequence, stamp, OpticalFrame)
             : DroneCameraMessages.Build(frame, sensor.SensorCamera,
-                transform.position, transform.rotation, captureSequence, stamp, OpticalFrame);
+                bodyPosition, bodyRotation, captureSequence, stamp, OpticalFrame);
         if (viewRequest != null)
             bundle.ViewCapture = new StringMsg(JsonUtility.ToJson(new DepthViewCapture {
                 request = viewRequest, capture_sequence = captureSequence,
@@ -213,7 +288,6 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
                 // real sensor occluder. Hide only the drone's own geometry.
                 if (ownRenderers[i].GetComponentInParent<DeliveryPackage>() == null)
                 {
-                    EnsureImmediateBodyMask(ownRenderers[i]);
                     ownRenderers[i].forceRenderingOff = true;
                 }
             }
@@ -246,6 +320,8 @@ public sealed class ForwardObstacleCamera : MonoBehaviour
 
     void OnDisable()
     {
+        captureScheduler.Cancel();
+        renderedViewPrepared = false;
         capture?.Dispose(); capture = null;
         foreach (var entry in originalBodyProperties)
             if (entry.Key != null) entry.Key.SetPropertyBlock(entry.Value);

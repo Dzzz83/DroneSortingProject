@@ -23,6 +23,10 @@ public static class StudySensorCaptureVerification
     static FlightSettings studyModel;
     static int captures;
     static int lastFrame = -1;
+    static int lastPhysicalFrame = -1;
+    static WarehouseCourse supervisedCourse;
+    static PhysicsFlightController supervisedFlight;
+    static double physicalDeadline;
     static bool attachmentOrientationKnown;
     static Quaternion attachmentOrientation;
     static BoxCollider visibilitySupport;
@@ -93,6 +97,7 @@ public static class StudySensorCaptureVerification
             // Release them while they are still alive; the session reports/restores later.
             if (state == PlayModeStateChange.ExitingPlayMode && SessionState.GetBool(Key, false))
             {
+                captureScheduler.Cancel();
                 rig?.Dispose();
                 rig = null;
             }
@@ -112,6 +117,7 @@ public static class StudySensorCaptureVerification
         File.Copy(configurationPath, Path.Combine(outputPath, "configuration.json"));
         session.Begin(true);
         SessionState.SetString(Key + ".Output", outputPath);
+        SessionState.SetFloat(Key + ".CaptureSeconds", 5);
         SessionState.SetBool(Key + ".Warehouse", false);
         SessionState.SetBool(Key + ".Loaded", loaded);
         SessionState.SetBool(Key + ".Yaw", false);
@@ -133,13 +139,16 @@ public static class StudySensorCaptureVerification
     }
 
     // Saved-pose stationary diagnostic only. No fixture geometry or movement approval.
-    public static void BeginWarehouse(string configurationPath, string outputPath, bool live = false)
+    public static void BeginWarehouse(string configurationPath, string outputPath, bool live = false, bool loaded = false, float captureSeconds = 5)
     {
+        if (!float.IsFinite(captureSeconds) || captureSeconds < 5 || captureSeconds > 30)
+            throw new ArgumentOutOfRangeException(nameof(captureSeconds), "Use a bounded 5–30 second capture window.");
         var configuration = JsonUtility.FromJson<StudySensorRig.Configuration>(File.ReadAllText(configurationPath));
         configuration.Validate();
         int index = Array.FindIndex(configuration.sources, head => head.id == "package-view" && head.kind == "camera");
         if (index < 0) throw new ArgumentException("Warehouse capture requires package-view camera.");
-        Begin(configurationPath, outputPath);
+        Begin(configurationPath, outputPath, loaded);
+        SessionState.SetFloat(Key + ".CaptureSeconds", captureSeconds);
         SessionState.SetBool(Key + ".Warehouse", true);
         SessionState.SetBool("Drone.PhysicsWarehouse", true);
         SessionState.SetBool(Key + ".Live", live);
@@ -227,6 +236,7 @@ public static class StudySensorCaptureVerification
 
     static void Reset()
     {
+        captureScheduler.Cancel();
         try { (routine as IDisposable)?.Dispose(); }
         finally
         {
@@ -238,6 +248,7 @@ public static class StudySensorCaptureVerification
                 visibilitySupport = null;
                 visibilityObstacle = null;
                 trace?.Dispose(); trace = null; captures = 0; lastFrame = -1;
+                lastPhysicalFrame = -1; supervisedCourse = null; supervisedFlight = null; physicalDeadline = 0;
                 if (studyModel != null) UnityEngine.Object.DestroyImmediate(studyModel);
                 studyModel = null;
                 attachmentOrientationKnown = false;
@@ -245,7 +256,33 @@ public static class StudySensorCaptureVerification
         }
     }
 
+    static readonly RenderedCaptureScheduler captureScheduler = new RenderedCaptureScheduler();
+
     static void Tick()
+    {
+        if (!EditorApplication.isPlaying || !(SessionState.GetBool(Key, false)))
+        {
+            captureScheduler.Cancel();
+            return;
+        }
+        try
+        {
+            // Set the Play override here; changing it in Edit Mode changes the project preference.
+            Application.runInBackground = true;
+            // Physical faults/deadlines remain supervised even if rendering is unavailable.
+            if (supervisedCourse != null && supervisedFlight != null)
+                CheckPhysical(supervisedCourse, supervisedFlight, physicalDeadline);
+            var course = UnityEngine.Object.FindAnyObjectByType<WarehouseCourse>();
+            int reset = course == null ? -1 : course.ResetSequence;
+            captureScheduler.Queue(Advance,
+                () => EditorApplication.isPlaying && SessionState.GetBool(Key, false) &&
+                    (course == null || course.ResetSequence == reset),
+                error => { Debug.LogException(error); Finish(1, error.ToString()); });
+        }
+        catch (Exception error) { Debug.LogException(error); Finish(1,error.ToString()); }
+    }
+
+    static void Advance()
     {
         if (!SessionState.GetBool(Key, false) || !EditorApplication.isPlaying) return;
         if (Time.frameCount < 3 || lastFrame == Time.frameCount) return;
@@ -389,6 +426,7 @@ public static class StudySensorCaptureVerification
             if (!connection.HasConnectionThread) connection.Connect();
         }
         double deadline = EditorApplication.timeSinceStartup + (SessionState.GetBool(Key + ".Yaw", false) ? 180 : 90);
+        supervisedCourse = course; supervisedFlight = flight; physicalDeadline = deadline;
         // Warm HDRP at the actual study pose before collecting accepted observations.
         double warmUntil = EditorApplication.timeSinceStartup + 10;
         while (EditorApplication.timeSinceStartup < warmUntil || !flight.Stopped)
@@ -416,11 +454,11 @@ public static class StudySensorCaptureVerification
         }
         var next = new double[configuration.sources.Length];
         var counts = new int[next.Length];
-        var assembly = StudyGeometryAudit.Capture(handling);
+        var assembly = StudyGeometryAudit.Capture(handling, warehouseHitboxes: warehouse);
         File.WriteAllText(Path.Combine(Output, "assembly-geometry.json"), JsonUtility.ToJson(assembly, true));
         publisher?.PublishSetup(configuration.id, assembly);
         trace = new StreamWriter(new FileStream(Path.Combine(Output, "physical.jsonl"), FileMode.CreateNew));
-        double captureUntil = EditorApplication.timeSinceStartup + (publisher == null ? 5 : 15);
+        double captureUntil = EditorApplication.timeSinceStartup + Math.Max(SessionState.GetFloat(Key + ".CaptureSeconds", 5), publisher == null ? 5 : 15);
         double omitAfter = EditorApplication.timeSinceStartup + 5;
         double nextSetup = EditorApplication.timeSinceStartup + 1;
         bool complete = false;
@@ -589,8 +627,9 @@ public static class StudySensorCaptureVerification
             angleError = Quaternion.Angle(relative, attachmentOrientation);
             if (angleError > .5f) throw new InvalidOperationException("Load joint angle error exceeds 0.5 degrees.");
         }
-        if (trace != null)
+        if (trace != null && lastPhysicalFrame != Time.frameCount)
         {
+            lastPhysicalFrame = Time.frameCount;
             trace.WriteLine(JsonUtility.ToJson(new PhysicalSample {
                 flight = flight.GetComponent<PhysicsFlightBridge>().Capture(DroneTelemetryPublisher.UtcSeconds()),
                 attached = course.drone.HasPackage, collision = course.CollisionObserved, joint_error_m = error,

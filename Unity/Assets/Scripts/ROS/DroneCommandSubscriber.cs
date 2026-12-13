@@ -17,6 +17,8 @@ public class DroneCommandSubscriber : MonoBehaviour
     bool trajectoryMode, requireRestart = true;
     int lastSequence;
     Vector3 queuedEnd;
+    int chainDirection;
+    bool explicitStop;
     float statusElapsed;
     string stopReason = "initial";
     float appliedDistance;
@@ -24,6 +26,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     [Serializable]
     class TrajectoryStatus
     {
+        public string session;
         public int reset_sequence, sequence;
         public bool stopped;
         public long stamp_ms;
@@ -39,6 +42,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         public int reset_sequence, sequence;
         public bool stop, restart;
         public long issued_ms, expires_ms;
+        public string session;
         public float speed;
         public Vector3 start, end; // ROS warehouse X/Y horizontal, Z vertical
     }
@@ -62,7 +66,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     void ReceivePosition(PointMsg message)
     {
         // The old package and heuristic workflows retain immediate point commands.
-        if (!enabled || trajectoryMode) return;
+        if (!enabled || trajectoryMode || KinematicSurround.Selected) return;
         Vector3 target = DroneRosFrames.FromRos(new Vector3((float)message.x, (float)message.y, (float)message.z));
         if (!Finite(target))
         {
@@ -75,6 +79,19 @@ public class DroneCommandSubscriber : MonoBehaviour
 
     static bool Finite(Vector3 p) => float.IsFinite(p.x) && float.IsFinite(p.y) && float.IsFinite(p.z);
     static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    public static int AxialDirection(Vector3 delta)
+    {
+        if (!Finite(delta)) return 0;
+        int direction = 0;
+        for (int axis = 0; axis < 3; axis++)
+        {
+            if (delta[axis] == 0) continue;
+            if (direction != 0) return 0;
+            direction = delta[axis] > 0 ? axis + 1 : -(axis + 1);
+        }
+        return direction;
+    }
 
     void ReceiveApprovedTrajectory(StringMsg message) => ApplyApprovedTrajectory(message.data, NowMs());
 
@@ -93,10 +110,19 @@ public class DroneCommandSubscriber : MonoBehaviour
         {
             lastSequence = packet.sequence;
             StopTrajectory("requested_stop");
+            if (KinematicSurround.FirstStop && TryGetComponent<KinematicSurround>(out var trial))
+                trial.ConfirmStop();
+            explicitStop = true;
             trajectoryMode = true;
             return;
         }
         Vector3 start = DroneRosFrames.FromRos(packet.start), end = DroneRosFrames.FromRos(packet.end);
+        if (KinematicSurround.Selected && (packet.session != course.UnitySessionId ||
+            !TryGetComponent<KinematicSurround>(out var surround) || !surround.Allows(end, packet.speed)))
+        {
+            StopTrajectory("surround_trial_limit");
+            return;
+        }
         if (!Finite(start) || !Finite(end) || !float.IsFinite(packet.speed) ||
             packet.speed <= 0f || packet.speed > 10f ||
             packet.issued_ms > now + 50 || now - packet.issued_ms > 500 ||
@@ -107,6 +133,19 @@ public class DroneCommandSubscriber : MonoBehaviour
         {
             StopTrajectory("invalid_segment");
             return;
+        }
+        if (KinematicSurround.Selected)
+        {
+            int direction = AxialDirection(end - start);
+            Vector3 anchor = packet.restart ? transform.position : queuedEnd;
+            if (direction == 0 || !anchor.Equals(start) ||
+                (packet.restart ? !explicitStop : direction != chainDirection))
+            {
+                StopTrajectory("invalid_axial_chain");
+                return;
+            }
+            chainDirection = direction;
+            explicitStop = false;
         }
         if (packet.restart)
         {
@@ -131,6 +170,11 @@ public class DroneCommandSubscriber : MonoBehaviour
         }
 
         // Bound the sum of approved segments, not their straight-line shortcut.
+        if (KinematicSurround.Selected && RemainingDistance() + Vector3.Distance(queuedEnd, end) > .02f)
+        {
+            StopTrajectory("surround_queue_limit");
+            return;
+        }
         if (pending.Count >= MaximumQueuedSegments || RemainingDistance() +
             Vector3.Distance(start, end) > MaximumQueuedDistance)
         {
@@ -158,6 +202,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     {
         Vector3 p = transform.position;
         return JsonUtility.ToJson(new TrajectoryStatus {
+            session = course.UnitySessionId,
             reset_sequence = course.ResetSequence, sequence = lastSequence,
             stopped = requireRestart, stamp_ms = now,
             stop_reason = requireRestart ? stopReason : "", queued_segments = pending.Count,
@@ -192,10 +237,16 @@ public class DroneCommandSubscriber : MonoBehaviour
             if (now >= segment.ExpiryMs) { StopTrajectory("segment_expired"); return; }
             Vector3 current = transform.position;
             float distance = Vector3.Distance(current, segment.End);
-            if (distance <= .000001f) { transform.position = segment.End; pending.Dequeue(); continue; }
+            if (distance == 0f) { pending.Dequeue(); continue; }
             float travel = Mathf.Min(distance, segment.Speed * frameTime);
             Vector3 next = Vector3.MoveTowards(current, segment.End, travel);
             // Sweep each actual movement before moving; stop on reported contact.
+            if (KinematicSurround.Selected && (!TryGetComponent<KinematicSurround>(out var surround) ||
+                !surround.Sweep(next)))
+            {
+                StopTrajectory("surround_sweep_blocked");
+                return;
+            }
             course.ObserveCommand(next);
             if (course.CollisionObserved) { StopTrajectory("contact_detected"); return; }
             transform.position = next;
@@ -210,6 +261,8 @@ public class DroneCommandSubscriber : MonoBehaviour
 
     void StopTrajectory(string reason)
     {
+        explicitStop = false;
+        chainDirection = 0;
         stopReason = reason;
         pending.Clear();
         requireRestart = true;

@@ -13,6 +13,18 @@ class StudyGeometryTests(unittest.TestCase):
     def shape(self, low=(-1.5, -.1, -.1), high=(1.5, .1, .1)):
         return AssemblyShape([BodyBox('body', np.array(list(itertools.product(*zip(low, high)))))], False)
 
+    def test_current_box_excludes_partial_and_future_cells(self):
+        shape = self.shape((0, 0, 0), (.45, .5, .5))
+        cells = {(0, 0, 0), (1, 0, 0), (2, 0, 0)}
+        inside = shape.interior_cells(cells, (0, 0, 0), (0, 0, 0, 1), .25)
+        self.assertEqual(inside, {(0, 0, 0)})
+
+    def test_interior_uses_rotated_box_and_translated_root(self):
+        shape = self.shape((-1, -.3, -.3), (1, .3, .3))
+        orientation = (0, 0, math.sin(math.pi/8), math.cos(math.pi/8))
+        cells = {(5, 1, 0), (6, 1, 0), (5, -2, 0)}
+        self.assertEqual(shape.interior_cells(cells, (1, 0, 0), orientation, .25), {(5, 1, 0)})
+
     def test_rotating_long_body_checks_intermediate_arc_not_just_endpoints(self):
         shape = self.shape()
         root_half = math.sqrt(.5)

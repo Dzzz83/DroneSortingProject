@@ -147,11 +147,30 @@ class StudyTransportTests(unittest.TestCase):
         # Original pixel (0,0), not a re-centred two-pixel lens.
         np.testing.assert_allclose(observation.points[0], [3.4, 1.75, .75], atol=1e-6)
 
+    def test_stride_two_preserves_pixel_coordinates_and_rejects_other_layouts(self):
+        self.head.update(kind='camera', width=8, height=4, horizontal_fov_degrees=90,
+                         vertical_fov_degrees=math.degrees(2*math.atan(.5)), depth_stride=2)
+        self.configure()
+        self.record['intrinsics'] = [4., 0, 3.5, 0, 4., 1.5, 0, 0, 1]
+        with self.assertRaises(ValueError):
+            self.receiver.metadata(self.record, 10.2)
+        self.record['sample_stride'] = 2
+        pixels = np.full((2, 4), np.nan, dtype='<f4')
+        pixels[1, 1] = 2
+        image = replace(self.image, width=4, height=2, encoding='32FC1', step=16, data=pixels.tobytes())
+        self.receiver.metadata(self.record, 10.2)
+        self.receiver.image(image, 10.2)
+        _, observation = self.receiver.take('front', 10.2)
+        np.testing.assert_allclose(observation.points, [[3.4, .75, -.25]], atol=1e-6)
+        self.head['depth_stride'] = 3
+        with self.assertRaises(ValueError):
+            self.configure()
+
     def test_hash_is_of_original_file_bytes(self):
         other = StudyTransport(json.dumps(self.configuration, indent=2).encode(), 'run', 0, False)
         self.assertNotEqual(self.receiver.configuration_sha256, other.configuration_sha256)
 
-    def mapping_node(self):
+    def mapping_node(self, **overrides):
         try:
             import rospy
         except ImportError:
@@ -161,6 +180,7 @@ class StudyTransportTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         parameters = {'~configuration': 'selected.json', '~loaded': False}
+        parameters.update({'~'+key: value for key, value in overrides.items()})
         publisher = Mock()
         with patch.object(rospy, 'get_param', side_effect=lambda name, default=None: parameters.get(name, default)), \
                 patch.object(rospy, 'Publisher', return_value=publisher) as factory, \
@@ -169,6 +189,17 @@ class StudyTransportTests(unittest.TestCase):
             node = module.StudyMappingNode()
         self.assertEqual(factory.call_args[0][0], '/drone/study/status')
         return module, node, publisher
+
+    def test_passive_resolution_range_and_status(self):
+        for resolution in (.1, .15, .25):
+            _, node, publisher = self.mapping_node(map_resolution=resolution)
+            node.process()
+            status = json.loads(publisher.publish.call_args[0][0].data)
+            self.assertEqual(status['map_settings']['resolution_m'], resolution)
+            self.assertFalse(status['motion_admitted'])
+        for invalid in (.09, .26, True, float('nan')):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.mapping_node(map_resolution=invalid)
 
     def setup_message(self):
         part = dict(name='body', payload=False, minimum_unity_body=xyz(-.1, -.1, -.1),

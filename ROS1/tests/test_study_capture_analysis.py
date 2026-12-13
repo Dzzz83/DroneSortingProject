@@ -8,6 +8,7 @@ import tempfile
 
 import numpy as np
 
+from study_clearance_export import pickup_sensitivity
 from analyze_study_capture import calibration_errors, maneuver_screen, read_records, verify_response
 from drone_sorting.mapping.observations import RayObservation
 from drone_sorting.mapping.study_geometry import AssemblyShape, BodyBox
@@ -24,6 +25,21 @@ class StudyCalibrationTests(unittest.TestCase):
             self.assertGreater(sensor['unknown_in_current_envelope'], 0)
             self.assertGreater(sensor['unknown_outside_current_envelope'], 0)
             self.assertEqual(sensor['unknown'], sensor['unknown_in_current_envelope']+sensor['unknown_outside_current_envelope'])
+
+    def test_sensitivity_keeps_internal_conflicts_and_exposed_unknowns(self):
+        corners = np.array(list(itertools.product((-.3, .3), repeat=3)))
+        shape = AssemblyShape([BodyBox('aircraft', corners)], False)
+        origin = np.zeros(3)
+        rotation = (0, 0, 0, 1)
+        cells = shape.swept_cells(origin, rotation, origin, rotation, .25, margin=0)
+        interior = shape.interior_cells(cells, origin, rotation, .25)
+        evidence = {(0, 0, 0): 'occupied'}
+        rows = pickup_sensitivity(shape, origin, rotation, .25, evidence, interior)
+        for row in rows:
+            self.assertEqual(row['occupied'], 1)
+            self.assertEqual(row['unknown_exposed'], row['cells'] - len(interior))
+        self.assertGreater(rows[-1]['margin_m'], rows[0]['margin_m'])
+        self.assertEqual(evidence, {(0, 0, 0): 'occupied'})
 
     def response_fixture(self):
         physical = []
@@ -99,6 +115,22 @@ class StudyCalibrationTests(unittest.TestCase):
 
 
 class ReplayPolicyTests(unittest.TestCase):
+    def test_history_override_keeps_obstacles_until_expiry(self):
+        from analyze_study_capture import replay_settings
+        from drone_sorting.mapping.depth_map import LocalDepthMap
+        ray = RayObservation(10., (0., 0., 2.), (0., 0., 0., 1.), (0., 0., 2.),
+                             np.array([(2., 0., 2.)]), np.array([2.]),
+                             np.array([True]), np.array([False]))
+        for history in (6, 31):
+            local = LocalDepthMap(replay_settings(history_s=history))
+            local.integrate(ray, 10.)
+            for distance, state in [(1., 'free'), (2., 'occupied')]:
+                point = (distance, 0., 2.)
+                self.assertEqual(local.state_at(point, 10.+history), state)
+                self.assertEqual(local.state_at(point, 10.+history+.01), 'unknown')
+            local.reset()
+            self.assertEqual(local.state_at((1., 0., 2.), 10.), 'unknown')
+
     def test_clear_range_ray_is_used_without_filling_unsampled_neighbors(self):
         from analyze_study_capture import replay_settings
         from drone_sorting.mapping.depth_map import LocalDepthMap

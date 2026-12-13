@@ -1,0 +1,9 @@
+<launch>
+    <!-- Saved course startup only. No flight intent or package mission. -->
+    <include file="$(find drone_sorting)/launch/unity_endpoint.launch">
+        <arg name="tcp_ip" value="127.0.0.1" />
+    </include>
+    <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">
+        <param name="flight_profile" value="warehouse_hold" />
+    </node>
+</launch>

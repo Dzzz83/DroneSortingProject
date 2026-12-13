@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Passive same-camera study RGB inference. Publishes pixel boxes, never commands."""
+"""Study RGB inference with opt-in course localization from the joined depth."""
 import hashlib
 import http.client
 import json
@@ -16,7 +16,7 @@ from drone_sorting.interfaces.parameters import read_bool, read_int
 from drone_sorting.mapping.study_capture import validate_configuration
 from drone_sorting.mapping.study_geometry import AssemblyShape
 from drone_sorting.mapping.study_transport import StudyImage, StudyRgbTransport
-from drone_sorting.perception.study_detection import detect_rgb
+from drone_sorting.perception.study_detection import detect_rgb, localize_sampled
 
 
 class StudyDetectionNode:
@@ -37,6 +37,11 @@ class StudyDetectionNode:
         if self.port > 65535:
             raise ValueError('detector_port exceeds TCP range')
         self.receiver = None
+        self.candidates = None
+        if read_bool('surround_course', False):
+            self.area = rospy.get_param('~pickup_bounds')
+            self.heights = rospy.get_param('~surface_height_range')
+            self.candidates = rospy.Publisher(ros_topics.PACKAGE_CANDIDATES, String, queue_size=1)
         self.setup_payload = None
         self.setup_fault = False
         self.rejected = 0
@@ -151,11 +156,14 @@ class StudyDetectionNode:
         record = None
         try:
             with self.lock:
-                pair = self.receiver.take(time.time()) if self.receiver is not None and not self.setup_fault else None
+                pair = self.receiver.take_rgbd(time.time()) if self.receiver is not None and not self.setup_fault else None
             if pair is None:
                 return
-            record, rgb = pair
+            record, rgb, depth = pair
             detections = detect_rgb(rgb, record['sequence'], self.port)
+            result = None
+            if self.candidates is not None:
+                result = localize_sampled(record, depth, detections, self.area, self.heights)
             now = time.time()
             if not 0 <= now-record['acquired_utc_s'] <= .5:
                 self.publish('STALE', record, processing_ms=(time.monotonic()-started)*1000)
@@ -163,6 +171,12 @@ class StudyDetectionNode:
             with self.lock:
                 if self.setup_fault:
                     return
+                if self.candidates is not None and result is not None:
+                    result.update(schema_version=1, frame_id='warehouse', sequence=record['sequence'],
+                                  stamp=dict(secs=record['seconds'], nsecs=record['nanoseconds']),
+                                  session=record['session'], reset_sequence=record['reset_sequence'],
+                                  loaded=record['loaded'])
+                    self.candidates.publish(String(data=json.dumps(result, allow_nan=False)))
                 self.last_processed_acquisition = record['acquired_utc_s']
             self.publish('PROCESSED', record, detections=detections,
                          processing_ms=(time.monotonic()-started)*1000)

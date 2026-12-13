@@ -1,82 +1,74 @@
 # Project context
 
-Compact source map for AI agents. Paths are repository-relative unless a table
-states a shorter base directory. Front-sensor results documentation checked against
-retained evidence on 2026-12-07. Legacy mission acceptance is from 2026-12-06;
-the separate [reference physics bench](physics-flight.md) has numerical checks and
-repeated passing isolated ROS/Unity benches and rendered comparisons from
-2026-12-10. Pre-refactoring sensing freshness passed; the refactored revision has
-one publication-age outlier and its timing gate remains open. A new legacy smoke
-passes, while the historical route collision remains unresolved. [Verification](verification.md) retains the worker/throughput repair and limits;
-[DEBUG](DEBUG.md) records warehouse startup ray diagnosis and the pending
-LiDAR aperture/housing model correction;
-startup package recognition is repaired in the active sensor config.
-This is a locator, not a replacement for applicable `AGENTS.md` instructions.
-[README](../README.md) is the illustrated introduction and quick start.
-[Operations](operations.md), [architecture](architecture.md) and
-[verification](verification.md) own detailed instructions, contracts and evidence;
-source and launch/configuration files define current behavior.
+Compact source map for AI agents. Paths are repository-relative. Start with
+[HANDOFF](HANDOFF.md) and [PLAN](PLAN.md) for the active task. Source and launch
+files define implemented behavior; [verification](verification.md) defines measured
+results. This map does not replace applicable `AGENTS.md` instructions.
 
-The revised warehouse scene from `a9ac1a6` is integrated in `b73021d`, after
-source checkpoint `a947df0`. [Integration results](verification.md#plan-a-scene-integration--2026-12-11)
-cover scene compatibility, not autonomous delivery. [PLAN.md](PLAN.md) is now the
-active three-sensor full-delivery plan; the completed PLAN_A.md was removed.
+## Current direction — ideal local occupancy, planned
 
-## Overview and workflow entry points
+On 2026-12-13 the user selected obstacle avoidance as the project focus. Unity
+will publish a bounded collider-derived free/occupied grid; ROS will maintain the
+map, choose routes, check full loaded stopping clearance and command movement.
+Local scene-derived navigation observations are explicitly allowed in this new
+opt-in profile, including occupancy behind walls. Unity must not supply routes,
+full-scene exports or diagnostic waypoints. The dashboard export stays display-only.
 
-DroneSortingProject simulates a drone transporting packages between warehouse
-zones. ROS 1 Noetic/Python owns mission decisions, navigation and movement commands.
-Unity 6000.6.0f1/C# owns the physical scene, sensing, package mechanics and rendering.
-ROS-TCP-Connector/Endpoint connects them on port 10000. Package detection runs as a
-separate host YOLO service; ROS calls it over HTTP (default port 10001).
+First milestone: real package attached by fixture setup, autonomous A-to-B loaded
+travel, then a confirmed stop. Later: navigate to the known pickup area, discover
+an unknown package position with downward RGB-D/YOLO, grasp, lift, carry, place and
+withdraw. Keep kinematic fixed-heading axial movement initially. Force-driven
+flight and dynamic obstacles are deferred.
 
-| Workflow | Launcher → launch/configuration | Scene and scope |
-| --- | --- | --- |
-| Original package delivery | `ROS1/scripts/run_demo.sh` → `ROS1/package/launch/demo.launch`, `ROS1/package/config/demo.yaml` | `Unity/Assets/Scenes/MainWarehouse.unity`: perception, pickup, carry and release |
-| Course package pickup | Same launcher with `--course` → same launch, `ROS1/package/config/course.yaml` | `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`: currently `stop_after_pickup: true`; lift and hold |
-| Combined course delivery | Same launcher with `--course-delivery [--avoidance depth\|heuristic]` → `ROS1/package/launch/course_delivery.launch`, shared `ROS1/package/config/course_delivery.yaml`; depth also uses `course_delivery_depth.yaml` | TwoWarehouseDelivery: physical delivery confirmation; depth is default; one heuristic delivery with preference recovery passed |
-| Navigation only | `ROS1/scripts/run_navigation.sh` → `ROS1/package/launch/navigation_demo.launch` → `depth_mapping.launch`, `ROS1/package/config/depth_mapping.yaml` | TwoWarehouseDelivery: unloaded A-to-B depth navigation; no detector or package mission |
-| Reference flight physics | Unity Flight Profile menu + `ROS1/package/launch/physics_demo.launch` | TwoWarehouseDelivery runtime clear bench; force-driven flight/rigid load; no autonomous navigation; [operation and remaining gates](physics-flight.md) |
+Starting grid: 8 × 8 × 6 m, 0.25 m cells, 32 × 32 × 24, requested 10 Hz.
+These are unverified design settings. Outside the fresh observed bounds remains
+unauthorized for movement; map memory supports route search. Preserve loaded
+rectangular geometry, margins and STOP/reset/expiry safeguards. See
+[proposed contract](architecture.md#ideal-local-occupancy-profile--proposed).
 
-The combined depth profile now uses one fixed top LiDAR plus package-camera depth;
-its coverage gate fails, a bounded mission held before pickup, and later timing/yaw
-checks did not establish delivery. Autonomous body yaw is not implemented.
-Earlier depth passes used moving camera viewpoints. Navigation-only retains its
-camera profile. See [limitations](LIMITATIONS.md). Heuristic mode reuses the seven-distance horizontal bypass logic;
-both modes require physical delivery confirmation. Access/carry and controller ceiling are
-currently 2.0 m/s; the author reports a successful manual run. Timed physical
-acceptance and test results are in [verification](verification.md), with historical
-performance diagnosis in [FINDINGS.md](FINDINGS.md). They are not pending tasks.
+**No new runtime profile exists yet.** No topic/message or executable name is
+established for occupancy. Existing `kinematic_surround.launch` and
+`Sensors/KinematicSurround.cs` still implement the eight-camera unloaded trial;
+the latter explicitly rejects attachment. Do not resume that access trial as the
+new project's default. See [planned operation](operations.md#ideal-occupancy-navigation--planned).
 
-The optional dashboard is a read-only observer: add `--dashboard` to combined
-delivery or `dashboard:=true` to navigation. See [operations](operations.md#live-course-dashboard)
-for commands and [architecture](architecture.md#dashboard-telemetry-and-transport)
-for payload/recovery contracts. Its layout never supplies planner geometry.
+## Existing implementation and reuse candidates
 
-Browser presentation lives in `ROS1/package/web/dashboard/`, including local
-fonts. [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md) describe that interface;
-`.impeccable/` contains ignored local metadata. [Human review](human-review.md)
-indexes implemented changes. The active [warehouse experiment plan](PLAN.md)
-starts with a front depth camera,
-side-oblique RGB-D camera and top LiDAR, all body-mounted, then evaluates the full
-static-obstacle delivery in the revised scene. This exact combination is implemented for passive saved-start capture;
-one live mapping/inference timing run passes, while startup clearance remains blocked. The plan includes real-scene perception,
-combined timing/clearance/stopping checks, explicit warehouse physics mode and
-guarded mission integration. The 2.7–2.8 m transit root band remains a geometric
-proposal requiring validation/enforcement; legacy mission settings still use 3 m.
+- ROS `mapping/depth_map.py` owns timestamped ray evidence and `EvidenceGrid`.
+  A direct occupancy adapter is needed; do not fabricate depth observations.
+  `mapping/local_planner.py` and `clearance.py` provide grid search and envelope
+  queries. `local_goals.py` supplies local-goal behavior to inspect for reuse.
+- `control/{motion_controller,depth_navigation,trajectory_execution}.py` and
+  Unity `ROS/DroneCommandSubscriber.cs` own the ordered command/feedback chain.
+  `control/axial_motion.py` supplies axial and braking calculations.
+- Unity `Warehouse/WarehouseCourse.cs` and `WarehouseSetup.cs` own course wiring,
+  reset and observations; `Packages/{PackageHandling,DeliveryPackage}.cs` own
+  attachment/release. Editor course verifiers are fixture/evaluator candidates,
+  never a source of navigation routes.
+- Later visual pickup can reuse `StudyRgbTransport.take_rgbd`,
+  `perception/study_detection.py` and `DeliveryGuidance`. Inspect actual camera
+  mounting/calibration and the acknowledgement chain before reuse.
 
-[Study operation](sensor-study.md) locates existing isolated capture/replay and
-passive mapping/detection. Its bench fixture does not capture the warehouse course
-merely by opening that scene. [Physics flight](physics-flight.md) documents the
-separate force-driven bench, including its initialization/region limits.
-[Verification](verification.md), [DEBUG](DEBUG.md) and
-[freshness research](research/sensing-freshness-budget.md) retain the unaccepted
-combined sensing timing and coverage results. [HANDOFF](HANDOFF.md) distinguishes
-the current execution checkpoint from historical execution instructions.
-The [refactoring record](REFACTOR_PLAN.md) and
-[historical direct-executor study](plans/front-sensor-direct-executor-study.md)
-retain their earlier scope and verification limits. No force-driven autonomous
-warehouse delivery or accepted three-head configuration is established.
+The detailed component/test index below covers implemented workflows. Add new
+file ownership and launch entry points when implementation creates them.
+
+## Existing workflows and historical evidence
+
+Existing delivery, navigation, heuristic, dashboard, passive study, warehouse HOLD
+and force-driven bench workflows remain intact. ROS 1 Noetic/Python owns decisions;
+Unity 6000.6.0f1/C# owns execution. ROS-TCP-Connector/Endpoint uses port 10000;
+the host YOLO service uses port 10001. See [README](../README.md) and
+[operations](operations.md) for supported commands.
+
+The revised scene integration is recorded in [verification](verification.md#plan-a-scene-integration--2026-12-11).
+Prior sensor work includes camera synchronization and physics-range pose repairs,
+a completed 16/32-layer density comparison and eight-camera kinematic trials.
+The latter passed short stops/continuation but its approach stopped after 2.30 m.
+The 8.91 cm shortening result is offline only. No loaded surround delivery was
+verified. Preserve [historical kinematic handoff](historical-kinematic-handoff.md),
+[historical sensor handoff](historical-sensor-handoff.md), [DEBUG](DEBUG.md),
+[sensor study](sensor-study.md) and their retained evidence. Their camera coverage
+and ray-freshness blockers are not new-profile implementation prerequisites.
 
 ## Directory map
 
@@ -150,6 +142,7 @@ Runtime paths below are relative to **`Unity/Assets/Scripts/`**.
 | Force-driven reference bench, motors, control, expiry, physical state and swept contacts | `Flight/{PhysicsFlightProfile,FlightSettings,FlightMath,FlightGeometry,PhysicsFlightController,PhysicsFlightBridge,FlightContactObserver}.cs`; settings `Unity/Assets/Settings/Flight/Resources/ReferenceFlight.asset` |
 | Camera messages, seven-distance readings and topic definitions | `ROS/DroneCameraPublisher.cs`, `ROS/DroneCameraMessages.cs`, `ROS/DroneObstacleSensorPublisher.cs`, `ROS/DroneRosTopics.cs` |
 | Package RGB/depth capture; navigation forward/six-direction observations | `Sensors/DroneRgbCamera.cs`, `Sensors/RgbDepthCapture.cs`, `Sensors/RgbDepthFrame.cs`, `Sensors/ForwardObstacleCamera.cs`, `Sensors/PhysicsObstacleDepth.cs` |
+| Shared rendered acquisition boundary, coalescing, identity/cancellation and missing-render timeout | `Sensors/RenderedCaptureScheduler.cs`; callers own cadence and publication |
 | Fixed top LiDAR range sectors, opt-in physical mount | `Sensors/FixedLidar.cs`; package clearance/self geometry in `ROS/DroneCameraPublisher.cs` |
 | Package requests, acknowledgements, attachment and release | `ROS/PackageActionBridge.cs`; `Packages/PackageHandling.cs`, `Packages/GripperController.cs`, `Packages/DeliveryPackage.cs` |
 | MainWarehouse runtime wiring; course reset, contact and delivery evaluation | `Warehouse/WarehouseBootstrap.cs`, `Warehouse/WarehouseSetup.cs`, `Warehouse/WarehouseCourse.cs` |
@@ -159,7 +152,9 @@ Runtime paths below are relative to **`Unity/Assets/Scripts/`**.
 Editor code is in **`Unity/Assets/Editor/`**: `DemoLauncher.cs` opens/validates a
 scene; `TwoWarehouseCourseBuilder.cs` prepares the saved course;
 `TwoWarehouseCourseVerification.cs` contains course/executor checks;
-`DepthEnvelopeAudit.cs` measures runtime clearance extents. Scene/prefab references
+`DepthEnvelopeAudit.cs` measures runtime clearance extents.
+`CaptureSynchronizationVerification.cs` independently checks mesh depths, analytic
+controls/interpolated motion and render lifecycle; its geometry never enters ROS. Scene/prefab references
 and runtime-added components matter alongside the C# source.
 `PhysicsFlightVerification.cs` checks the reference model and repeated loaded/unloaded
 response with manual physics stepping; `PhysicsFlightPlayChecks.cs` checks normal
@@ -212,7 +207,11 @@ assumptions. No scene obstacle layout supplies navigation. Tests are
 limits are in verification and [historical front-sensor study](plans/front-sensor-direct-executor-study.md).
 
 `Unity/Assets/Scripts/Sensors/StudySensorRig.cs` is the configurable camera/LiDAR/ToF capture rig for the new
-physics study. `StudySensorCaptureVerification.cs` owns its opt-in test area,
+physics study. `Sensors/StudyPhysicsSnapshot.cs` owns coherent range poses and
+local-corner self bounds at aircraft/payload physics poses; cameras retain visual
+poses. `Editor/PhysicsRangeCaptureVerification.cs` checks independent moving rays,
+range boundaries and actual loaded/unloaded warehouse acquisition.
+`StudySensorCaptureVerification.cs` owns its opt-in test area,
 initialization, physical load, stationary/yaw/response probes and frame traces.
 `Flight/StudyMassProperties.cs` composes reference sensor masses and full inertia;
 `Flight/StudyGeometryAudit.cs` exports assembly solids and surveys diagnostic
@@ -274,6 +273,14 @@ In the task table, `config/`, `launch/` and `interfaces/` use the ROS bases defi
 above. Locate the relevant tests in the component table before broad repository searches.
 
 ## Data flow and essential contracts
+
+These describe existing runtime workflows. The planned ideal-occupancy profile
+replaces obstacle depth/ray acquisition with explicit local collider occupancy;
+see the [proposed contract](architecture.md#ideal-local-occupancy-profile--proposed).
+Ownership, coordinates, ordered movement, physical package acknowledgement and
+reset/STOP safeguards remain. Camera sensor ordering remains relevant to visual
+pickup and the preserved sensing profiles. The historical depth clearance
+validation record is not required for direct occupancy snapshots.
 
 - Package workflow: Unity camera → ROS perception ↔ host detector → delivery
   guidance → coherent movement request → motion controller → Unity; package actions travel
@@ -355,7 +362,10 @@ above. Locate the relevant tests in the component table before broad repository 
 
 - [Warehouse drone sensing research](research/warehouse-drone-sensing.md): sensor
   families, documented drone layouts, active perception, manipulation visibility,
-  static/dynamic distinctions and experiment-design recommendations. No new flight
+  static/dynamic distinctions and experiment-design recommendations. Its
+  [LiDAR scan recheck](research/warehouse-drone-sensing.md#lidar-scanning-ray-gaps-and-current-project-suitability)
+  distinguishes discrete rotating/non-repetitive scans, the coarse ideal simulator,
+  range accuracy versus coverage, and LiDAR/depth alternatives. No new flight
   tests; candidate sufficiency remains unverified.
 - [Drone physics reuse research](research/drone-physics-reuse.md): source-based
   comparison of reusable dynamics, Unity/PX4 integration and licenses. Selected
@@ -382,17 +392,44 @@ above. Locate the relevant tests in the component table before broad repository 
 Update this map when files move, component ownership changes or workflows change;
 keep detailed run results in their existing documentation rather than here.
 
-Warehouse experiment execution has started: the exact three-head setup now has
-a passive saved-start capture mode and one live mapping/inference timing pass.
-Startup forward/yaw clearance remains blocked; the original detector view failed,
-while the active camera-angle fix passes saved-start recognition.
-See [execution checkpoint](PLAN.md#execution-checkpoint--2026-12-11). No full delivery or warehouse motion admission is established.
+## Historical study locators
+
+The references below describe preserved sensing experiments, not new-profile
+requirements or continuation tasks.
+
+The [historical three-head checkpoint](PLAN.md#execution-checkpoint--2026-12-11)
+covers saved-start camera recognition and unresolved forward/yaw clearance.
 
 `ROS1/tools/study_clearance_export.py` and `study_clearance_view.html` provide
 recorded-data query JSON and standalone measured-cell slice inspection through
 `analyze_study_capture.py --clearance-output`. See [study operation](sensor-study.md#measured-clearance-export).
 
-The current generic rear-box LiDAR housing has a confirmed modeling mismatch
+The historical three-head configuration’s generic rear-box LiDAR housing has a confirmed modeling mismatch
 with the user-discussed dome-above-case 360-degree arrangement. See [limitation](sensor-study.md#lidar-housing-model-limitation)
-and [handoff](HANDOFF.md). Correction is discussed, not implemented; existing
-measured shadows are specific to the current simulator, not verified hardware.
+and [handoff](HANDOFF.md). An opt-in candidate correction is implemented; stationary, replay and live
+comparison results are recorded. Active config promotion is blocked by live
+inference freshness gaps; clearance queries also remain blocked. See
+`Unity/Assets/Editor/StudyHousingVerification.cs` for the reusable ray fixture.
+Existing shadows are simulation-specific, not verified hardware.
+
+`ROS1/tools/study_unknown_diagnosis.py` builds the loaded per-cell inventory and
+recorded-ray witnesses using the existing decoder/map/sweeps; its companion
+`study_unknown_view.html` is the loaded slice inspector. Focused regressions live
+in `ROS1/tests/test_study_unknown_diagnosis.py`. See [operation](sensor-study.md#loaded-unknown-cell-diagnosis)
+and [measured limits](verification.md#loaded-unknown-clearance-inventory--2026-12-12).
+These are evaluator tools with no motion authority. The camera raw-zero/mesh
+disagreement was reproduced and traced to GPU scene synchronization in the Editor
+capture path. The supported repair and fresh inventories are now implemented;
+[repair verification](verification.md#camera-capture-synchronization-repair--2026-12-12)
+records renderer/lifecycle passes and live freshness failures. The original
+[diagnosis](DEBUG.md) and [probe evidence](verification.md#camera-depthgpu-scene-synchronization--2026-12-12)
+remain historical records.
+
+`Unity/Assets/Editor/StudyDensityVerification.cs` adds same-physics-pose density
+pairs and lightweight rendered-frame observation through the existing warehouse
+fixture. `ROS1/tools/analyze_study_density.py` compares frozen query sets, validates
+first-hit witnesses and summarizes passive costs; `ROS1/tests/test_study_density.py`
+protects mismatch/row/window failures. Separate experiment config
+`warehouse-three-lidar-32-v1.json` remains unpromoted. See
+[operation](sensor-study.md#vertical-lidar-density-comparison) and
+[results](verification.md#vertical-lidar-density-study--2026-12-12).

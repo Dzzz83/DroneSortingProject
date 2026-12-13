@@ -11,12 +11,13 @@ from drone_sorting.interfaces import ros_topics
 
 
 class PhysicsRos:
-    def __init__(self):
+    def __init__(self, *, hold_only=False):
         self.execution = PhysicsExecution()
         self.lock = threading.Lock()
         self.last_failure = None
         self.publisher = rospy.Publisher(ros_topics.FLIGHT_COMMAND, String, queue_size=1)
-        rospy.Subscriber(ros_topics.FLIGHT_REQUEST, String, self.receive_request, queue_size=1)
+        if not hold_only:
+            rospy.Subscriber(ros_topics.FLIGHT_REQUEST, String, self.receive_request, queue_size=1)
         rospy.Subscriber(ros_topics.FLIGHT_STATE, String, self.receive_state, queue_size=1)
 
     def receive_request(self, message):
@@ -33,7 +34,7 @@ class PhysicsRos:
             command = self.execution.next_command(time.time())
             failure = self.execution.failure
         if failure is not None and failure != self.last_failure:
-            rospy.logerr("Physics bench held until physical reset: %s", failure)
+            rospy.logerr("Physics flight held until physical reset: %s", failure)
         self.last_failure = failure
         if command is not None:
             self.publisher.publish(String(data=command))

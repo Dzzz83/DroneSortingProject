@@ -26,7 +26,11 @@ public static class FrontSensorCoverageVerification
         public DroneCameraPublisher.SelfGeometry self_geometry;
     }
 
-    static FrontSensorCoverageVerification() => EditorApplication.update += Tick;
+    static FrontSensorCoverageVerification()
+    {
+        EditorApplication.update += Tick;
+        EditorApplication.playModeStateChanged += OnPlayModeChanged;
+    }
 
     public static void Begin()
     {
@@ -48,7 +52,30 @@ public static class FrontSensorCoverageVerification
             ROSConnection.GetOrCreateInstance().ConnectOnStart = false;
     }
 
+    static void OnPlayModeChanged(PlayModeStateChange state)
+    {
+        if (state != PlayModeStateChange.ExitingPlayMode) return;
+        captureScheduler.Cancel();
+        SessionState.SetBool(Running,false);
+        (routine as IDisposable)?.Dispose();
+        routine = null;
+    }
+
+    static readonly RenderedCaptureScheduler captureScheduler = new RenderedCaptureScheduler();
+
     static void Tick()
+    {
+        if (!EditorApplication.isPlaying || !(SessionState.GetBool(Running, false)))
+        {
+            captureScheduler.Cancel();
+            return;
+        }
+        captureScheduler.Queue(Advance,
+            () => EditorApplication.isPlaying && (SessionState.GetBool(Running, false)),
+            error => { Debug.LogException(error); Finish(1); });
+    }
+
+    static void Advance()
     {
         if (!SessionState.GetBool(Running, false) || !EditorApplication.isPlaying) return;
         try
@@ -66,10 +93,15 @@ public static class FrontSensorCoverageVerification
 
     static void Finish(int code)
     {
-        routine = null;
-        SessionState.SetBool(Running, false);
-        EditorApplication.isPlaying = false;
-        if (Application.isBatchMode) EditorApplication.Exit(code);
+        captureScheduler.Cancel();
+        try { (routine as IDisposable)?.Dispose(); }
+        finally
+        {
+            routine = null;
+            SessionState.SetBool(Running, false);
+            EditorApplication.isPlaying = false;
+            if (Application.isBatchMode) EditorApplication.Exit(code);
+        }
     }
 
     static IEnumerator Capture()

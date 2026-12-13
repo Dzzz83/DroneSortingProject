@@ -1,0 +1,89 @@
+<div id="loaded-unknown-view">
+<style>
+#loaded-unknown-view {color:var(--foreground,CanvasText);font-family:system-ui;display:grid;gap:calc(var(--font-size-base,14px)*.8)}
+#loaded-unknown-view .fields {display:flex;flex-wrap:wrap;gap:calc(var(--font-size-base,14px)*.7)}
+#loaded-unknown-view .fields label {display:grid;gap:4px;flex:1 1 145px;min-width:0}
+#loaded-unknown-view select {max-width:100%;min-width:0}
+#loaded-unknown-view .plot {width:100%;height:390px;display:block;color:var(--foreground,CanvasText)}
+#loaded-unknown-view .detail {overflow-wrap:anywhere}
+#loaded-unknown-view .legend {display:flex;flex-wrap:wrap;gap:12px}
+#loaded-unknown-view text {fill:currentColor;font:inherit}
+</style>
+<h2>Unknown clearance · package attached</h2>
+<div class="text-small">Corrected casing · __RUN_LABEL__ · 0.25 m voxels · cells sliced, assembly and rays projected</div>
+<div class="fields">
+<label class="form-label">Movement check<select class="form-select" data-field="query"></select></label>
+<label class="form-label">View<select class="form-select" data-field="view"><option value="side">Side · forward / height</option><option value="top">Top · forward / left</option></select></label>
+<label class="form-label">Slice centre (m)<select class="form-select" data-field="slice"></select></label>
+</div>
+<label class="form-check"><input class="form-check-input" type="checkbox" data-field="external"><span class="form-check-label">External unknown cells only</span></label>
+<div class="text-small tabular-nums" data-role="counts" aria-live="polite"></div>
+<svg class="plot" role="img" aria-label="Loaded drone, attached package and required unknown clearance cells in a selected slice"></svg>
+<div class="legend text-small"><span>☒ Unknown: missing evidence</span><span>· Free: ray evidence</span><span>■ Occupied</span><span>▧ Conservative assembly bounds</span><span>● Sensor</span></div>
+<div class="fields">
+<label class="form-label">Inspect unknown cell<select class="form-select" data-field="cell"></select></label>
+<label class="form-label">Recorded witness<select class="form-select" data-field="witness"></select></label>
+</div>
+<div class="detail text-small" data-role="detail" aria-live="polite"></div>
+<script type="application/json" data-role="data">__UNKNOWN_DATA__</script>
+<script>
+(()=>{
+const root=document.getElementById('loaded-unknown-view'), data=JSON.parse(root.querySelector('[data-role="data"]').textContent);
+const field=n=>root.querySelector('[data-field="'+n+'"]'), svg=root.querySelector('.plot');
+let state={query:0,view:'side',slice:0,external:false,cell:-1,witness:0};
+const saved=window.openai?.widgetState; Object.assign(state,saved?.modelContent||{});
+const labels=['Forward 0.25 m','Turn +45° Unity yaw','+ROS Y 0.25 m','Descend 0.10 m'];
+const names={invalid_camera_depth:'Invalid camera depth',invalid_lidar_return:'Invalid LiDAR return',self_return_before_cell:'Ray ends on assembly',external_return_before_cell:'Nearer external surface',endpoint_reserve:'0.10 m endpoint reserve',integration_trace_required:'Unresolved integration trace'};
+const option=(value,text)=>{const e=document.createElement('option');e.value=value;e.textContent=text;return e};
+labels.forEach((label,i)=>field('query').append(option(i,label)));
+function body(p){let [x,y,z,w]=data.rotation; x=-x;y=-y;z=-z;const [a,b,c]=p.map((v,i)=>v-data.root[i]);const tx=2*(y*c-z*b),ty=2*(z*a-x*c),tz=2*(x*b-y*a);return[a+w*tx+y*tz-z*ty,b+w*ty+z*tx-x*tz,c+w*tz+x*ty-y*tx]}
+function persist(){window.openai?.setWidgetState({modelContent:state,privateContent:null})?.catch(()=>{})}
+function draw(){
+state.query=Math.max(0,Math.min(3,Number(state.query)||0));state.cell=Math.min(data.cells.length-1,Number(state.cell)??-1);
+field('query').value=state.query;field('view').value=state.view;field('external').checked=state.external;
+const vertical=state.view==='side'?2:1,normal=state.view==='side'?1:2;
+field('slice').replaceChildren();for(let i=-8;i<=8;i++){const val=i*.25;field('slice').append(option(val,val.toFixed(2)))}field('slice').value=state.slice;
+const inSlice=p=>Math.abs(p[normal]-state.slice)<=.126;
+const query=data.queries[state.query];
+const selected=data.cells.filter(c=>c.q.includes(state.query)&&(!state.external||!c.current));
+field('cell').replaceChildren(...selected.map(c=>option(c.id,c.index.join(', ')+' · '+(c.current?'current envelope':'external'))));
+if(!selected.some(c=>c.id===state.cell))state.cell=selected.find(c=>inSlice(c.body))?.id??selected[0]?.id??0;field('cell').value=state.cell;
+const current=data.cells[state.cell], witnesses=current?.w||[];
+field('witness').replaceChildren(...witnesses.map((w,i)=>option(i,w.source+' · '+(names[w.cause]||w.cause))));
+state.witness=Math.max(0,Math.min(witnesses.length-1,Number(state.witness)||0));field('witness').value=state.witness;
+const witness=witnesses[state.witness];
+const width=Math.max(280,svg.clientWidth||736),height=390,left=43,bottom=height-48,scale=Math.min((width-68)/4.8,(height-80)/4.7);
+const X=v=>left+(v+2.4)*scale,Y=v=>bottom-(v+1.7)*scale;
+svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.replaceChildren();
+function el(tag,attrs,text){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));if(text)e.textContent=text;svg.append(e);return e}
+for(let x=-2;x<=2;x++){el('line',{x1:X(x),x2:X(x),y1:Y(-1.5),y2:Y(2.5),stroke:'var(--border,GrayText)'});el('text',{x:X(x),y:bottom+20,'text-anchor':'middle'},String(x))}
+for(let y=-1;y<=2;y++){el('line',{x1:X(-2.2),x2:X(2.2),y1:Y(y),y2:Y(y),stroke:'var(--border,GrayText)'});el('text',{x:left-10,y:Y(y)+4,'text-anchor':'end'},String(y))}
+el('text',{x:width/2,y:height-5,'text-anchor':'middle'},'Body forward (m) →');
+el('text',{x:8,y:18},state.view==='side'?'Up (m)':'Left (m)');
+// Cell glyphs are actual queried voxels in this slice, never a solid obstacle mesh.
+const visible=query.cells.filter(c=>inSlice(c.body)&&(!state.external||!c.current));
+for(const c of visible){const x=X(c.body[0]),y=Y(c.body[vertical]),r=.25*scale*.94;
+ if(c.state==='unknown'){const mark=el('rect',{x:x-r/2,y:y-r/2,width:r,height:r,fill:'var(--viz-series-1,var(--orange,GrayText))','fill-opacity':'.12',stroke:'var(--viz-series-1,var(--orange,GrayText))','stroke-opacity':'.5'});mark.setAttribute('data-tooltip','Unknown '+c.index.join(', '));mark.addEventListener('click',()=>{state.cell=c.id;state.witness=0;draw();persist()});el('text',{x,y:y+4,'text-anchor':'middle','pointer-events':'none'},'×')}
+ else if(c.state==='free')el('circle',{cx:x,cy:y,r:1.5,fill:'var(--viz-series-2,var(--green,GrayText))'});
+ else el('rect',{x:x-4,y:y-4,width:8,height:8,fill:'var(--destructive,CanvasText)'});
+}
+// Bounds are projections, and deliberately remain outlines rather than literal meshes.
+for(const part of data.parts){const p=part.corners.map(body),low=[0,1,2].map(i=>Math.min(...p.map(v=>v[i]))),high=[0,1,2].map(i=>Math.max(...p.map(v=>v[i])));if(!['Drone','Package','Physics rotor swept region','Landing rail'].includes(part.name))continue;
+ const payload=part.name==='Package';el('rect',{x:X(low[0]),y:Y(high[vertical]),width:(high[0]-low[0])*scale,height:Math.max(2,(high[vertical]-low[vertical])*scale),fill:payload?'var(--viz-series-3,var(--purple,GrayText))':'none','fill-opacity':payload?'.2':'0',stroke:'currentColor','stroke-width':payload?2:1,'stroke-dasharray':payload?'none':'4 3','pointer-events':'none'});
+ if(payload){const right=X(high[0])+8,useLeft=right>width-130;el('text',{x:useLeft?X(low[0])-8:right,y:Y((low[vertical]+high[vertical])/2),'text-anchor':useLeft?'end':'start','pointer-events':'none'},'PACKAGE attached')}else if(part.name==='Drone')el('text',{x:X((low[0]+high[0])/2),y:Y(high[vertical])-9,'text-anchor':'middle','pointer-events':'none'},'DRONE bounds');
+}
+for(const s of data.sources){const p=body(s.position);el('circle',{cx:X(p[0]),cy:Y(p[vertical]),r:4,fill:'currentColor'});el('text',{x:X(p[0])+(X(p[0])>width*.65?-7:7),y:Y(p[vertical])-8,'text-anchor':X(p[0])>width*.65?'end':'start'},s.name==='top'?'LiDAR':s.name==='front'?'Front camera':'Package camera')}
+const start=[0,0,0],end=body(query.end);if(state.query===1)el('text',{x:X(.4),y:Y(.5)},'↶ +45°');if(state.query!==1)el('line',{x1:X(0),y1:Y(0),x2:X(end[0]),y2:Y(end[vertical]),stroke:'currentColor','stroke-width':3});
+if(current){const p=current.body;el('rect',{x:X(p[0])-.125*scale,y:Y(p[vertical])-.125*scale,width:.25*scale,height:.25*scale,fill:'none',stroke:'currentColor','stroke-width':2});
+ if(witness){const a=body(witness.origin),b=body(witness.endpoint||current.center);el('line',{x1:X(a[0]),y1:Y(a[vertical]),x2:X(b[0]),y2:Y(b[vertical]),stroke:'currentColor','stroke-width':2,'stroke-dasharray':witness.endpoint?'none':'5 4'});if(witness.endpoint)el('line',{x1:X(b[0]),y1:Y(b[vertical]),x2:X(p[0]),y2:Y(p[vertical]),stroke:'currentColor','stroke-dasharray':'5 4'})}
+}
+const hidden=query.counts.unknown-selected.length,visibleUnknown=selected.filter(c=>inSlice(c.body)).length;
+root.querySelector('[data-role="counts"]').textContent=query.counts.unknown+' required unknown · '+hidden+' hidden by external filter · '+visibleUnknown+' unknown in slice · occupied '+query.counts.occupied;
+root.querySelector('[data-role="detail"]').textContent=current?('Cell '+current.index.join(', ')+' · body [forward, left, up] '+current.body.map(v=>v.toFixed(2)).join(', ')+' m · '+(inSlice(current.body)?'in slice':'selected cell projected from another slice')+' · '+(current.current?'current envelope':'external')+' · '+(witness?(names[witness.cause]||witness.cause)+' · '+witness.source+' '+witness.record+' pixel/beam '+witness.rc.join(', ')+' · '+(witness.distance===null?'invalid; no stored hit distance':'return '+witness.distance.toFixed(3)+' m'):'No sampled direction crosses this voxel')+' · '+(current.outside?'centre outside all angular views':'centre in some angular view')+' · '+(current.unresolved.length?current.unresolved.join('; '):'recorded mechanism traced')+' · solid line: recorded segment; dashed: diagnostic continuation / projection'):'No selected cell';
+}
+for(const name of ['query','view','slice','external','cell','witness'])field(name).addEventListener('change',()=>{state[name]=name==='external'?field(name).checked:['query','slice','cell','witness'].includes(name)?Number(field(name).value):field(name).value;if(name==='view')state.slice=0;if(['query','view','slice','external'].includes(name))state.cell=-1;draw();persist()});
+window.addEventListener('openai:set_globals',event=>{const s=event.detail?.globals?.widgetState?.modelContent;if(s){Object.assign(state,s);draw()}});
+new ResizeObserver(()=>draw()).observe(svg);draw();
+})();
+</script>
+</div>

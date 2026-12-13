@@ -42,6 +42,10 @@ def validate_configuration(configuration):
         if (not _identifier(name) or name in heads or kind not in ('camera', 'lidar', 'tof')
                 or type(head.get('required')) is not bool):
             raise ValueError('invalid_study_source_identity')
+        housing = head.get('housing_model')
+        if (housing not in (None, '', 'rear_box_v1', 'below_aperture_box_v1')
+                or (housing == 'below_aperture_box_v1' and kind != 'lidar')):
+            raise ValueError('invalid_study_housing_model')
         width, height = head.get('width'), head.get('height')
         if (not _integer(width, 1, 1000000) or not _integer(height, 1, 1000000)
                 or width*height > 1000000):
@@ -200,12 +204,12 @@ class CaptureReadiness:
         self.latest = {}
         self.unhealthy = set()
 
-    def accept(self, record, samples, states, now, maximum_age):
+    def accept(self, record, samples, states, now, maximum_age, *, camera_stride=4):
         name = record.get('source')
         # Keep a failed required source unhealthy until a newer valid capture repairs it.
         try:
             observation = decode_capture(self.configuration, record, samples, states, now,
-                                         maximum_age, self.session, self.reset_sequence)
+                                         maximum_age, self.session, self.reset_sequence, stride=camera_stride)
             previous = self.latest.get(name)
             if previous and (record['sequence'] <= previous.sequence or observation.stamp <= previous.stamp):
                 raise ValueError('reordered_study_capture')

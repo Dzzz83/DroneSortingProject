@@ -33,6 +33,19 @@ def _integer(value, low, high):
     return type(value) is int and low <= value <= high
 
 
+def transport_stride(head):
+    """Only camera depth is subsampled. Range heads keep every beam."""
+    if head['kind'] != 'camera':
+        if 'depth_stride' in head:
+            raise ValueError('study_transport_camera_stride')
+        return 1
+    stride = head.get('depth_stride', 4)
+    if (type(stride) is not int or stride not in (2, 4)
+            or head['width'] % stride or head['height'] % stride):
+        raise ValueError('study_transport_camera_stride')
+    return stride
+
+
 class StudyTransport:
     """Exact identity join with four incomplete pairs and one live slot per head.
 
@@ -46,9 +59,7 @@ class StudyTransport:
             raise ValueError('invalid_study_transport_run')
         self.configuration = json.loads(configuration_bytes)
         self.heads = validate_configuration(self.configuration)
-        for head in self.heads.values():
-            if head['kind'] == 'camera' and (head['width'] % 4 or head['height'] % 4):
-                raise ValueError('study_transport_camera_stride')
+        self.strides = {name: transport_stride(head) for name, head in self.heads.items()}
         self.configuration_sha256 = hashlib.sha256(configuration_bytes).hexdigest()
         self.readiness = CaptureReadiness(self.configuration, session, reset_sequence)
         self.loaded = loaded
@@ -77,7 +88,8 @@ class StudyTransport:
                 or record.get('reset_sequence') != self.readiness.reset_sequence
                 or type(record.get('reset_sequence')) is not int
                 or record.get('loaded') is not self.loaded
-                or record.get('sample_stride') != (4 if self.heads[name]['kind'] == 'camera' else 1)
+                or type(record.get('sample_stride')) is not int
+                or record['sample_stride'] != self.strides[name]
                 or record.get('acquired_utc_s') != key[0]+key[1]/1e9):
             self.readiness.unhealthy.add(name)
             raise ValueError('study_transport_metadata_mismatch')
@@ -89,7 +101,8 @@ class StudyTransport:
         name, key = self._identity(image.frame, image.seconds, image.nanoseconds, now)
         head = self.heads[name]
         camera = head['kind'] == 'camera'
-        stride, channels = (4, 1) if camera else (1, 2)
+        stride = self.strides[name]
+        channels = 1 if camera else 2
         width, height = head['width']//stride, head['height']//stride
         if (not _integer(image.transport_sequence, 0, 4294967295)
                 or type(image.width) is not int or type(image.height) is not int
@@ -136,14 +149,15 @@ class StudyTransport:
             return None
         record, image = pair
         head = self.heads[name]
+        stride = self.strides[name]
         values = np.frombuffer(image.data, dtype='>f4' if image.bigendian else '<f4')
         if head['kind'] == 'camera':
             samples = np.full((head['height'], head['width']), np.nan)
-            samples[::4, ::4] = values.reshape(image.height, image.width)
+            samples[::stride, ::stride] = values.reshape(image.height, image.width)
             states = None
         else:
             samples, states = values[::2], values[1::2]
-        observation = self.readiness.accept(record, samples, states, now, self.maximum_age)
+        observation = self.readiness.accept(record, samples, states, now, self.maximum_age, camera_stride=stride)
         return record, observation
 
     def completed_stamp(self, name):
@@ -200,13 +214,18 @@ class StudyRgbTransport:
             self.pending_rgb.popitem(last=False)
 
     def take(self, now):
+        triple = self.take_rgbd(now)
+        return None if triple is None else triple[:2]
+
+    def take_rgbd(self, now):
         key = self.depth.completed_stamp(self.source)
         if key is None or key not in self.pending_rgb:
             return None
         rgb = self.pending_rgb.pop(key)
+        depth_image = self.depth.completed[self.source][1]
         pair = self.depth.take(self.source, now)
         if pair is None:
             return None
         record, _observation = pair
         self.last_stamp = record['acquired_utc_s']
-        return record, rgb
+        return record, rgb, depth_image

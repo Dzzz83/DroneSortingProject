@@ -42,6 +42,29 @@ class TrajectoryExecutionTests(unittest.TestCase):
         self.assertTrue(ready.is_ready)
         self.assertIsNone(ready.confirmed_stop_position)
 
+    def test_axial_chain_rejects_turn_and_reversal_until_matching_empty_stop(self):
+        execution = self.execution
+        execution.check_readiness(1, 100)
+        self.report(1)
+        execution.check_readiness(1, 100)
+        approval = PathApproval(100, 100, 1)
+        with self.assertRaises(InsufficientTrajectoryTime):
+            execution.prepare_movement((.03, 0, 3), (.015, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
+        execution.prepare_movement((.03, 0, 3), (.03, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
+        for end in ((.03, 0, 3), (.04, .01, 3), (.05, .01, 3)):
+            with self.assertRaises(ValueError):
+                execution.prepare_movement((.04, 0, 3), (.04, 0, 3), end, 1, 100, approval, axial=True)
+        stop = json.loads(execution.request_stop(1, 100))
+        for session, queued in [('other', 0), ('run', 1), ('run', 0)]:
+            status = dict(stop, session=session, queued_segments=queued, stopped=True,
+                          position=dict(x=.04, y=0, z=3), stamp_ms=100000)
+            execution.receive_status(json.dumps(status), 100, session='run')
+            confirmation = execution.check_readiness(1, 100).confirmed_stop_position
+            self.assertEqual(confirmation is not None, session == 'run' and queued == 0)
+        message = execution.prepare_movement((.04, 0, 3), (.04, 0, 3), (.04, .01, 3),
+                                             1, 100, approval, axial=True)
+        self.assertTrue(json.loads(message)['restart'])
+
     def test_lost_stop_retries_same_message_at_interval(self):
         first = self.execution.check_readiness(1, 100).stop_message
         self.assertIsNone(self.execution.check_readiness(1, 100.24).stop_message)
