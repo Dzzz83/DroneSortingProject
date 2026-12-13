@@ -3,10 +3,17 @@
 Start with [HANDOFF](HANDOFF.md), [PLAN](PLAN.md) and [CLEANUP_PLAN](CLEANUP_PLAN.md).
 Source defines behavior; [verification](verification.md) defines measured results.
 Separate loaded A-to-B runs passed with A* and heuristic. Cleanup and algorithm
-integration are complete locally; further testing/runs/comparison are deferred
-by user instruction. Await the next task; do not restart evaluation automatically.
+integration are complete locally. D* Lite startup integration and ROS checks are
+complete. After repairing rounded STOP-feedback route reuse, one D* Lite ROS/Unity
+trial passed; repeatability and comparative efficiency remain unproven. See
+[verification](verification.md#recorded-runtime-comparison--2026-12-14) for the
+recorded three-algorithm times and their comparison limits.
 The supported runtime is one loaded warehouse navigation workflow, with optional
 physical dashboard. Force flight and obstacle-sensor studies are retired.
+
+[Obstacle avoidance algorithm research](research/obstacle-avoidance-algorithm-selection.md)
+compares candidates. [The next implementation plan](PLAN.md#next-implementation--d-lite-planned-2026-12-13)
+records D* Lite as the third startup mode, with one accepted physical run after repair.
 
 ## Entry points and ownership
 
@@ -16,6 +23,7 @@ physical dashboard. Force flight and obstacle-sensor studies are retired.
 | TCP endpoint | `ROS1/package/nodes/unity_endpoint.py`, `python/drone_sorting/interfaces/endpoint.py` |
 | Occupancy decode/memory | `ROS1/package/python/drone_sorting/mapping/occupancy.py` |
 | Clearance/search/goals | `mapping/clearance.py`, `local_planner.py`, `local_goals.py` |
+| Incremental grid route search | `mapping/dstar_lite.py`; shared connectors in `mapping/grid_geometry.py`, same local-goal wrapper as A* |
 | Occupancy heuristic | `mapping/heuristic_planner.py`; axial corridor/bypass decisions without A* |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py` |
 | Trajectory protocol | `control/approved_trajectory.py`, `trajectory_execution.py`, `path_approval.py`, `axial_motion.py` |

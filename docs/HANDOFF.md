@@ -1,15 +1,31 @@
 # Handoff — selectable occupancy navigation
 
-## Current instruction and scope — 2026-12-13
+## Current instruction and scope — 2026-12-14
 
-**Further testing, simulation runs and algorithm comparison are deferred by the
-user. Do not resume them automatically.** Cleanup and selectable A*/heuristic
+**Further physical simulation runs and algorithm comparison remain deferred by
+the user. Do not resume them automatically.** Cleanup and selectable A*/heuristic
 implementation are complete for the current scope, with one recorded physical
 pass for each algorithm. Repeatability and comparative performance are unproven.
-The user will provide the next task; do not automatically start pickup integration.
+Do not automatically start pickup integration or deferred physical trials.
 
-Latest request: update documentation and handoff with that deferral. No runtime
-code changes or new tests/runs were needed for this documentation update.
+Latest request: update documentation/handoff with the recorded three-algorithm
+runtime comparison and publish the accumulated work to GitHub. D* Lite and its
+route-reanchor repair are implemented: cached routes require exact axial legs
+from the confirmed position; otherwise connectors are rebuilt and clearance-checked
+without clearing search costs or relaxing controller safeguards. All 67 affected
+Noetic tests passed after the repair, required Pyright had zero errors/warnings,
+and the original recorded-input replay passed. No runtime code changed during
+this documentation/publication task; valid checks and physical evidence are reused.
+
+Fresh `ROS1/build/milestone2/dstar02/` **passed**: recorder ARRIVED, independent
+analyzer accepted=true, Unity/analyzer exit 0. Travel 83.693 m, loaded duration
+311.055 s including stopped observation, 6.64 mm goal error, zero contact,
+detachment, multi-axis samples or non_axial_route holds; stopped with empty queue.
+Source hashes matched. See [verification](verification.md) for exact evidence.
+The failed dstar01 trace is preserved unchanged. One repaired pass is not
+repeatability or a controlled efficiency comparison. No pickup/place was attempted.
+Task-owned Editor/observer/ROS stopped; ports 11311 and 10000 were checked closed.
+Further trials and the original matched comparison are not automatic next steps.
 
 ## Read first
 
@@ -24,7 +40,7 @@ code changes or new tests/runs were needed for this documentation update.
 Unity supplies ideal local collider occupancy; ROS owns mapping, planning, loaded
 clearance and the sole movement publisher. Grid: 8 × 8 × 6 m, .25 m cells,
 32 × 32 × 24, requested 10 Hz. ROS `(X,Y,Z) = Unity (X,Z,Y)` metres, Z up.
-Static map memory supports A* search; fresh local free evidence must cover the
+Static map memory supports A* and D* Lite search; fresh local free evidence must cover the
 complete loaded stopping sweep. Fixed heading and axial legs remain mandatory.
 
 The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
@@ -34,6 +50,8 @@ From the repository root:
 bash ROS1/scripts/run_warehouse.sh algorithm:=astar
 # Alternative for a separately started run:
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
+# Third selection; one physical pass after the route-reanchor repair:
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
 ```
 
 These are supported operations, not instructions to launch now. Selection is
@@ -64,17 +82,27 @@ in other layouts; the passing run is not a completeness guarantee.
 - **Preserved camera/package/protocol:** rendered smoke03 passed RGB-D matching,
   actual attachment/release/reset, wrong-session/non-axial rejection and expiry.
   No YOLO inference or autonomous pickup/place was established.
-- Complete suite: 230 Noetic tests passed before the final heuristic refinements;
-  afterward all 25 affected heuristic/controller/launch tests passed. Final
-  Pyright: zero errors/warnings. Catkin rebuilt. Earlier Python parse/whitespace
-  checks passed. No Unity C#/scene changes were needed for algorithm integration.
-  Do not describe the complete suite as rerun on the final refinements.
+- **D* Lite:** dstar02 passed as described above; dstar01 is a preserved failed
+  attempt, not part of the accepted-run runtime table.
+- **ROS checks:** 265 tests passed before the final controller type-narrowing guard;
+  afterward all 33 affected controller/launch tests passed. After the reanchor
+  repair all 67 affected planner/controller/local-goal/launch tests passed.
+  Final Pyright: zero errors/warnings. Catkin rebuilt at integration; Python-only
+  repair needed no new build. No full-suite rerun on the repaired source is claimed.
+
+Recorded loaded durations: heuristic **234.562 s**, A* **308.981 s**, repaired
+D* Lite **311.055 s**. Heuristic took about 24% less time and travelled about
+6.10 m less. D* Lite took 2.074 s (0.7%) longer than A*. These are separate runs,
+not a matched repeated comparison or a CPU-planning benchmark; neither a reliable
+ranking nor a D* Lite efficiency advantage is established. The
+[verification comparison](verification.md#recorded-runtime-comparison--2026-12-14)
+owns the table, calculation scope and qualifications.
 
 Root heuristic01 failed no-progress. diagnostic/heuristic01 and
 comparison/heuristic01 were superseded; comparison-v2/heuristic02 was interrupted
 at the user's pause before producing a physical trace. None counts as a pass.
 The originally proposed two additional heuristic passes, three fresh A* runs and
-metric aggregation are now **deferred**, not required automatic wrap-up.
+full matched-trial metric aggregation remain **deferred**, not automatic wrap-up.
 
 Evidence is local/ignored under `ROS1/build/milestone2/`. comparison-v2 contains
 source/environment/scene hashes, tuning, physical/navigation/occupancy records and
@@ -102,10 +130,20 @@ error during earlier dependency inspection; no engine repair is claimed.
 
 ## Workspace and external state
 
-Branch `feat/milestone2`, HEAD `2de6c7267e0f9106ddd54b8d26e5643915e2e77d`.
-All cleanup, algorithm, config, tests, docs and Unity metadata changes remain
-uncommitted. The pushed pre-cleanup backup is `experiment/front-side-sensors`.
-Do not discard the dirty tree, switch branches or commit/push without instruction.
+Publication branch: `feat/milestone2`; previous pushed checkpoint
+`fdbd21f1f772620068f02788b5be21fa84b14dfb` contains cleanup and the original two
+algorithms. This handoff accompanies the D* Lite implementation, repair, regression
+tests, research, planning and runtime comparison in one publication commit. Use
+`git log -1` and `git status --short --branch` to identify the checkout's exact
+publication commit and any later local changes. The pre-cleanup backup remains
+`experiment/front-side-sensors`. Stay on the current branch and preserve changes.
+
+Raw traces, source snapshots and one-off reproduction drivers remain local/ignored
+under `ROS1/build/milestone2/`; they are not part of the GitHub source publication.
+Their measured outcomes and limitations are preserved in verification.md. A fresh
+clone can read these records but will not contain the raw evidence directories.
+The user will supply the next task. Do not start new trials, pickup/place work,
+comparisons or another publication without a new instruction.
 
 The task-owned driver, graph, observer and Editor were stopped at the pause;
 ports 11311 and 10000 were checked closed then. No task sessions remain open.

@@ -2,7 +2,7 @@
 
 ## Ownership and flow
 
-Unity collider occupancy → ROS occupancy map → startup-selected A* or heuristic planner → full-envelope
+Unity collider occupancy → ROS occupancy map → startup-selected A*, heuristic or D* Lite planner → full-envelope
 clearance → sole motion controller → expiring trajectory → Unity executor/feedback.
 The optional dashboard observes physical state and never supplies planner geometry.
 ROS coordinates are `(Unity x, Unity z, Unity y)` metres, with ROS Z up.
@@ -87,7 +87,37 @@ containment. `/drone/navigation/status` reports ROS progress and run clocks.
 The optional dashboard uses physical telemetry and a separate presentation map.
 That static scene export never enters navigation.
 
-`algorithm:=astar|heuristic` is fixed for each ROS process. Invalid values fail
+`algorithm:=astar|heuristic|dstar_lite` is fixed for each ROS process. Invalid values fail
 before command publisher construction. The controller owns the shared envelope;
 heuristic mode does not instantiate the A* local-goal wrapper. Navigation status
 records the selected algorithm and tuning separately from the occupancy source.
+
+## Incremental grid replanning
+
+D* Lite uses the same `LocalGoalPlanner` wrapper as A* at radius 4 m. It maintains backward
+`g`/`rhs` costs, queue keys and moving-start offset on fixed-height four-neighbor
+edges. Costs are integer grid steps internally (one step is 0.25 m in production).
+Every edge uses the shared full-envelope swept-volume query; unknown is blocked.
+Exact axial connectors and a fully checked direct connector can shorten the
+returned polyline after repair. Grid shortest-path cost does not establish global
+optimality over off-grid connectors, intermediate-goal choices or execution time.
+
+The planner compares complete remembered free masks in world indices. A conservative
+bounding box of changed voxels selects cached edge sweeps to recheck, including
+blocked edges that can reopen. This intentionally checks extra edges for widely
+separated changes; it does not use a changed-voxel journal or a minimum dirty set.
+Map diff and clearance remain linear-volume work. There is no claimed speedup.
+
+Ordinary STOP/reanchoring and temporary stale-input holds preserve search costs;
+all current authorization checks still apply before motion. A changed local goal,
+mission destination, search altitude, assembly or session/reset clears the search.
+Load transitions reset even when boxes are identical and retain matching STOP
+confirmation. No new ROS/Unity wire contract or movement authority is introduced.
+The queue-repair budget is shared across local-goal candidates; an incomplete
+repair returns HOLD, preserves its goal and resumes without publishing a path.
+
+After confirmed STOP feedback, proximity to a cached line alone does not establish
+an axial connector. D* Lite reuses a route only when all remaining legs are exactly
+axial from the actual start and remain swept-clear. Otherwise it reconstructs and
+checks connectors; it never rounds away physical feedback or relaxes the command
+boundary's exact one-axis requirement. Search-cost reuse remains available.

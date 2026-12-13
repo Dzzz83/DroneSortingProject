@@ -3,14 +3,14 @@
 ## Overview
 
 A Unity/ROS warehouse simulation focused on obstacle avoidance while carrying a
-package. ROS owns map storage, local-goal selection, selectable A*/heuristic
+package. ROS owns map storage, local-goal selection, selectable A*/heuristic/D* Lite
 avoidance, clearance approval and movement commands. Unity owns local collider occupancy, kinematic execution,
 collision observations and package mechanics. Unity never supplies a route.
 
 The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 The current workflow starts with a package physically attached by fixture setup
-and performs loaded A-to-B navigation. Separate A* and heuristic ROS/Unity runs
-passed with zero reported contacts and confirmed stops. Cleanup and algorithm
+and performs loaded A-to-B navigation. Separate A*, heuristic and repaired
+D* Lite ROS/Unity runs passed with zero reported contacts and confirmed stops. Cleanup and algorithm
 integration are complete locally; further testing and comparison are deferred
 at the user’s request. Autonomous pickup and drop-off remain future work. Those
 later phases will use the retained package-facing RGB-D camera,
@@ -41,6 +41,8 @@ Start the single supported workflow:
 bash ROS1/scripts/run_warehouse.sh algorithm:=astar
 # Or start a fresh run with the rule-based occupancy planner:
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
+# Or use incremental grid replanning:
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
 ```
 
 Open `Unity` in the pinned Editor, open `TwoWarehouseDelivery` and press Play.
@@ -75,9 +77,11 @@ experiments. Unity physics remains for collision, package release and settling.
 Old source is recoverable at `experiment/front-side-sensors`, commit `2de6c72`.
 Selected old ignored evidence was deleted without upload.
 
-See [verification](docs/verification.md) for the 83.69 m loaded pass, measured
-limits, failed attempts and remaining checks. Final ROS checks, Catkin rebuild, Unity compilation and scene/occupancy controls
-passed. See the verification record for reused physical evidence and limitations.
+See the [recorded runtime comparison](docs/verification.md#recorded-runtime-comparison--2026-12-14)
+for the three separate successful runs, failed attempts and measurement limits.
+The heuristic had the shortest recorded duration; repeated matched trials have
+not established a reliable performance ranking. Final ROS checks, Catkin rebuild,
+Unity compilation and scene/occupancy controls passed. See the verification record for reused physical evidence and limitations.
 No camera-based obstacle avoidance, force-driven flight or autonomous full delivery
 is established by this workflow. The current loaded fixture and collision rules
 do not implement the scoped contact permissions required for visual pickup/place.
@@ -93,3 +97,12 @@ Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
 mode uses occupancy corridors and bypass memory without A* fallback. See
 [the active plan](docs/PLAN.md) for the deferred evaluation procedure.
+
+D* Lite retains grid search costs while repairing changed observed-space edges.
+It shares A*'s local-goal selector and the same loaded-sweep/trajectory safeguards.
+Set `dstar_lite.max_expansions` in `navigation.yaml` (default 4000 queue repairs
+per whole planning call); budget exhaustion holds and resumes the pending goal.
+Startup selection and ROS logic are tested. The first D* Lite ROS/Unity attempt
+exposed a rounded STOP-feedback route-reuse defect; the repair and a fresh run
+passed with zero reported contacts or detachments and a confirmed stopped/empty
+queue. Repeatability and a performance advantage remain unproven. See [verification](docs/verification.md).

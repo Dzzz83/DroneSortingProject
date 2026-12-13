@@ -1,5 +1,162 @@
 # Verification and recorded results
 
+## Recorded runtime comparison — 2026-12-14
+
+These are three separate successful loaded A-to-B runs in the saved scene at the
+configured 0.4 m/s speed. Durations use the independent physical analyzer's window
+from first observed attachment through the final stopped observation. They include
+travel, holds and STOP handshakes; they are not measurements of planner CPU time.
+
+| Algorithm | Evidence under ROS1/build/milestone2/ | Loaded duration | Sampled distance |
+| --- | --- | --- | --- |
+| Heuristic | comparison-v2/heuristic01/ | 234.562 s | 77.589 m |
+| A* | run04/ | 308.981 s | 83.692 m |
+| D* Lite, repaired | dstar02/ | 311.055 s | 83.693 m |
+
+All three traces were accepted, with zero contact/detachment/multi-axis samples
+and a stopped, empty queue at arrival. Heuristic took 74.419 s (24.1%) less time
+than A* and 76.493 s (24.6%) less than D* Lite in these examples. It also travelled
+about 6.10 m less; route length explains part, not necessarily all, of the time
+difference. D* Lite took 2.074 s (0.7%) longer than A*, with nearly identical
+sampled distance.
+
+This establishes the observed durations, not a reliable algorithm ranking. There
+is only one accepted example per algorithm here, collected separately and at
+different development checkpoints. Failed/interrupted attempts remain recorded
+below and are not represented as successful samples. No matched repeated trial
+set, variance estimate or comparable CPU-planning benchmark was completed. D*
+Lite's intended search-reuse benefit has not established a whole-run speedup.
+This comparison reuses existing traces; no extra simulation runs were started.
+
+## D* Lite route-reanchor repair — accepted rerun
+
+The rounded-feedback regression was reproduced before the repair: both positive
+and negative 1 micrometre cross-track offsets returned a two-axis cached leg.
+`DStarLite._remaining_route` now reuses a route only if every leg from the actual
+confirmed position is exactly axial and swept-clear. Otherwise existing connector
+construction rebuilds and clearance-checks the route from that position. It keeps
+incremental search costs; controller one-axis validation and tolerances are unchanged.
+
+Verification of the repair:
+
+- All **67 affected Noetic tests passed** (D* Lite, controller, A*, local goals and
+  launch), including the new positive/negative rounding regression. The complete
+  265-test suite below is earlier evidence, not a full rerun of the repair.
+- Required Pyright: **0 errors, 0 warnings**. Both changed Python files parsed.
+- Replaying dstar01's original poses/occupancy produced valid axial routes after
+  the fix; saved separately in `ROS1/build/milestone2/dstar-repair-replay.json`.
+- The focused self-review checked the fallback's clearance and exact-axis checks,
+  preserved search state and unchanged controller safeguards; document/link and
+  whitespace checks passed. No Unity/scene/configuration change or new build was
+  needed for this Python-only repair in the existing source-linked workspace.
+
+**Fresh ROS/Unity rerun dstar02 passed.** Evidence under
+`ROS1/build/milestone2/dstar02/` contains source snapshot/hashes, frozen tuning,
+physical/navigation/occupancy records, logs, `summary.json`, `results.json` and
+`repair-verification.json`. Source hashes matched after the run. The failed
+dstar01 folder remains unchanged.
+
+| Independent physical observation | Result |
+| --- | --- |
+| Unity recorder / analyzer | ARRIVED / accepted=true; both exit 0 |
+| Physical samples | 3,105 |
+| Loaded recording duration, including final stopped observation | 311.055 s |
+| Sampled travel distance | 83.693 m |
+| Final ROS position | (34, 119.493362, 2.79999995) m |
+| Goal error | 0.006638 m |
+| Contact / detachment / multi-axis samples | 0 / 0 / 0 |
+| Final executor state | stopped, empty queue |
+| Recorded non_axial_route holds | 0 |
+
+Unity console/compiler checks reported zero errors during the run. The recorder
+confirmed arrival with attachment and stopped/empty queue for its required dwell.
+Task-owned Editor/observer/ROS exited; ports 11311 and 10000 were confirmed closed.
+This establishes one loaded A-to-B pass after the repair. It does not establish
+repeatability, comparative efficiency, continuous minimum clearance or autonomous
+pickup/place. No further comparison campaign was started.
+
+## First D* Lite physical attempt — failed, 2026-12-13
+
+The user authorized one ROS/Unity run after the implementation checks. Evidence:
+`ROS1/build/milestone2/dstar01/`, including source snapshot/hashes, configuration,
+physical trace, navigation/occupancy records, Unity/ROS logs, `summary.json`,
+`results.json`, `diagnosis.json` and `reanchor-probe.json`. Source hashes still
+matched after the run. The saved course and tuning were not changed.
+
+| Independent physical observation | Result |
+| --- | --- |
+| Analyzer accepted | false; exit 1 |
+| Recorded physical samples | 2,138 |
+| Loaded recording duration | 213.692 s, including the stalled observation period |
+| Sampled travel distance | 25.837 m |
+| Final ROS position | (34.125, 75.512001, 2.79999995) m |
+| Remaining goal error | 43.988 m |
+| Contact / detachment / multi-axis samples | 0 / 0 / 0 |
+| Final executor state | stopped, empty queue |
+
+The first persistent `non_axial_route` hold occurred at 78.375 s on the navigation
+run clock, immediately after a turn STOP/reanchor. The pre-STOP command Y was
+75.51200000000097; feedback Y was 75.51200103759766, a difference of about 1.04
+micrometres. The drone remained safely stopped. The agent ended this stalled
+attempt before the configured timeout; this is not an arrival or timeout pass.
+Unity exited 1 by explicit request. The independent analyzer rejected the trace.
+
+A focused replay using these poses, captured local occupancy and the normal
+local-goal selector reproduced a READY path whose first leg changed X and Y.
+`DStarLite._remaining_route` accepts the tiny cross-track discrepancy within its
+1e-5 m proximity tolerance but inserts the actual start ahead of cached vertices
+on the old line. `axial_direction` requires exactly one changing coordinate and
+correctly rejects that leg. The live cached route was not itself logged, so the
+replay establishes this defect and its consistency with the observed transition,
+rather than a byte-for-byte reconstruction of all live planner state.
+
+No production code or tuning was changed during the first run/report task. The
+defect was unfixed at that checkpoint; the subsequent repair and regression are
+recorded above. Do not count this failed run toward successful or comparative trials. Unity reported zero console
+errors/compilation failure. Task-owned Editor, observer and ROS graph stopped;
+ports 11311 and 10000 were confirmed closed.
+
+## D* Lite integration — 2026-12-13
+
+The third startup value `algorithm:=dstar_lite` is implemented. A* stays the
+default; the existing launcher forwards selection, speed and optional dashboard.
+D* Lite performs incremental fixed-height graph repair under full loaded clearance,
+with the same local-goal scoring as A*. It does not invoke A* or fall back to it.
+
+Executed checks:
+
+- Final complete Noetic suite: **265 tests passed**, using buffered unittest and
+  ROS `/usr/bin/python3`; NumPy 1.17.4 was verified in that interpreter. After the
+  final controller type-narrowing guard, all **33 affected controller/launch tests
+  passed**. The complete suite was not repeated after that guard.
+- Final required Pyright: **0 errors, 0 warnings**.
+- Catkin rebuilt successfully in the existing prepared workspace. New Python
+  modules are included by the existing mapping package; no new node is installed.
+- Changed Python parsed, and documentation link/anchor and whitespace checks
+  passed. No shell, Unity C# or serialized scene changes were made.
+
+New tests compare route reachability/cost on centered grid endpoints with an
+independent BFS using the same loaded-edge geometry, including deterministic
+random obstacle changes, moving starts, blocked/reopened edges, unknown cells,
+changed bounds and off-root loaded clearance. Other cases cover off-grid axial
+connectors, unchanged-map search reuse without a cached route, exact-goal/altitude
+resets, shared budget exhaustion/resumption, intermediate-goal retention and
+controller STOP, stale data, load/geometry, attachment and arrival boundaries.
+Observer checks retain optional statistics and accept legacy status without them.
+
+Initial runs exposed controller-fixture setup assumptions and introduced typing
+diagnostics; these were corrected before the successful results above. The focused
+self-review added explicit reset reasons and reduced temporary map-diff memory;
+relevant checks were rerun after those fixes. Existing physical evidence below
+belongs to A*/heuristic and cannot establish a D* Lite pass.
+
+At this integration checkpoint physical acceptance had not been established.
+The subsequent failed attempt and repaired dstar02 pass are recorded above; no
+matched performance trial is established. Queue repairs are bounded, but full
+snapshot comparison, clearance,
+local-goal selection and route extraction still cost work. No speedup, shorter
+travel, whole-cycle latency bound or repeatability is claimed.
+
 ## Selectable algorithm integration — implementation complete, evaluation deferred
 
 A* and heuristic are selectable at startup; the default remains A*. The heuristic

@@ -13,16 +13,27 @@ class LocalGoalPlanner:
         self.maximum_expansions = maximum_expansions
         self.reset()
 
-    def reset(self):
+    def reset(self, reason='explicit_reset'):
         self.destination = None
         self.goal = None
         self.visited = []
-        self.planner.previous_path = ()
+        self.planner.reset(reason)
 
     def plan(self, start, destination, now, evidence):
+        begin_cycle = getattr(self.planner, 'begin_cycle', None)
+        if begin_cycle is not None:
+            begin_cycle()
+        try:
+            return self._plan(start, destination, now, evidence)
+        finally:
+            end_cycle = getattr(self.planner, 'end_cycle', None)
+            if end_cycle is not None:
+                end_cycle()
+
+    def _plan(self, start, destination, now, evidence):
         start, destination = tuple(start), tuple(destination)
         if self.destination != destination:
-            self.reset()
+            self.reset('destination_changed')
             self.destination = destination
         clearance = ObservedClearance(self.planner.map, self.planner.envelope, evidence)
         if not clearance.volume_free(start):
@@ -33,12 +44,12 @@ class LocalGoalPlanner:
             self.goal = None
         if self.goal is not None:
             result = self.planner.plan(start, self.goal, now, evidence, clearance)
-            if result.state == 'READY':
+            if result.state == 'READY' or result.reason == 'dstar_search_limit':
                 return result
             self.goal = None
         if math.dist(start, destination) <= self.radius and clearance.volume_free(destination):
             result = self.planner.plan(start, destination, now, evidence, clearance)
-            if result.state == 'READY':
+            if result.state == 'READY' or result.reason == 'dstar_search_limit':
                 self.goal = destination
                 return result
 
@@ -83,7 +94,7 @@ class LocalGoalPlanner:
         # and constructs the actual issued polyline to the chosen endpoint.
         for _score, goal in sorted(candidates)[:8]:
             result = self.planner.plan(start, goal, now, evidence, clearance)
-            if result.state == 'READY':
+            if result.state == 'READY' or result.reason == 'dstar_search_limit':
                 self.goal = goal
                 return result
         return PlanResult('HOLD','no_observed_reachable_goal',expanded=len(visited))

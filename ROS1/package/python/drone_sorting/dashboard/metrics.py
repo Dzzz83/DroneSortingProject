@@ -213,7 +213,21 @@ class FlightMetrics:
             reason = payload.get("reason")
             if reason is not None:
                 text(reason)
-            self.diagnostic = dict(state=state, reason=reason)
+            diagnostic: Dict[str, Any] = dict(state=state, reason=reason)
+            stats = payload.get("planner_stats")
+            if stats is not None:
+                if not isinstance(stats, dict):
+                    raise ValueError("Invalid planner statistics")
+                counters = {key: integer(stats[key]) for key in ("expanded", "changed_edges")}
+                durations = {key: number(stats[key]) for key in
+                             ("synchronization_seconds", "repair_seconds")}
+                if any(value < 0 for value in (*counters.values(), *durations.values())):
+                    raise ValueError("Negative planner statistics")
+                reset_reason = stats.get("reset_reason")
+                if reset_reason is not None:
+                    reset_reason = text(reset_reason)
+                diagnostic["planner_stats"] = dict(counters, **durations, reset_reason=reset_reason)
+            self.diagnostic = diagnostic
             self.diagnostic_received = self.clock()
 
     def snapshot(self):

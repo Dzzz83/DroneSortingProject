@@ -8,6 +8,8 @@ Follow [README setup](../README.md#setup-and-commands). Run from the repository 
 bash ROS1/scripts/run_warehouse.sh algorithm:=astar
 # Or start a fresh run with the rule-based occupancy planner:
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
+# Or start a fresh run with incremental grid replanning:
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
 ```
 
 Optional ROS arguments are `speed:=0.4` (maximum 1 m/s) and `dashboard:=true`.
@@ -59,3 +61,16 @@ Algorithm selection is read once at startup (`astar` by default). Tuning is in
 mode uses occupancy corridors and bypass memory without A* fallback. See
 [the active plan](PLAN.md) for the deferred evaluation procedure. Further tests, runs and comparison are
 currently set aside by user instruction; no automatic continuation is required.
+
+D* Lite uses the same speed/dashboard options and local-goal policy as A*.
+`dstar_lite.max_expansions` in `navigation.yaml` limits queue repairs across all
+candidates in one planning call. `dstar_search_limit` means safe HOLD while repair
+continues on later updates; it does not mean the destination is unreachable.
+The bound does not limit total elapsed planning time: map synchronization,
+clearance, local-goal search and route extraction also take time.
+Navigation status includes optional `planner_stats` for the last planning call:
+`expanded`, `changed_edges`, `synchronization_seconds`, `repair_seconds` and
+`reset_reason`. The dashboard retains these in diagnostic data. Existing status
+without this object remains accepted. The first D* Lite physical attempt stalled on a route-reanchor defect; the repair
+and fresh dstar02 run passed. See [verification](verification.md). This is one
+accepted loaded trial, not a repeatability or comparative-efficiency result.

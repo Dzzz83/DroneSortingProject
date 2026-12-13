@@ -31,6 +31,21 @@ class DashboardMetricsTests(unittest.TestCase):
         self.assertAlmostEqual(result["heading_deg"],90.)
         self.assertAlmostEqual(result["vertical_speed_mps"],.8)
 
+    def test_optional_planner_stats_are_recorded_and_legacy_status_still_works(self):
+        self.metrics.accept(sample())
+        payload = dict(stamp=100., reset_sequence=0, state='NAVIGATING', reason='MOVING')
+        self.metrics.accept_diagnostic(payload)
+        self.assertNotIn('planner_stats', self.metrics.snapshot()['diagnostic'])
+        stats = dict(expanded=4, changed_edges=2, synchronization_seconds=.01,
+                     repair_seconds=.02, reset_reason=None)
+        self.metrics.accept_diagnostic(dict(payload, planner_stats=stats))
+        self.assertEqual(self.metrics.snapshot()['diagnostic']['planner_stats'], stats)
+        for invalid in (dict(stats, expanded=-1), dict(stats, repair_seconds=float('nan')),
+                        dict(stats, changed_edges=True)):
+            with self.assertRaises(ValueError):
+                self.metrics.accept_diagnostic(dict(payload, planner_stats=invalid))
+        self.assertEqual(self.metrics.snapshot()['diagnostic']['planner_stats'], stats)
+
     def test_pure_vertical_motion_has_no_horizontal_direction(self):
         self.metrics.accept(sample())
         self.metrics.accept(sample(1,.2,(34.,50.,3.2)))

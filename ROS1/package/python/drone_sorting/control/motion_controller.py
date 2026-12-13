@@ -19,14 +19,16 @@ from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
+from drone_sorting.mapping.dstar_lite import DStarLite
 
 class MotionController:
 
     def __init__(self):
         self.algorithm = rospy.get_param('~algorithm', 'astar')
-        if self.algorithm not in ('astar', 'heuristic'):
-            raise ValueError('algorithm must be astar or heuristic')
+        if self.algorithm not in ('astar', 'heuristic', 'dstar_lite'):
+            raise ValueError('algorithm must be astar, heuristic or dstar_lite')
         self.tuning = {}
+        self.dstar_max_expansions = 4000
         if self.algorithm == 'heuristic':
             defaults = dict(step_m=.25, opening_m=.5, divergence_m=2.5, recovery_s=30., maximum_recoveries=4)
             self.tuning = rospy.get_param('~heuristic', defaults)
@@ -41,6 +43,13 @@ class MotionController:
                 raise ValueError('Heuristic recovery budget exceeds 300 active seconds')
             if type(self.tuning['maximum_recoveries']) is not int:
                 raise ValueError('maximum_recoveries must be an integer')
+        if self.algorithm == 'dstar_lite':
+            self.tuning = rospy.get_param('~dstar_lite', dict(max_expansions=4000))
+            if (not isinstance(self.tuning, dict) or set(self.tuning) != {'max_expansions'}
+                    or type(self.tuning['max_expansions']) is not int
+                    or self.tuning['max_expansions'] <= 0):
+                raise ValueError('Invalid D* Lite tuning: max_expansions must be a positive integer')
+            self.dstar_max_expansions = int(self.tuning['max_expansions'])
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.map = OccupancyMap()
@@ -70,6 +79,7 @@ class MotionController:
         self.epoch = None
         self.last_plan = -math.inf
         self.planning_seconds = None
+        self.planner_stats = None
         self.route = ()
         self.started = time.monotonic()
         self.terminal = None
@@ -155,6 +165,9 @@ class MotionController:
             if self.epoch is not None:
                 self.terminal = 'course_reset'
             self.epoch = epoch
+            if self.algorithm == 'dstar_lite' and isinstance(self.planner, LocalGoalPlanner):
+                self.planner.reset('session_or_reset_changed')
+                self.planner_stats = None
             self.execution.reset(self.map.reset_sequence)
             self.command = None
             self.route = ()
@@ -166,6 +179,9 @@ class MotionController:
             self.last_plan = -math.inf
             if isinstance(self.planner, HeuristicPlanner):
                 self.planner.reset()
+            elif self.algorithm == 'dstar_lite' and self.planner is not None:
+                self.planner.reset('assembly_changed')
+                self.planner_stats = None
             if changed:
                 # Retire commands approved for the previous load before replanning.
                 self.send(self.execution.request_stop(self.map.reset_sequence, now, force=True))
@@ -231,6 +247,9 @@ class MotionController:
             self.envelope = envelope
             if self.algorithm == 'heuristic':
                 self.planner = HeuristicPlanner(self.map, envelope, self.tuning)
+            elif self.algorithm == 'dstar_lite':
+                self.planner = LocalGoalPlanner(
+                    DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
             else:
                 self.planner = LocalGoalPlanner(LocalPlanner(self.map, envelope, axial_only=True), radius=4.0)
             self.route = ()
@@ -251,6 +270,8 @@ class MotionController:
                 planning_started = time.perf_counter()
                 result = self.planner.plan(self.command, goal, now, memory)
                 self.planning_seconds = time.perf_counter() - planning_started
+                if isinstance(self.planner, LocalGoalPlanner) and isinstance(self.planner.planner, DStarLite):
+                    self.planner_stats = dict(self.planner.planner.stats)
                 if result.state == 'FAILED':
                     self.terminal = result.reason
                 if result.state != 'READY':
@@ -326,5 +347,7 @@ class MotionController:
                 reset_sequence=self.map.reset_sequence, position=self.command, goal=self.goal,
                 run=self.run_observation.snapshot(stage, self.command is not None, stamp),
             )
+            if self.planner_stats is not None:
+                status['planner_stats'] = self.planner_stats
             self.status.publish(String(json.dumps(status)))
             rate.sleep()

@@ -11,6 +11,7 @@ import math
 
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.control.axial_motion import axial_direction
+from drone_sorting.mapping.grid_geometry import axial_connector, merge_straight_legs
 
 
 @dataclass(frozen=True)
@@ -57,31 +58,12 @@ class LocalPlanner:
         """Include both endpoints. Try each order of the differing coordinates."""
         if not self.axial_only:
             return (start, goal) if sweep_free(start, goal) else ()
-        axes = [i for i in range(3) if start[i] != goal[i]]
-        if 2 in axes and not self.allow_vertical:
-            return ()
-        for order in itertools.permutations(axes):
-            path = [start]
-            for axis in order:
-                point = list(path[-1])
-                point[axis] = goal[axis]
-                if not sweep_free(path[-1], tuple(point)):
-                    break
-                path.append(tuple(point))
-            else:
-                return tuple(path)
-        return ()
+        return axial_connector(start, goal, sweep_free, self.allow_vertical)
 
-    @staticmethod
-    def _merge_straight_legs(points):
-        path = []
-        for point in points:
-            if path and point == path[-1]:
-                continue
-            if len(path) >= 2 and axial_direction(path[-2], path[-1]) == axial_direction(path[-1], point):
-                path.pop()
-            path.append(point)
-        return tuple(path)
+    _merge_straight_legs = staticmethod(merge_straight_legs)
+
+    def reset(self, reason='explicit_reset'):
+        self.previous_path = ()
 
     def envelope_cells(self, position):
         """Voxels with positive-volume overlap; face-only contact is excluded.

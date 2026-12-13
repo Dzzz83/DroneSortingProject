@@ -1,4 +1,200 @@
-# Selectable A* and occupancy-based heuristic avoidance
+# Selectable occupancy navigation
+
+## Next implementation — D* Lite, planned 2026-12-13
+
+**Status: implemented; route-reanchor defect repaired; one physical rerun accepted.** D* Lite
+is the third startup selection. The user subsequently requested one physical run;
+it stalled on a rounded-feedback route-reuse defect. A later user-authorized repair
+and rerun passed as dstar02. See [verification](verification.md). No matched comparison
+campaign was resumed. The completed A*/heuristic work is preserved below as the
+previous scope; its two-value selection requirements describe that checkpoint.
+See [algorithm research](research/obstacle-avoidance-algorithm-selection.md) for
+the rationale and limits. No comparative speedup or navigation advantage over
+the other algorithms is established. The
+[recorded runtime comparison](verification.md#recorded-runtime-comparison--2026-12-14)
+summarizes existing accepted runs; matched repeatability/performance trials remain deferred.
+
+### Outcome and command
+
+The implemented third command is:
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
+# Independent existing options remain available:
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=0.4 dashboard:=true
+```
+
+Startup/controller checks passed; the first physical attempt failed, and the
+repaired rerun passed as recorded in verification. Keep `astar` as the default and preserve
+explicit `astar` and `heuristic` selections. Accept exactly those three values,
+read selection/tuning once at startup and reject invalid configuration before
+constructing command publishers. No runtime switching or automatic fallback.
+
+Success requires a genuine incremental D* Lite route planner, safe command-boundary
+integration and truthful status records. ROS remains the sole movement owner.
+Preserve occupancy/coordinates, rectangular loaded geometry and margin, fixed
+heading, axial legs, altitude alignment, STOP/reset/order/expiry and freshness
+limits described in [architecture](architecture.md). No Unity, scene, sensor,
+pickup/place or flight-dynamics changes are planned.
+
+### Design requirements and implementation
+
+**Retain local-goal selection.** `MotionController` currently constructs
+`LocalGoalPlanner(LocalPlanner(...), radius=4.0)`. The wrapper chooses reachable
+intermediate destinations using remembered observed space; `LocalPlanner` uses
+A* to construct paths to them. D* Lite will replace the inner route search and
+use the same radius, candidate scoring and revisit policy. This isolates route
+search changes. The wrapper's reachability search remains; do not call the whole
+mode search-free or claim D* Lite eliminates all repeated planning work.
+
+**Keep the existing planner result boundary.** Use
+`mapping/dstar_lite.py`, importable without ROS, with an adapter compatible with
+the wrapper's `plan(start, goal, now, evidence, clearance)` and geometry queries.
+Return existing `PlanResult` READY/HOLD/FAILED semantics and paths beginning at the
+actual supplied command frontier. Do not subclass A* to inherit its search, call
+its `plan`, or maintain a second command publisher. Extract only genuinely shared
+axial connector/path-merging helpers into `mapping/grid_geometry.py`;
+preserve connector ordering and float/boundary tolerances.
+
+**Use the same graph.** Search at the supplied fixed ROS altitude on the world
+0.25 m lattice, with four horizontal neighbors and metric edge cost 0.25 m.
+An edge exists only if the complete margin-expanded vehicle sweep is free under
+the supplied planning evidence. Unknown and occupied cells are blocked. Use a
+consistent Manhattan distance heuristic. Check exact start/goal connectors and
+merge straight legs as in A*; a free node alone does not establish a free edge.
+The controller continues handling vertical alignment outside the graph planner.
+
+**Implement actual incremental repair.** Maintain `g`, `rhs`, lexicographic queue
+keys and the moving-start key offset from D* Lite, with deterministic ties and
+safe removal of obsolete heap entries. Seed the local goal with `rhs=0`; repair
+until the current start meets the normal D* Lite consistency/priority condition.
+Reuse this state when the start moves and when edge costs increase or decrease.
+Extract a path only after repair completes, with finite costs, decreasing cost
+along selected edges and a cycle guard. No partially repaired route is READY.
+Use the [original algorithm](https://www.cs.cmu.edu/~motionplanning/papers/sbp_papers/integrated3/koenig_dstarlite_aaai02b.pdf)
+as the design reference, without adopting its optimistic unknown-cell policy.
+
+**Synchronize all accepted map changes.** First use the complete remembered
+`EvidenceGrid` already supplied by the controller: compare its free mask with the
+planner's retained mask, aligning world indices when bounds expand. This captures
+changes across every accepted snapshot since the previous planning call, even
+when several grid ingestions occurred between calls. Do not diff only the latest
+rolling window, which could miss earlier accepted changes outside that window.
+Re-evaluate affected nodes and incident edges using a conservative changed-voxel
+neighborhood expanded by the entire envelope and one edge length; recheck both
+directions. Include newly observed free regions and changes that reopen space.
+The snapshot diff is linear in retained volume and current clearance construction
+still costs work: measure that overhead before claiming computational savings.
+Do not add a map-delta transport/journal or optimize unrelated mapping in this task.
+
+**Separate route retirement from search reset.** Add explicit inner-planner
+`reset()` behavior rather than having `LocalGoalPlanner.reset()` assign the
+A*-specific `previous_path` field. A* reset clears its cached path; D* Lite reset
+clears search state. Preserve D* Lite state across routine turn STOPs, command
+reanchoring and stale-input holds, then synchronize evidence before reuse.
+Reset on local-goal change, mission destination change, session/reset, load or
+geometry change, or actual search-altitude change. Load changes with identical
+boxes must reset too. Keep the existing assembly-change STOP acknowledgement
+before replanning. Changes of rolling origin/bounds alone are not resets.
+
+**Bound work safely.** Use `dstar_lite.max_expansions: 4000` in
+`navigation.yaml`, validated as a positive integer (not bool) before publishers.
+Count search repairs across the entire outer planning call, including candidate
+retries; do not multiply the limit by the wrapper's eight candidates. On exhaustion,
+return HOLD with `dstar_search_limit`, preserve pending repair and the selected
+local goal, and resume on a later update after map/start synchronization. The
+wrapper must distinguish budget exhaustion from an unreachable candidate rather
+than discard the goal and restart repeatedly. A completely repaired no-path result
+may try another candidate within the remaining budget; if none works, HOLD with
+the existing no-reachable-goal behavior. Do not declare the final B goal globally
+unreachable from a partially observed map. Existing overall timeout remains.
+
+### Implementation sequence and focused verification — completed
+
+1. **Prepare the small shared boundary.** Inspect retained connector, local-goal,
+   clearance and controller tests. Extract the needed geometry helpers, give A*
+   an explicit reset and update the wrapper to use it. Add only the budget-hold
+   propagation needed by D* Lite. Keep A*/heuristic behavior unchanged. Verify
+   exact endpoint connectors, straight-leg merging, float32 altitude and wrapper
+   goal selection with affected existing tests.
+2. **Build D* Lite and its graph adapter.** Implement queue repair, map-mask diff,
+   loaded-edge invalidation, fixed-height connectors, resets and per-call budget.
+   Add `ROS1/tests/test_dstar_lite.py`. On small deterministic grids compare route
+   cost/reachability with a fresh Dijkstra/BFS oracle using the same legal graph,
+   rather than requiring A*'s exact tie-dependent path. Cover open space, detours,
+   blocked/reopened edges, unreachable/unknown goal, start=goal, shifted/growing
+   bounds, multiple intervening snapshots, obstacle changes near an envelope edge,
+   repeated unchanged input and movement within/across start cells. Verify reset
+   cases, bounded repair resumption and no READY route from inconsistent state.
+   Tests must show retained state and repair, not merely a cached final route;
+   patch the A* search to fail if invoked in D* mode. Distinguish graph optimality
+   from exact off-grid connector optimality or global unknown-map navigation.
+3. **Wire selection and command safety.** Add the explicit controller branch and
+   startup tuning validation. `warehouse.launch` and `run_warehouse.sh` already
+   forward `algorithm`; retain that launcher instead of adding another. Extend
+   `test_warehouse_launch.py` for all three selections, default A*, speed and optional
+   dashboard. Extend `test_occupancy_controller.py` for D* construction, invalid
+   tuning/value rejection, startup-fixed selection and no fallback. Cover budget
+   HOLD, fresh approval, invalid/stale input, STOP/reversal, reanchoring, load change
+   with unchanged boxes, changed boxes, reset, attachment loss and stopped arrival.
+   Safety checks must not depend on search caches being current.
+4. **Record behavior and check integration.** Retain existing status fields
+   `algorithm`, `tuning`, `planning_seconds` and `avoidance_mode=occupancy`. Add a
+   small optional `planner_stats` object for D* repair count, initialization/reset
+   reason, changed edges and synchronization/repair time. Existing planning duration
+   must continue covering the whole wrapper call, not just the inner queue. Update
+   observer recording only where needed, with absent-field compatibility tests;
+   no dashboard redesign. Use deterministic changed-map fixtures to record work
+   reuse without asserting brittle wall-clock speed thresholds. Report map diff,
+   clearance and local-goal overhead separately from repair where measured.
+5. **Document and complete implementation checks.** Once working, update README,
+   operations, architecture, context, handoff and this status with the real command,
+   tuning, reset behavior and observed checks. Use readable-code during coding and
+   the same agent's single focused self-review. Use project-verification for
+   affected tests in sourced Noetic with NumPy in `/usr/bin/python3`, preserving
+   ROS and package/tools/tests/endpoint PYTHONPATH, with unittest `-b`. Run required
+   `bash ROS1/scripts/run_typecheck.sh` and parse changed Python. Rebuild Catkin
+   for the installed module/config changes using the documented build helper;
+   inspect that helper before execution. Run `bash -n` only if shell changes.
+   Reuse unaffected results and rerun checks only when invalidated. No Unity
+   compile is required unless the implementation unexpectedly changes C#/assets.
+
+The steps above retain their implementation requirements. Steps 1–5 are complete
+for ROS integration. The map-diff implementation uses a conservative bounding box
+around changed voxels and rechecks cached sweeps intersecting it, rather than
+materializing every expanded dirty node. This preserves coverage but can do extra
+work. Search costs use integer steps to avoid floating consistency comparisons;
+production edge length remains 0.25 m. The fully certified direct axial connector
+is retained after repair to avoid unnecessary center detours, as in the A* mode.
+Exact checks and limitations are recorded in [verification](verification.md).
+No Unity/scene changes were made. The first authorized physical trial exposed
+a rounded-feedback route-reuse defect missed by the initial tests. The subsequent
+repair added that regression, passed all 67 affected tests and the required
+typecheck, then passed a fresh physical trial. Cached routes now require exact
+axial legs from the confirmed start; otherwise safe connectors are rebuilt.
+Search costs and the controller one-axis safeguard remain intact.
+
+### Physical acceptance and remaining uncertainty
+
+The first authorized ROS/Unity trial failed; the subsequent repair and fresh
+rerun passed as dstar02. See verification for results and preserved failure.
+Do not resume the older matched comparison campaign automatically.
+Implementation checks alone can establish the selection/search/command boundary,
+not end-to-end success. When authorized, use a fresh graph and saved scene, actual
+fixture attachment, the existing A-to-B start/goal/speed, a new evidence directory
+and the independent recorder/analyzer in [operations](operations.md). Require no
+contact or detachment and arrival within the physical tolerance with a confirmed
+empty stopped queue. Preserve failed attempts. Do not restart the older matched
+A*/heuristic campaign automatically or treat one D* pass as an efficiency result.
+
+The principal risk is modest benefit: local goals change, A* already reuses valid
+routes, and map diff/clearance/local-goal search remain. Efficiency is a hypothesis
+to measure, not an acceptance requirement invented after the fact. If search state
+cannot be safely reused, reset explicitly and record why; never bypass clearance.
+If integration fails, keep the new mode unadvertised until repaired; existing
+`algorithm:=astar` remains the operational alternative without automatic fallback.
+
+## Previous scope — A* and occupancy-based heuristic
 
 ## Agreed direction — 2026-12-13
 
