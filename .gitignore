@@ -41,3 +41,7 @@ Thumbs.db
 
 # Unity crash reports
 mono_crash.*
+# iPlanner checkpoint and export (ROS1/scripts/setup_iplanner.sh)
+ROS1/models/iplanner/*.pt
+ROS1/models/iplanner/*.onnx
+ROS1/models/iplanner/*.part

@@ -26,3 +26,21 @@ and [license text](https://www.ultralytics.com/legal/agpl-3-0-software-license).
 This notice records the upstream terms; it does not assign a new license to the
 project's Unity assets or other code. The ROS package still has a `TODO` license,
 so project-wide redistribution licensing remains unresolved.
+
+# iPlanner local planner (optional)
+
+`iplanner/` holds the optional learned local planner used when
+`local_planner_backend: iplanner` is set. The weights are not tracked in Git
+(about 213 MB, above GitHub's file limit). `bash ROS1/scripts/setup_iplanner.sh`
+downloads the published checkpoint, checks it against `iplanner/plannernet.sha256`
+and exports `iplanner/plannernet.onnx` with the detector environment.
+
+- Model: iPlanner PlannerNet (ResNet depth encoder, 5 waypoints plus collision
+  risk), Yang, Wang, Cadena and Hutter, "iPlanner: Imperative Path Planning",
+  RSS 2023. Code and weights: https://github.com/leggedrobotics/iPlanner.
+- Licence: MIT, (c) 2023 Fan Yang, Robotic Systems Lab, ETH Zurich. The network
+  definition in `ROS1/scripts/internal/iplanner_export.py` is copied from that
+  repository under the same licence.
+- Checkpoint SHA-256: `685f16cde28d05249d50d24ed79ab4bdc94b3fbbcb99c8dbaed31039d11633b9`.
+- Trained by the authors for ground robots in simulation; not adapted to this
+  drone. See `docs/iplanner-local-planner.md` for how it is used and its limits.

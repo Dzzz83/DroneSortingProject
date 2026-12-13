@@ -18,3 +18,8 @@ planner_carried_envelope: [1.55, 1.55, 1.51, 0.772]
 # Solid package collider: 0.60 m cube, centre 0.95 m below the root.
 # ROS-relative X min/max, Y min/max, Z min/max; no navigation clearance margin.
 carried_package_box: [-0.30, 0.30, -0.30, 0.30, -1.25, -0.65]
+# Local planner: astar (default) or iplanner. iplanner proposes routes from the
+# forward depth view and falls back to A*; both use the same clearance approval.
+# Run bash ROS1/scripts/setup_iplanner.sh first. See docs/iplanner-local-planner.md.
+local_planner_backend: astar
+iplanner_fear_threshold: 0.5

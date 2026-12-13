@@ -181,3 +181,8 @@ quality, collision-free flight, planner latency under full sensor load, package
 handling during navigation, or repeated A-to-B missions.
 Later navigation-only checks do not establish loaded delivery or verify the latest
 mission/controller refactor; use [verification](verification.md) for that boundary.
+
+## Optional learned proposals
+
+An opt-in iPlanner backend can propose local routes that this planner's clearance
+checks still approve, with A* as fallback; see [iPlanner local planner](iplanner-local-planner.md).

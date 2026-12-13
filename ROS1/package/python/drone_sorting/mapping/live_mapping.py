@@ -120,6 +120,18 @@ class DepthMappingNode:
                                      read_int("planner_max_expansions", 4000),
                                      allow_vertical=read_bool("planner_allow_vertical", False))
                         if dimensions is not None else None)
+        backend = rospy.get_param('~local_planner_backend', 'astar')
+        if backend not in ('astar', 'iplanner'):
+            raise ValueError("local_planner_backend must be 'astar' or 'iplanner'")
+        if backend == 'iplanner':
+            if self.planner is None:
+                raise ValueError('The iplanner backend needs planner_envelope for its clearance checks')
+            # Optional learned proposals; A* stays the fallback and every route
+            # is still approved against observed clearance (iplanner_backend.py).
+            from drone_sorting.mapping.iplanner_backend import IPlannerBackend
+            self.planner = IPlannerBackend(
+                self.planner, rospy.get_param('~iplanner_model', ''),
+                fear_threshold=read_float('iplanner_fear_threshold', .5))
         self.goal_selector = (LocalGoalPlanner(self.planner)
                               if self.planner and rospy.get_param('~select_local_goals', False) else None)
         self.unloaded_envelope = self.planner.envelope if self.planner else None
@@ -298,6 +310,8 @@ class DepthMappingNode:
                 self.map.reset()
                 if self.goal_selector:
                     self.goal_selector.reset()
+                if hasattr(self.planner, 'observe'):
+                    self.planner.reset()
                 self.last_stamp = None
                 self.last_capture_sequence = None
                 self.latest_position = None
@@ -356,6 +370,8 @@ class DepthMappingNode:
                             value + observation.drone_position[index//2]
                             for index, value in enumerate(self.carried_package_box))
                     self.map.integrate(observation, now, attached_bounds=attached_bounds)
+                    if hasattr(self.planner, 'observe'):
+                        self.planner.observe(observation, attached_bounds)
                     self.timings["integration_ms"] = (time.perf_counter()-integration_started)*1000
                     self.timings["integration_cpu_ms"] = (time.thread_time()-integration_cpu_started)*1000
                     self.latest_position = observation.drone_position
@@ -474,6 +490,8 @@ class DepthMappingNode:
             details['request_goal'] = self.local_goal
             details['goal'] = self.goal_selector.goal
         details["package_attached"] = self.package_attached
+        if hasattr(self.planner, 'diagnostics'):
+            details["planner_backend"] = self.planner.diagnostics()
         if self.last_view_request is not None:
             details['scan_view'] = json.loads(self.last_view_request.encode())
         if self.planner is not None and self.latest_position is not None:
