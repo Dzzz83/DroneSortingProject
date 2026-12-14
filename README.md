@@ -38,11 +38,20 @@ distrobox enter --name ros-noetic -- bash ROS1/scripts/internal/build_workspace.
 Start the single supported workflow:
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=astar
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar dashboard:=true speed:=0.6
 # Or start a fresh run with the rule-based occupancy planner:
-bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic dashboard:=true speed:=0.6
 # Or use incremental grid replanning:
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite dashboard:=true speed:=0.6
+```
+
+For calling Unity (running in host OS) from a Distrobox container, use the following prefix:
+```bash
+sudo env UNITY_MODE=manual
+# with the option of specifying a Python path
+sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=</path/to/python3>
+# Example:
+sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=/home/hungg/.pyenv/versions/3.11.9/bin/python3
 ```
 
 Open `Unity` in the pinned Editor, open `TwoWarehouseDelivery` and press Play.
