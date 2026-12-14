@@ -1,6 +1,120 @@
 # Handoff — selectable occupancy navigation
 
-## Current instruction and scope — 2026-12-14
+## Latest completed task — staggered yard layout, 2026-12-14
+
+The user requested a harder obstacle arrangement with no demo runs. Three existing
+cargo groups now alternate across the middle route; no obstacles were added.
+Only 15 scene positions changed, including twelve decorative stack seams. Start,
+goal, drone, planners, colliders and safety settings are unchanged. Both dashboard
+maps were regenerated. See [layout verification](verification.md#staggered-yard-layout--2026-12-14)
+for positions and exact check scope.
+
+Unity Edit-mode scene references and a margin-expanded loaded zigzag clearance
+check passed; the saved scene is clean and console errors are zero. No Play mode,
+ROS graph or demo ran. Previous physical/timing evidence belongs to the earlier
+layout; the rearranged scene has no physical acceptance yet. Temporary scripts
+were removed; the restore point and inspection evidence are ignored under
+`ROS1/build/milestone2/course-layout/`. Unity is left open in Edit mode for review.
+No new trials, commit or push are included.
+
+## Previous completed task — planning-time comparison, 2026-12-14
+
+The user authorized adding planning measurements and one fresh run each of A*
+and D* Lite in the existing Unity warehouse, with the same load/start/goal,
+`speed:=2.0 dashboard:=true`. This scope is complete. Each made 53 planning calls,
+all READY. A* used 742.103 ms total (14.002 ms average, 59.627 ms maximum);
+D* Lite used 735.257 ms (13.873 ms average, 26.473 ms maximum). The total difference
+was only 0.92%; it does not establish a reliable D* Lite speed advantage.
+
+Both runs passed physical and speed-profile acceptance with no contacts,
+detachment, multi-axis samples, underruns or executor/profile violations and
+stopped/empty arrival. Runtime/scene/config hashes matched each other and the
+checkout. Evidence: `ROS1/build/milestone2/planning-comparison/astar01/`,
+`dstar01/` and `comparison.json`. The [report](planning-comparison.md) owns details.
+
+The controller logs each completed planning call and publishes cumulative
+`planning_metrics`; the existing `planning_seconds` remains the latest duration.
+`ROS1/tools/analyze_planning_trial.py` checks log completeness against final
+controller totals. Timing includes the full local-goal planner call and D* Lite
+synchronization/repair; it excludes occupancy ingestion and movement execution.
+All 49 affected Noetic tests passed; required Pyright had zero errors/warnings;
+four Python files parsed. Focused same-agent review, whitespace and link checks
+passed. No runtime tuning, C# or scene changes were made for this task.
+
+Task-owned processes exited and ports 11311, 10000 and 10002 were checked closed.
+Work remains uncommitted on `feat/milestone2`. No further runs, comparison
+campaign, pickup/place, commit or push is authorized as automatic follow-up.
+
+## Previous scope — smooth movement, 2026-12-14
+
+The smooth-movement scope is **complete**: movement with a 2 m/s ceiling and one
+successful loaded run per algorithm, with the dashboard. Reliability/smoothness
+remain the priority; default speed stays 0.4 m/s. Use, for example:
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+```
+
+Final accepted evidence is under `ROS1/build/milestone2/speed-profile/`:
+
+| Algorithm / run | Loaded duration | Peak executor speed |
+| --- | --- | --- |
+| A* / astar13 | 122.358 s | 1.731 m/s |
+| Heuristic / heuristic02 | 310.600 s | 0.548 m/s |
+| D* Lite / dstar01 | 122.187 s | 1.727 m/s |
+
+All three had recorder ARRIVED and Unity/physical/speed analyzers exit 0, no
+contacts/detachment/multi-axis samples, zero buffer underruns, no executor
+rejections/profile violations and stopped/empty goal dwell. Runtime source hashes
+matched each other and the final checkout; completion.json records it. One pass
+per algorithm is not repeatability or a performance ranking. Heuristic's 0.25 m
+steps keep its speed low; this run was slower than its earlier constant-speed
+example. No continuous 2 m/s or autonomous pickup/place is claimed.
+
+Latest discussion: the user asked why heuristic is slower and whether it can use
+larger steps. Its current 0.25 m legs repeatedly accelerate, brake and stop;
+the controller already accepts `heuristic.step_m` up to 0.5 m. Trying 0.5 m and
+continuing between safe aligned steps were discussed as possible improvements.
+The configured step remains 0.25 m; no 0.5 m physical trial or continuous-step
+implementation has been performed. This documentation request does not authorize
+changing tuning or starting trials. The accepted evidence still uses 0.25 m.
+[Operations](operations.md#runtime-output) records the tuning limits;
+[verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
+distinguishes the measured result from those proposed improvements. The user will
+provide the next task.
+
+Shared `linear_speed_v1` applies normal +1/-1.5 m/s² ramps. ROS uses pieces up to
+20 ms at 50 Hz, at most 120 ms queued work, 80 ms delivery/frame reserve and a
+24 cm frontier inside the unchanged 200 ms lifetime/25 cm lead ceiling. Fresh
+loaded sweeps and session/reset/order/STOP safeguards remain. Unity reports profile
+support and actual speed; missing continuation requires STOP/reanchoring before
+restart. Normal turns drain the queue and brake first. Tiny float32 phase
+boundaries preserve exact endpoints without zero-length commands. Legacy callers
+without an explicit profile retain constant-speed behavior.
+
+Dense immutable occupancy memory and removal of per-capture Python cell allocation
+avoid command-loop stalls. The owned endpoint enables prompt TCP delivery and
+Linux feedback acknowledgements. No third-party cache sources were edited.
+Full final Noetic suite: **290 tests passed**; Pyright: zero errors/warnings.
+Catkin rebuilt; Unity compiled and the focused ramp/sweep/endpoint/STOP/expiry/
+missing-continuation smoke passed. The same-agent focused review and final syntax,
+link and whitespace checks are recorded in verification.md.
+
+[Verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
+owns full outcomes and retained unsuccessful attempts. astar01–12 and heuristic01
+are preserved; preliminary astar10/11 passes were superseded by shared fixes.
+Irregular Editor wall-clock samples can give misleading apparent speed spikes;
+use the recorded simulation-clock sampled speeds and executor speeds together.
+The test spectator still uses a 25 m far clip, explaining the short view in the
+user's screenshot; longer rendering distances were not evaluated in these runs.
+
+Task-owned ROS/observer/Editor processes stopped; ports 11311, 10000 and 10002
+were checked closed. The earlier Noetic startup blocker is resolved. Work remains
+uncommitted on `feat/milestone2`, based on `01c8819`; no commit/push was requested. Do not start
+extra trials, the older repeated comparison campaign or pickup/place automatically.
+The user will supply the next task.
+
+### Previous completed scope
 
 **Further physical simulation runs and algorithm comparison remain deferred by
 the user. Do not resume them automatically.** Cleanup and selectable A*/heuristic
@@ -8,7 +122,7 @@ implementation are complete for the current scope, with one recorded physical
 pass for each algorithm. Repeatability and comparative performance are unproven.
 Do not automatically start pickup integration or deferred physical trials.
 
-Latest request: update documentation/handoff with the recorded three-algorithm
+Previous publication request: update documentation/handoff with the recorded three-algorithm
 runtime comparison and publish the accumulated work to GitHub. D* Lite and its
 route-reanchor repair are implemented: cached routes require exact axial legs
 from the confirmed position; otherwise connectors are rebuilt and clearance-checked

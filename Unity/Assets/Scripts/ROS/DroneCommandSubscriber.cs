@@ -22,6 +22,10 @@ public class DroneCommandSubscriber : MonoBehaviour
     float statusElapsed;
     string stopReason = "initial";
     float appliedDistance;
+    float actualSpeed;
+    float lastEndSpeed;
+    string chainProfile;
+    int starvationCount;
 
     [Serializable]
     class TrajectoryStatus
@@ -32,8 +36,10 @@ public class DroneCommandSubscriber : MonoBehaviour
         public long stamp_ms;
         public Vector3 position;
         public string stop_reason;
+        public string supported_profile = "linear_speed_v1";
         public int queued_segments;
-        public float remaining_distance, applied_distance, simulation_time;
+        public float remaining_distance, applied_distance, simulation_time, actual_speed;
+        public int starvation_count;
     }
 
     [Serializable]
@@ -44,14 +50,17 @@ public class DroneCommandSubscriber : MonoBehaviour
         public long issued_ms, expires_ms;
         public string session;
         public float speed;
+        public string profile;
+        public float duration, start_speed, end_speed, maximum_speed;
         public Vector3 start, end; // ROS warehouse X/Y horizontal, Z vertical
     }
 
-    struct Segment
+    class Segment
     {
-        public Vector3 End;
+        public Vector3 Start, End;
+        public float Duration, Elapsed, StartSpeed, EndSpeed;
         public float Speed;
-        public long ExpiryMs;
+        public long ExpiryMs, ReceivedMs;
     }
 
     void Start()
@@ -149,7 +158,34 @@ public class DroneCommandSubscriber : MonoBehaviour
             StopTrajectory("queue_limit");
             return;
         }
-        pending.Enqueue(new Segment { End = end, Speed = packet.speed, ExpiryMs = packet.expires_ms });
+        if (!packet.restart && packet.profile != chainProfile)
+        {
+            StopTrajectory("profile_changed_without_stop");
+            return;
+        }
+        if (!string.IsNullOrEmpty(packet.profile))
+        {
+            float distance = Vector3.Distance(start, end);
+            float expected = (packet.start_speed + packet.end_speed) * packet.duration * .5f;
+            float slope = (packet.end_speed - packet.start_speed) / packet.duration;
+            if (packet.profile != "linear_speed_v1" ||
+                !float.IsFinite(packet.duration) || packet.duration <= 0f || packet.duration > .081f ||
+                !float.IsFinite(packet.maximum_speed) || packet.maximum_speed <= 0f || packet.maximum_speed > 2f ||
+                !float.IsFinite(packet.start_speed) || !float.IsFinite(packet.end_speed) ||
+                packet.start_speed < 0f || packet.end_speed < 0f ||
+                Mathf.Max(packet.start_speed, packet.end_speed) > packet.maximum_speed + .00001f ||
+                Mathf.Abs(packet.start_speed - (packet.restart ? 0f : lastEndSpeed)) > .0001f ||
+                slope < -1.501f || slope > 1.001f || Mathf.Abs(expected - distance) > .00002f)
+            {
+                StopTrajectory("invalid_speed_profile");
+                return;
+            }
+        }
+        chainProfile = packet.profile;
+        lastEndSpeed = packet.end_speed;
+        pending.Enqueue(new Segment { Start = start, End = end, Speed = packet.speed,
+            Duration = string.IsNullOrEmpty(packet.profile) ? 0f : packet.duration, StartSpeed = packet.start_speed, EndSpeed = packet.end_speed,
+            ExpiryMs = packet.expires_ms, ReceivedMs = now });
         queuedEnd = end;
         lastSequence = packet.sequence;
     }
@@ -175,7 +211,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             stopped = requireRestart, stamp_ms = now,
             stop_reason = requireRestart ? stopReason : "", queued_segments = pending.Count,
             remaining_distance = RemainingDistance(), applied_distance = appliedDistance,
-            simulation_time = Time.time,
+            simulation_time = Time.time, actual_speed = actualSpeed, starvation_count = starvationCount,
             position = new Vector3(p.x, p.z, p.y) });
     }
 
@@ -187,9 +223,9 @@ public class DroneCommandSubscriber : MonoBehaviour
     void LateUpdate()
     {
         statusElapsed += Time.unscaledDeltaTime;
-        if (course != null && ros != null && statusElapsed >= .05f)
+        if (course != null && ros != null && statusElapsed >= .01f)
         {
-            statusElapsed %= .05f;
+            statusElapsed %= .01f;
             ros.Publish(DroneRosTopics.TrajectoryStatus, new StringMsg(TrajectoryStatusJson(NowMs())));
         }
     }
@@ -202,12 +238,33 @@ public class DroneCommandSubscriber : MonoBehaviour
         while (pending.Count > 0 && frameTime > 0f)
         {
             Segment segment = pending.Peek();
+            // A frame's delta includes time before this packet arrived. Never
+            // spend that historical time executing newly received movement.
+            frameTime = Mathf.Min(frameTime, Mathf.Max(0f, (now - segment.ReceivedMs) / 1000f));
+            if (frameTime <= 0f) return;
             if (now >= segment.ExpiryMs) { StopTrajectory("segment_expired"); return; }
             Vector3 current = transform.position;
             float distance = Vector3.Distance(current, segment.End);
-            if (distance == 0f) { pending.Dequeue(); continue; }
-            float travel = Mathf.Min(distance, segment.Speed * frameTime);
-            Vector3 next = Vector3.MoveTowards(current, segment.End, travel);
+            if (distance == 0f && segment.Duration <= 0f) { pending.Dequeue(); continue; }
+            float consumed = frameTime;
+            Vector3 next;
+            if (segment.Duration > 0f)
+            {
+                consumed = Mathf.Min(frameTime, segment.Duration - segment.Elapsed);
+                segment.Elapsed += consumed;
+                float acceleration = (segment.EndSpeed - segment.StartSpeed) / segment.Duration;
+                float travelled = segment.StartSpeed * segment.Elapsed + .5f * acceleration * segment.Elapsed * segment.Elapsed;
+                float total = (segment.StartSpeed + segment.EndSpeed) * segment.Duration * .5f;
+                next = segment.Elapsed >= segment.Duration ? segment.End :
+                    Vector3.Lerp(segment.Start, segment.End, Mathf.Clamp01(travelled / total));
+                actualSpeed = segment.StartSpeed + acceleration * segment.Elapsed;
+            }
+            else
+            {
+                consumed = Mathf.Min(frameTime, distance / segment.Speed);
+                next = Vector3.MoveTowards(current, segment.End, segment.Speed * consumed);
+                actualSpeed = segment.Speed;
+            }
             // Sweep each actual movement before moving; stop on reported contact.
             course.ObserveCommand(next);
             if (course.CollisionObserved) { StopTrajectory("contact_detected"); return; }
@@ -215,14 +272,30 @@ public class DroneCommandSubscriber : MonoBehaviour
             appliedDistance += Vector3.Distance(current, next);
             // A partial segment consumes this frame's whole budget. Returning
             // directly avoids repeatedly spending floating-point time residue.
-            if (travel < distance) return;
-            frameTime -= travel / segment.Speed;
+            if (segment.Duration > 0f ? segment.Elapsed < segment.Duration : !next.Equals(segment.End)) return;
+            if (segment.Duration > 0f) actualSpeed = segment.EndSpeed;
+            frameTime -= consumed;
             pending.Dequeue();
         }
+        if (pending.Count == 0 && actualSpeed > .01f)
+        {
+            starvationCount++;
+            if (!string.IsNullOrEmpty(chainProfile))
+            {
+                // A missing continuation must not restart at the old nonzero
+                // speed. Require the normal STOP/reanchor handshake first.
+                StopTrajectory("command_starvation");
+                return;
+            }
+        }
+        if (pending.Count == 0) actualSpeed = 0f;
     }
 
     void StopTrajectory(string reason)
     {
+        actualSpeed = 0f;
+        lastEndSpeed = 0f;
+        chainProfile = null;
         explicitStop = false;
         chainDirection = 0;
         stopReason = reason;

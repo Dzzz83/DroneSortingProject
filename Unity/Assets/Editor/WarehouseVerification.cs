@@ -126,7 +126,9 @@ public static class WarehouseVerification
     {
         if(!SessionState.GetBool(Running,false) || !EditorApplication.isPlaying ||
             EditorApplication.timeSinceStartup<next) return;
-        next=EditorApplication.timeSinceStartup+.1;
+        // Record each available rendered frame: a 100 ms sample can span a
+        // confirmed axial turn at higher speeds and resemble diagonal motion.
+        next=EditorApplication.timeSinceStartup+.01;
         var course=UnityEngine.Object.FindAnyObjectByType<WarehouseCourse>();
         if(course==null)return;
         var view=UnityEngine.Object.FindAnyObjectByType<WarehouseCourseViews>();
@@ -190,7 +192,51 @@ public static class WarehouseVerification
         public bool stop,restart;
         public long issued_ms,expires_ms;
         public float speed=.4f;
+        public string profile;
+        public float duration, start_speed, end_speed, maximum_speed;
         public Vector3 start,end;
+    }
+
+    /// <summary>Focused physical executor check in a fresh Play session, without ROS movement.</summary>
+    public static void ValidateSpeedProfile()
+    {
+        if (!EditorApplication.isPlaying) throw new InvalidOperationException("Requires Play Mode.");
+        var course = UnityEngine.Object.FindAnyObjectByType<WarehouseCourse>();
+        var commands = course.GetComponent<DroneCommandSubscriber>();
+        commands.ResetForTrial();
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Vector3 start = DroneRosFrames.ToRosWorld(course.drone.transform.position);
+        var packet = new ProbeCommand { session=course.UnitySessionId, reset_sequence=course.ResetSequence,
+            sequence=1, stop=true };
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet), now);
+        packet.stop=false; packet.restart=true; packet.sequence=2;
+        packet.issued_ms=now; packet.expires_ms=now+200;
+        packet.start=start; packet.end=start+new Vector3(0,.0032f,0);
+        packet.speed=.08f; packet.profile="linear_speed_v1"; packet.duration=.08f;
+        packet.start_speed=0; packet.end_speed=.08f; packet.maximum_speed=2;
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet), now);
+        commands.AdvanceTrajectory(.04f, now+40);
+        Vector3 halfway=DroneRosFrames.ToRosWorld(course.drone.transform.position);
+        if (Mathf.Abs(halfway.y-start.y-.0008f)>.00001f || course.CollisionObserved)
+            throw new InvalidOperationException("Acceleration integration or sweep failed.");
+        commands.AdvanceTrajectory(.04f, now+80);
+        if (Vector3.Distance(DroneRosFrames.ToRosWorld(course.drone.transform.position),packet.end)>.00001f)
+            throw new InvalidOperationException("Ramp endpoint mismatch.");
+        if (!JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now+80)).stopped)
+            throw new InvalidOperationException("Missing ramp continuation did not require reanchoring.");
+        packet.stop=true; packet.sequence=3;
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet), now+80);
+        Vector3 stopped=course.drone.transform.position;
+        commands.AdvanceTrajectory(.5f, now+90);
+        if (course.drone.transform.position!=stopped)
+            throw new InvalidOperationException("Emergency STOP moved.");
+        packet.stop=false; packet.restart=true; packet.sequence=4;
+        packet.start=DroneRosFrames.ToRosWorld(stopped); packet.end=packet.start+new Vector3(0,.0032f,0);
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet), now+90);
+        commands.AdvanceTrajectory(.1f, now+201);
+        if (course.drone.transform.position!=stopped)
+            throw new InvalidOperationException("Expired ramp moved.");
+        Debug.Log("WAREHOUSE_SPEED_PROFILE_VALIDATED: ramp, endpoint, sweep, STOP, expiry");
     }
 
     static void CheckProtocol(WarehouseCourse course,DroneCommandSubscriber commands)

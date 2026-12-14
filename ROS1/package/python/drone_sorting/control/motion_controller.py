@@ -8,6 +8,7 @@ import rospy
 from std_msgs.msg import String, Bool
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
 from drone_sorting.control.axial_motion import axial_direction
+from drone_sorting.control.speed_profile import next_segment
 from drone_sorting.control.path_approval import PathApproval
 from drone_sorting.control.trajectory_execution import TrajectoryExecution
 from drone_sorting.interfaces.movement_request import MovementRequest
@@ -64,9 +65,12 @@ class MotionController:
             len(self.goal) != 3
             or not all((math.isfinite(v) for v in self.goal))
             or (not math.isfinite(self.speed))
-            or (not 0 < self.speed <= 1.0)
+            or (not 0 < self.speed <= 2.0)
         ):
             raise ValueError('Invalid navigation goal or speed')
+        self.motion_profile = rospy.get_param('~motion_profile', 'constant')
+        if self.motion_profile not in ('constant', 'ramped'):
+            raise ValueError('Invalid motion profile')
         self.loaded_trial = read_bool('loaded_navigation', True)
         self.pending = None
         self.lock = threading.Lock()
@@ -79,16 +83,20 @@ class MotionController:
         self.epoch = None
         self.last_plan = -math.inf
         self.planning_seconds = None
+        self.planning_calls = 0
+        self.planning_total_seconds = 0.0
+        self.planning_maximum_seconds = 0.0
+        self.planning_results = dict(READY=0, HOLD=0, FAILED=0)
         self.planner_stats = None
         self.route = ()
         self.started = time.monotonic()
         self.terminal = None
-        self.publisher = rospy.Publisher(ros_topics.APPROVED_TRAJECTORY, String, queue_size=8)
+        self.publisher = rospy.Publisher(ros_topics.APPROVED_TRAJECTORY, String, queue_size=8, tcp_nodelay=True)
         self.status = rospy.Publisher(ros_topics.NAVIGATION_STATUS, String, queue_size=1)
         self.camera = rospy.Publisher(ros_topics.PACKAGE_CAMERA_ENABLED, Bool, queue_size=1, latch=True)
         self.camera.publish(Bool(not self.loaded_trial))
         rospy.Subscriber(ros_topics.OCCUPANCY, String, self.receive_grid, queue_size=1, buff_size=1024 * 1024)
-        rospy.Subscriber(ros_topics.TRAJECTORY_STATUS, String, self.receive_feedback, queue_size=1)
+        rospy.Subscriber(ros_topics.TRAJECTORY_STATUS, String, self.receive_feedback, queue_size=1, tcp_nodelay=True)
         rospy.Subscriber(ros_topics.COURSE_OBSERVATIONS, String, self.receive_course, queue_size=1)
         rospy.Subscriber(ros_topics.MOVEMENT_REQUEST, String, self.receive_request, queue_size=1)
 
@@ -141,6 +149,14 @@ class MotionController:
             self.live_update = now is None
             try:
                 reason = self._update(rospy.get_time() if now is None else now)
+                if self.motion_profile == 'ramped':
+                    issued = reason == 'MOVING'
+                    for _ in range(7):
+                        if reason != 'MOVING':
+                            break
+                        reason = self._update(rospy.get_time() if now is None else now)
+                    if issued and reason == 'waiting_for_queue':
+                        reason = 'MOVING'
                 if isinstance(self.planner, HeuristicPlanner) and reason not in (
                     'MOVING', 'waiting_for_queue', 'heuristic_sides_blocked'
                 ):
@@ -209,6 +225,8 @@ class MotionController:
         feedback = self.execution.status
         if feedback is None:
             return self.hold(now, 'feedback_unavailable')
+        if self.motion_profile == 'ramped' and feedback.get('supported_profile') != 'linear_speed_v1':
+            return self.hold(now, 'speed_profile_unavailable')
         physical = tuple((feedback['position'][axis] for axis in 'xyz'))
         if self.terminal:
             return self.hold(now, self.terminal)
@@ -229,7 +247,9 @@ class MotionController:
             if request.requires_package and (not self.map.loaded):
                 return self.hold(now, 'required_package_missing')
             target = request.target
-        if math.dist(physical, target) < 0.025 and math.dist(self.command, target) < 0.025:
+        if (math.dist(physical, target) < 0.025 and math.dist(self.command, target) < 0.025
+                and (self.motion_profile == 'constant' or (
+                    self.execution.profile_speed < .001 and feedback.get('actual_speed', 0.) < .001))):
             if feedback['stopped'] and feedback.get('queued_segments') == 0:
                 if self.loaded_trial:
                     self.terminal = 'ARRIVED'
@@ -262,7 +282,10 @@ class MotionController:
             goal = (self.command[0], self.command[1], target[2])
         if isinstance(self.planner, HeuristicPlanner):
             self.planner.observe(physical, target, time.monotonic())
-        if now - self.last_plan >= 0.3 or not self.route:
+        # Finish a profiled leg before choosing a different route. Replacing
+        # its endpoint mid-ramp can remove the distance reserved for braking.
+        # Each issued piece still needs a fresh full stopping-sweep approval.
+        if not self.route or (self.motion_profile == 'constant' and now - self.last_plan >= 0.3):
             memory = self.map.current if isinstance(self.planner, HeuristicPlanner) else self.map.memory()
             if goal[:2] == self.command[:2] and goal[2] != self.command[2]:
                 route = (self.command, goal)
@@ -270,8 +293,18 @@ class MotionController:
                 planning_started = time.perf_counter()
                 result = self.planner.plan(self.command, goal, now, memory)
                 self.planning_seconds = time.perf_counter() - planning_started
+                # Count completed planner calls, not repeated status publications.
+                # Logging and aggregation stay outside the timed planner boundary.
+                self.planning_calls += 1
+                self.planning_total_seconds += self.planning_seconds
+                self.planning_maximum_seconds = max(self.planning_maximum_seconds, self.planning_seconds)
+                self.planning_results[result.state] += 1
                 if isinstance(self.planner, LocalGoalPlanner) and isinstance(self.planner.planner, DStarLite):
                     self.planner_stats = dict(self.planner.planner.stats)
+                rospy.loginfo('Planning call: %s', json.dumps(dict(
+                    call=self.planning_calls, algorithm=self.algorithm,
+                    seconds=self.planning_seconds, state=result.state, reason=result.reason,
+                )))
                 if result.state == 'FAILED':
                     self.terminal = result.reason
                 if result.state != 'READY':
@@ -280,20 +313,42 @@ class MotionController:
             self.route = route
             self.last_plan = now
         route = self.route
-        while len(route) > 1 and math.dist(self.command, route[1]) < 1e-05:
+        while len(route) > 1 and (self.command == route[1] or (
+            len(route) == 2 and math.dist(self.command, route[1]) < 1e-05
+        )):
             route = route[1:]
         self.route = route
         if len(route) < 2:
+            if self.motion_profile == 'ramped' and (
+                feedback.get('remaining_distance', 0.) > 1e-7
+                or math.dist(physical, self.command) > .0002
+            ):
+                return 'waiting_for_queue'
             return self.hold(now, 'local_goal_reached')
         endpoint = route[1]
         direction = axial_direction(self.command, endpoint)
         if not direction:
             return self.hold(now, 'non_axial_route')
+        if (self.motion_profile == 'ramped' and self.execution.direction not in (None, direction)):
+            if (feedback.get('remaining_distance', 0.) > 1e-7
+                    or math.dist(physical, self.command) > .0002):
+                return 'waiting_for_queue'
+            return self.hold(now, 'normal_turn_stop')
         remaining = math.dist(self.command, endpoint)
-        distance = min(0.024, self.speed * 0.08, remaining)
+        profile = None
+        if self.motion_profile == 'ramped':
+            # Slow if command/feedback latency consumes the bounded lead budget.
+            age = max(0., now - feedback['stamp_ms'] / 1000.)
+            ceiling = min(self.speed, 1.2) if age > .10 else self.speed
+            profile = next_segment(remaining, self.execution.profile_speed, ceiling)
+            distance = profile.distance
+        else:
+            distance = min(0.024, self.speed * 0.08, remaining)
         next_point = tuple(
             a + (b - a) * distance / remaining for a, b in zip(self.command, endpoint)
         )
+        if distance >= remaining - 1e-9:
+            next_point = endpoint
         # Planning may take time: sample authorization clocks again before issuing.
         if self.live_update:
             now = rospy.get_time()
@@ -315,12 +370,25 @@ class MotionController:
         if not clearance.sweep_free(physical, next_point):
             self.route = ()
             return self.hold(now, 'fresh_stopping_sweep_blocked')
+        if profile is not None:
+            braking_distance = max(profile.start_speed, profile.end_speed)**2 / 3.
+            check_distance = min(remaining, distance + braking_distance)
+            slowing_end = tuple(a + (b-a) * check_distance / remaining
+                                for a, b in zip(self.command, endpoint))
+            if not clearance.sweep_free(physical, slowing_end):
+                self.route = ()
+                return self.hold(now, 'normal_slowing_sweep_blocked')
         # This freshly checked segment, not the remembered route, grants authority.
         try:
-            payload = self.execution.prepare_movement(
-                self.command, physical, next_point, self.speed, now,
-                PathApproval(now, self.map.stamp, self.map.reset_sequence), axial=True,
-            )
+            if profile is not None:
+                payload = self.execution.prepare_profile(
+                    self.command, physical, next_point, profile, self.speed, now,
+                    PathApproval(now, self.map.stamp, self.map.reset_sequence))
+            else:
+                payload = self.execution.prepare_movement(
+                    self.command, physical, next_point, self.speed, now,
+                    PathApproval(now, self.map.stamp, self.map.reset_sequence), axial=True,
+                )
         except InsufficientTrajectoryTime:
             return 'waiting_for_queue'
         except ValueError:
@@ -330,7 +398,7 @@ class MotionController:
         return 'MOVING'
 
     def run(self):
-        rate = rospy.Rate(25)
+        rate = rospy.Rate(50 if self.motion_profile == 'ramped' else 25)
         previous = None
         while not rospy.is_shutdown():
             reason = self.update()
@@ -343,7 +411,14 @@ class MotionController:
             stage = 'ARRIVED' if self.terminal == 'ARRIVED' else 'FAILED' if self.terminal else 'NAVIGATING'
             status = dict(
                 state=stage, reason=reason, stamp=stamp, algorithm=self.algorithm, tuning=self.tuning,
+                speed_ceiling=self.speed, motion_profile=self.motion_profile,
+                target_speed=self.execution.profile_speed,
                 planning_seconds=self.planning_seconds, occupancy_stamp=self.map.stamp,
+                planning_metrics=dict(
+                    calls=self.planning_calls, total_seconds=self.planning_total_seconds,
+                    average_seconds=self.planning_total_seconds / self.planning_calls if self.planning_calls else 0.0,
+                    maximum_seconds=self.planning_maximum_seconds, results=self.planning_results,
+                ),
                 reset_sequence=self.map.reset_sequence, position=self.command, goal=self.goal,
                 run=self.run_observation.snapshot(stage, self.command is not None, stamp),
             )

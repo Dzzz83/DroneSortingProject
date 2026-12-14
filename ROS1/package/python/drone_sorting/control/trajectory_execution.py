@@ -13,6 +13,7 @@ from typing import Optional, Tuple
 from drone_sorting.control.axial_motion import axial_direction
 from drone_sorting.control.approved_trajectory import ApprovedTrajectoryStream, InsufficientTrajectoryTime
 from drone_sorting.control.path_approval import PathApproval
+from drone_sorting.control.speed_profile import SpeedSegment
 from drone_sorting.interfaces.movement_request import MovementRequest
 
 
@@ -27,6 +28,9 @@ class TrajectoryExecution:
     STATUS_TIMEOUT = 0.5
     STOP_RETRY_INTERVAL = 0.25
     TRANSPORT_ALLOWANCE = 0.05
+    # Short ramps can wait for receipt and another rendered frame before they
+    # start. Reserve 80 ms inside the same 200 ms expiry rather than extending it.
+    PROFILE_TRANSPORT_ALLOWANCE = 0.08
 
     def __init__(self):
         self.stream = ApprovedTrajectoryStream()
@@ -38,6 +42,8 @@ class TrajectoryExecution:
         self.status = None
         self.status_received_time = None
         self.needs_confirmed_stop = True
+        self.profile_queue = []
+        self.profile_speed = 0.0
         self._clear_stop_tracking()
 
     def _clear_stop_tracking(self):
@@ -86,6 +92,8 @@ class TrajectoryExecution:
             self.pending_stop_message = message
             self.last_stop_sent_time = None
             self.needs_confirmed_stop = True
+            self.profile_queue = []
+            self.profile_speed = 0.0
         sent_time = self.last_stop_sent_time
         if (sent_time is None or now < sent_time
                 or now - sent_time >= self.STOP_RETRY_INTERVAL):
@@ -161,6 +169,48 @@ class TrajectoryExecution:
         if self.first_movement_command_number is None:
             self.first_movement_command_number = self.stream.sequence
         return message
+
+    def prepare_profile(self, start, physical, end, profile: SpeedSegment,
+                        ceiling, now, approval):
+        """Authorize an exact ramp, retaining conservative queued execution time.
+
+        Queue tails are clipped at confirmed physical progress, never extrapolated.
+        Every pending piece retains its own acceleration and time budget.
+        """
+        queue = []
+        queued_time = 0.0
+        for old_start, old_end, old_profile in self.profile_queue:
+            axis = next(i for i in range(3) if old_start[i] != old_end[i])
+            sign = 1 if old_end[axis] > old_start[axis] else -1
+            tail = (old_end[axis] - physical[axis]) * sign
+            if tail > 0:
+                queue.append((old_start, old_end, old_profile))
+                queued_time += old_profile.time_remaining(tail)
+        if len(queue) >= 7 or math.dist(physical, end) > .24:
+            raise InsufficientTrajectoryTime('profile queue distance limit')
+        if queued_time + profile.duration + self.PROFILE_TRANSPORT_ALLOWANCE > .20 + 1e-9:
+            raise InsufficientTrajectoryTime('profile queue execution deadline')
+        direction = axial_direction(start, end)
+        if not direction or self.direction not in (None, direction) or self.needs_confirmed_stop:
+            raise ValueError('profile requires confirmed axial restart')
+        required_time = queued_time + profile.duration + self.PROFILE_TRANSPORT_ALLOWANCE
+        available = min(.20, approval.plan_time + .35 - now,
+                        approval.observation_time + .50 - now)
+        if available + 1e-9 < required_time:
+            raise InsufficientTrajectoryTime('profile approval deadline')
+        # Epoch/STOP/protocol validation stays shared; the profile above replaces
+        # only the constant-speed queue-distance and execution-time calculation.
+        message = self.prepare_movement(
+            start, start, end, max(profile.start_speed, profile.end_speed), now,
+            approval, axial=False)
+        packet = json.loads(message)
+        packet.update(profile='linear_speed_v1', duration=profile.duration,
+                      start_speed=profile.start_speed, end_speed=profile.end_speed,
+                      maximum_speed=ceiling)
+        self.direction = direction
+        self.profile_queue = queue + [(start, end, profile)]
+        self.profile_speed = profile.end_speed
+        return json.dumps(packet)
 
     def prepare_positioning(self, command_position, reported_position, requested_position,
                             speed, now, request: MovementRequest):

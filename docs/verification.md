@@ -1,5 +1,177 @@
 # Verification and recorded results
 
+## Staggered yard layout — 2026-12-14
+
+The existing yard cargo was rearranged to make the middle course more demanding.
+No obstacles were added. The three group positions below are **Unity (X,Y,Z)
+metres, Y up**, not ROS coordinates:
+
+| Existing group | Previous position | New position |
+| --- | --- | --- |
+| Cargo group A | (32, 0, 80) | (35, 0, 76) |
+| Cargo group B | (40, 0, 94) | (31, 0, 87) |
+| Tall box stack | (19.5, 1.8, 99) | (36, 1.8, 98) |
+
+The tall stack's twelve decorative seams moved with it. The scene diff contains
+only these 15 position changes; object identities, dimensions, collider settings,
+materials, start/goal, drone and navigation settings are unchanged. Both existing
+dashboard-map exports were regenerated and match byte-for-byte. Their structured
+diff changes only the five moved collider footprints and layout revision.
+
+Checks ran in Unity 6000.6.0f1 **Edit mode only**. Saved scene references passed
+`WarehouseVerification.ValidateScene()`. Nine loaded-envelope positions and eight
+axial BoxCast legs through a zigzag corridor were clear against actual colliders.
+The conservative box is 3.16 m wide and 2.272 m high, including the unchanged
+0.25 m margin, derived from the previous run's loaded geometry at 2.8 m root
+altitude. This checks available physical space; it does not establish that either
+planner will select that corridor or successfully complete the revised course.
+
+The scene is saved and clean; Unity reported zero console errors and no
+compilation failure. The focused self-review checked placement, decorative seams,
+unchanged collider/reference data, dashboard exports and documentation. Final
+whitespace checks passed. No persistent C# or Python source changed for this task;
+temporary edit/inspection scripts were removed. The scene restore point, Editor
+log and clearance result remain local/ignored in
+`ROS1/build/milestone2/course-layout/`.
+
+**No Play session, ROS launch, navigation demo or comparison trial ran.** All
+physical results below and in [planning comparison](planning-comparison.md) refer
+to the previous obstacle arrangement. The new layout awaits an authorized run.
+
+## Planning-time comparison — 2026-12-14
+
+The [planning comparison](planning-comparison.md) records the authorized pair of
+fresh ROS/Unity warehouse runs with `speed:=2.0 dashboard:=true`. Both passed
+physical and speed-profile acceptance on matching runtime sources. Each made 53
+planning calls, all READY: A* used 742.103 ms total (14.002 ms average, 59.627 ms
+maximum); D* Lite used 735.257 ms (13.873 ms average, 26.473 ms maximum). D* Lite's
+total was 0.92% lower, too small a difference in one pair to establish a reliable
+speed advantage. The timing includes complete local-goal planner calls, including
+D* Lite synchronization and repair; it is not isolated search CPU time.
+
+Evidence is under `ROS1/build/milestone2/planning-comparison/astar01/` and
+`dstar01/`, with `planning-summary.json` per run and a shared `comparison.json`.
+Per-call ROS logs matched final cumulative controller totals. Both had no
+contact/detachment/multi-axis samples, stopped/empty arrival, zero underruns and
+no executor/profile violations. All analyzers and Unity exited zero. Loaded
+durations were 122.373 / 122.308 s; sampled distance was 83.700 m each.
+
+All 49 affected Noetic controller/summary/launch tests passed; required Pyright
+had zero errors/warnings; all four changed/new Python files parsed. Same-agent
+focused self-review, whitespace and local-link checks passed. No C#/scene change
+or full-suite rerun was needed for this measurement-only task. Task-owned
+processes exited; ports 11311, 10000 and 10002 were checked closed. See the linked
+report for the measurement boundary, commands and comparison limits.
+
+## Smooth speed ceiling — implemented and accepted, 2026-12-14
+
+The user requested smooth movement up to 2 m/s and one successful loaded run for
+A*, heuristic and D* Lite, with the dashboard. **All three final runs passed both
+physical and speed-profile acceptance on the same runtime source and tuning.**
+Each used `speed:=2.0 dashboard:=true`, a fresh graph/Play session, real fixture
+attachment, the saved scene and existing start/goal/tolerances. No pickup/place
+was attempted. The default remains 0.4 m/s; 2 m/s is a ceiling, not a required
+cruise speed. The older repeated comparison campaign remains deferred.
+
+Evidence is local/ignored under `ROS1/build/milestone2/speed-profile/`:
+
+| Algorithm / final run | Loaded duration | Sampled distance | Peak executor speed | Peak sampled simulation speed |
+| --- | --- | --- | --- | --- |
+| A* / astar13 | 122.358 s | 83.700 m | 1.731 m/s | 1.723 m/s |
+| Heuristic / heuristic02 | 310.600 s | 77.700 m | 0.548 m/s | 0.544 m/s |
+| D* Lite / dstar01 | 122.187 s | 83.700 m | 1.727 m/s | 1.725 m/s |
+
+All had recorder ARRIVED, Unity exit 0, physical analyzer exit 0, speed analyzer
+exit 0, zero contact/detachment/multi-axis samples, zero buffer underruns, no
+executor rejections, and no recorded profile continuity/axis/sequence violations.
+Each ended at ROS `(34,119.5,2.7999999523)`, stopped with an empty queue for the
+required dwell; goal error was about 0.000000048 m from float32 altitude. Physical
+sample counts were 8,948 / 23,455 / 9,174 respectively. Source hashes matched the
+checkout and each other after all runs; `completion.json` records this check.
+
+Short legs limit attainable speed. The heuristic deliberately chooses 0.25 m
+steps and must normally accelerate/brake within each one, giving a roughly
+0.548 m/s peak. Its new run took longer than the older 234.562 s constant-speed
+example below. Increasing a ceiling does not remove this planner limitation.
+The current controller accepts a step up to 0.5 m, but no new physical trial with
+that setting has run. A larger step could reduce repeated stops; continuous
+movement between safe aligned steps is another possible improvement. See
+[operations](operations.md#runtime-output) for the current tuning limits. Under
+the configured acceleration/braking, reaching 2 m/s from rest and returning to
+rest needs about 3.33 m of straight travel, before timing/clearance allowances.
+That is a calculated profile requirement, not an observed 2 m/s run; even a
+0.5 m step would remain too short to reach that ceiling from rest.
+These are single accepted runs, not a repeated performance ranking, a guarantee
+of continuous 2 m/s, or a CPU-planning benchmark.
+
+### Implementation and measured timing
+
+ROS chooses bounded acceleration/cruise/braking pieces; Unity integrates the
+explicit `linear_speed_v1` profile and checks every applied collider sweep. Normal
+acceleration is at most +1 m/s² and braking at most -1.5 m/s². Turns and reversals
+still need matching STOP/empty confirmation. Missing continuation, expiry, invalid
+input, stale observations or attachment loss still cancel immediately. Profile
+support is explicit; older constant-speed callers retain their behavior.
+
+Movement supply now uses pieces up to 20 ms at a 50 Hz refill cadence, with a
+24 cm frontier and at most 120 ms queued execution. An 80 ms delivery/frame reserve
+fits inside the unchanged 200 ms lifetime; plan/observation ages and the loaded
+clearance margin remain unchanged. Fresh evidence covers the normal slowing sweep.
+Routes retain their braking endpoints instead of being replaced mid-ramp. Tiny
+phase transitions that collapse in float32 are skipped by cruising or braking
+slightly more gently while preserving real start speed and the exact endpoint.
+
+A focused course-sized map reproduction initially cost about 95 ms per remembered
+map read. An immutable dense memory cache reduced that read to under 1 microsecond;
+removing per-capture Python cell allocations eliminated another command-loop cost.
+The owned TCP adapter disables small-packet batching and re-arms prompt Linux
+feedback acknowledgements. In the astar09 diagnosis, recorded feedback receive
+age had median 0.95 ms, p95 1.55 ms and maximum 6.39 ms. Those figures are that
+trace's observations, not whole-run timing guarantees. Planning remains synchronous;
+no separate planner worker was needed for the final accepted runs.
+
+Speed is checked against the Unity simulation clock as well as reported executor
+speed. The Editor recorder's irregular wall-clock sampling produces short apparent
+speed spikes (roughly 4 m/s in the final A*/D* traces) despite simulation-speed
+peaks below 1.73 m/s. The analyzer reports both quantities rather than smoothing
+away that measurement limitation. Maximum physical sample gaps were about
+0.99 / 1.05 / 1.08 s, including startup; no continuous independent acceleration
+or clearance measurement is claimed. The recording spectator retains its 25 m
+far clip to reduce rendering load; this affects the view, not occupancy or physics.
+Longer render distances have not been measured in these acceptance runs.
+
+### Checks and retained attempts
+
+- Complete final Noetic suite: **290 tests passed**, buffered unittest with ROS
+  `/usr/bin/python3`, prepared workspace paths and NumPy 1.17.4.
+- Required Pyright after the final runtime Python repair: **0 errors, 0 warnings**.
+- Catkin rebuilt successfully for launch/endpoint integration. Unity 6000.6.0f1
+  compiled the executor/recorder; the focused final smoke passed ramp integration,
+  exact endpoints, physical sweeps, STOP, expiry and missing-continuation recovery.
+- The focused self-review checked shared ROS/Unity profile assumptions, queue
+  execution time, stream mutation ordering, immutable map replacement/reset,
+  float32 phase boundaries, safe recovery and evidence interpretation. Concrete
+  fixes were inspected and the affected checks rerun; no separate reviewer ran.
+- All 13 changed/new Python files parsed; all 50 local documentation links/anchors
+  and final whitespace checks passed. No shell source changed. No player build, CI run or
+  autonomous pickup/place acceptance is claimed.
+
+astar01–05 were stopped as unsuccessful development attempts. astar06 and astar07
+arrived but failed smoothness; astar08 arrived with underruns; astar09 arrived but
+failed combined analysis (an underrun and a coarse sample spanning a turn). astar10
+and astar11 passed their then-current physical/smoothness checks but were superseded
+by shared changes. heuristic01 arrived collision-free but had a late expiry stop;
+astar12 arrived but had expiry and a float32-collapsed axial transition. These
+remain separate evidence folders and are not counted as final accepted samples.
+Physical recording was refined to each available frame rather than relaxing the
+axial requirement. The final same-source set is astar13/heuristic02/dstar01.
+
+Unity logs retain existing asset/rendering warnings and shutdown native
+JobTempAlloc allocation warnings. No engine/cache repair was attempted or claimed.
+Task-owned ROS, observer and Editor processes exited after the final run; ports
+11311, 10000 and 10002 were checked closed. All raw evidence remains local/ignored.
+
+
 ## Recorded runtime comparison — 2026-12-14
 
 These are three separate successful loaded A-to-B runs in the saved scene at the

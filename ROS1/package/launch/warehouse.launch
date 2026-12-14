@@ -8,6 +8,7 @@
         <rosparam command="load" file="$(find drone_sorting)/config/navigation.yaml" />
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
+        <param name="motion_profile" value="ramped" />
         <param name="speed" value="$(arg speed)" />
         <rosparam param="destination">[34.0, 119.5, 2.8]</rosparam>
     </node>

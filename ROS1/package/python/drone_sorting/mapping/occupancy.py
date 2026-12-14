@@ -56,7 +56,7 @@ class OccupancyMap:
     def __init__(self):
         self.settings = GridSettings()
         self.bounds = None
-        self.cells = {}
+        self._memory_grid = None
         self.session = None
         self.reset_sequence = None
         self.sequence = -1
@@ -122,31 +122,44 @@ class OccupancyMap:
                 raise ValueError('occupancy memory bounds exceeded')
         grid = EvidenceGrid(bounds, states.reshape(shape).copy(), stamp)
         if not same_run or self.boxes != boxes or self.loaded != data['loaded']:
-            self.cells = {}
+            self._memory_grid = None
             self.bounds = None
         self.session, self.reset_sequence = (session, reset)
         self.sequence, self.stamp = (sequence, stamp)
         self.boxes, self.loaded, self.current = (boxes, data['loaded'], grid)
-        indices = np.indices(tuple(shape)).reshape(3, -1).T + np.array(origin)
-        keys = map(tuple, indices.tolist())
-        values = ['free' if v == 1 else 'occupied' for v in states.tolist()]
-        self.cells.update(zip(keys, values))
         if self.bounds is None:
             self.bounds = bounds
         else:
             self.bounds = tuple(((min(a, c), max(b, d)) for (a, b), (c, d) in zip(self.bounds, bounds)))
 
+        # Keep the dense remembered view ready for search. Rebuilding it from
+        # Python cell keys in the command loop costs ~95 ms on a course-sized map.
+        # Publish a new immutable grid so readers retain a coherent old snapshot.
+        memory_bounds = self.bounds
+        memory_shape = tuple(hi - lo + 1 for lo, hi in memory_bounds)
+        memory_states = np.zeros(memory_shape, dtype=np.uint8)
+        def region(source_bounds):
+            return tuple(slice(lo - base, hi - base + 1)
+                         for (lo, hi), (base, _end) in zip(source_bounds, memory_bounds))
+        if self._memory_grid is not None:
+            memory_states[region(self._memory_grid.bounds)] = self._memory_grid.states
+        memory_states[region(bounds)] = grid.states
+        self._memory_grid = EvidenceGrid(self.bounds, memory_states, stamp)
+
     def fresh(self, now):
         return self.current is not None and 0 <= now - self.stamp <= self.settings.maximum_age
+
+    @property
+    def cells(self):
+        """Materialize legacy dictionary access only when explicitly requested.
+
+        Navigation uses immutable dense evidence. Avoid allocating 24,576 Python
+        keys on every capture, which can stall command supply during collection.
+        """
+        return dict(self._memory_grid.items()) if self._memory_grid is not None else {}
 
     def snapshot(self, now):
         return [(cell, state, 0.0) for cell, state in self.cells.items()]
 
     def memory(self):
-        if self.bounds is None:
-            return None
-        shape = tuple((hi - lo + 1 for lo, hi in self.bounds))
-        states = np.zeros(shape, dtype=np.uint8)
-        indices = np.array(list(self.cells), dtype=np.int32) - np.array([lo for lo, _hi in self.bounds])
-        states[tuple(indices.T)] = [1 if v == 'free' else 2 for v in self.cells.values()]
-        return EvidenceGrid(self.bounds, states, self.stamp)
+        return self._memory_grid

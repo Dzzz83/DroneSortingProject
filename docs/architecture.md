@@ -51,12 +51,42 @@ is ROS `(34,119.5,2.8)`; altitude alignment is its own axial leg.
 `TrajectoryExecution` owns matching STOP acknowledgement and restart. Commands
 carry session/reset, monotonic sequence, start/end, speed and UTC issue/expiry.
 Plan age is at most 0.35 s, observation age 0.5 s and lifetime 200 ms. The queued
-ROS frontier is bounded to 5 cm, below the 25 cm command-lead ceiling. Commands
+ROS frontier is bounded to 24 cm for ramped warehouse motion (5 cm for legacy
+constant-speed callers), below the 25 cm command-lead ceiling. Commands
 are short axial segments; direction/sign changes require a confirmed empty STOP.
 Unity validates order, connector, axis, expiry and physical collision before each
 applied displacement. Missing evidence, stale feedback, contact or missing required
 attachment holds. A reset ends the active trial. Kinematic stopping does not model
 motor momentum or establish force-flight braking performance.
+
+The warehouse launcher selects `motion_profile=ramped`; speed is a ceiling up to
+2 m/s, with the existing 0.4 m/s default. `linear_speed_v1` commands add `duration`
+(seconds), `start_speed`, `end_speed` and `maximum_speed` (m/s). Each piece has
+constant acceleration, at most +1 m/s² or normal braking of -1.5 m/s². ROS normally
+uses pieces of at most 20 ms and fills a bounded queue at 50 Hz. Unity integrates
+each piece, checks speed continuity and geometry, and sweeps each applied movement.
+It never spends time from before packet reception executing that packet. Feedback
+is requested every 10 ms, limited by actual frames, and includes `supported_profile`,
+`actual_speed` and cumulative `starvation_count`. Missing profile support holds.
+Legacy callers without a profile retain constant-speed execution. The owned TCP
+endpoint disables small-packet batching and promptly acknowledges feedback on Linux;
+ROS movement/feedback connections also request TCP_NODELAY. This changes delivery
+timing, not message framing, registration behavior or authorization limits.
+
+Queued time uses each piece's own acceleration and confirmed physical progress,
+with an 80 ms delivery/frame-scheduling allowance inside the unchanged 200 ms
+lifetime (legacy constant-speed callers retain their 50 ms allowance). Normal
+braking room is checked against fresh local occupancy. Delayed feedback over
+100 ms caps the next profile target at 1.2 m/s (or the lower launch ceiling), with
+bounded acceleration/deceleration. Short legs can remain slower. Emergency STOP,
+expiry and invalid input still cancel immediately rather than coasting.
+
+A ramped route is retained through its legs instead of replacing its braking
+endpoint during periodic replanning. New pieces receive fresh sweep approval;
+remembered geometry alone never authorizes motion. Turns wait for physical queue
+drain and confirmed STOP. Blockage retires the route before another search.
+Retained occupancy memory is updated as an immutable dense snapshot during
+ingestion, avoiding a Python dictionary-to-array rebuild in the command loop.
 
 ## Package camera and mechanics
 
@@ -91,6 +121,12 @@ That static scene export never enters navigation.
 before command publisher construction. The controller owns the shared envelope;
 heuristic mode does not instantiate the A* local-goal wrapper. Navigation status
 records the selected algorithm and tuning separately from the occupancy source.
+
+Planning status also reports cumulative `planning_metrics` for completed planner
+calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full
+local-goal wrapper call, including inner search/map synchronization. Each call is
+logged once; repeated status publications do not add to the totals. Occupancy
+ingestion, movement execution and logging lie outside this timing boundary.
 
 ## Incremental grid replanning
 

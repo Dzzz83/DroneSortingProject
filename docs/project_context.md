@@ -2,6 +2,13 @@
 
 Start with [HANDOFF](HANDOFF.md), [PLAN](PLAN.md) and [CLEANUP_PLAN](CLEANUP_PLAN.md).
 Source defines behavior; [verification](verification.md) defines measured results.
+The yard now uses three staggered cargo groups. Edit-mode scene/loaded-clearance
+checks passed; no navigation run has tested the rearranged scene. The physical
+and timing results below refer to the previous obstacle layout.
+The [initial planning-time comparison](planning-comparison.md) used the current
+warehouse and matching runtime sources: both algorithms made 53 calls; A* used
+742.1 ms total and D* Lite 735.3 ms. Both physical runs passed. The 0.92% difference
+does not establish a reliable speed advantage; no further comparison is active.
 Separate loaded A-to-B runs passed with A* and heuristic. Cleanup and algorithm
 integration are complete locally. D* Lite startup integration and ROS checks are
 complete. After repairing rounded STOP-feedback route reuse, one D* Lite ROS/Unity
@@ -12,8 +19,13 @@ The supported runtime is one loaded warehouse navigation workflow, with optional
 physical dashboard. Force flight and obstacle-sensor studies are retired.
 
 [Obstacle avoidance algorithm research](research/obstacle-avoidance-algorithm-selection.md)
-compares candidates. [The next implementation plan](PLAN.md#next-implementation--d-lite-planned-2026-12-13)
+compares candidates. [The D* Lite implementation plan](PLAN.md#next-implementation--d-lite-planned-2026-12-13)
 records D* Lite as the third startup mode, with one accepted physical run after repair.
+The [next speed plan](PLAN.md#next-implementation--smooth-movement-up-to-2-ms-planned-2026-12-14)
+covers smooth travel up to a 2 m/s ceiling and one accepted run per algorithm
+with the dashboard. All three final physical/smoothness runs passed on the same
+runtime source. See [verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
+for results and the lower speeds imposed by short planner legs.
 
 ## Entry points and ownership
 
@@ -26,6 +38,7 @@ records D* Lite as the third startup mode, with one accepted physical run after 
 | Incremental grid route search | `mapping/dstar_lite.py`; shared connectors in `mapping/grid_geometry.py`, same local-goal wrapper as A* |
 | Occupancy heuristic | `mapping/heuristic_planner.py`; axial corridor/bypass decisions without A* |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py` |
+| Speed ramps | `control/speed_profile.py`; exact short acceleration/cruise/braking pieces, executed by Unity |
 | Trajectory protocol | `control/approved_trajectory.py`, `trajectory_execution.py`, `path_approval.py`, `axial_motion.py` |
 | Unity occupancy/fixture | `Unity/Assets/Scripts/Sensors/LocalOccupancyPublisher.cs` |
 | Unity startup/geometry | `Warehouse/WarehouseSetup.cs`, `VehicleGeometry.cs` |
@@ -34,6 +47,8 @@ records D* Lite as the third startup mode, with one accepted physical run after 
 | Actual package operations | `Packages/PackageHandling.cs`, `DeliveryPackage.cs`, `GripperController.cs`, `ROS/PackageActionBridge.cs` |
 | Later visual pickup | ROS `perception/`, `mission/`, `ROS1/tools/detector.py`; retained, not started in loaded navigation |
 | Observer/dashboard | ROS `dashboard/`, `package/web/dashboard/`, Unity `Editor/CourseMapExporter.cs` |
+| Speed acceptance tooling | `ROS1/tools/run_speed_trial.py`, `observe_speed_trial.py`, `analyze_speed_trial.py` |
+| Planning-time summary | `ROS1/tools/analyze_planning_trial.py`; checks per-call ROS logs against cumulative controller totals |
 | Independent physical recorder | `Unity/Assets/Editor/WarehouseVerification.cs`, `ROS1/tools/verify_warehouse.py` |
 
 ROS module paths above use `ROS1/package/python/drone_sorting/`. Unity abbreviated

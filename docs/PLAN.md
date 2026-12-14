@@ -1,5 +1,229 @@
 # Selectable occupancy navigation
 
+## Staggered yard layout — completed 2026-12-14
+
+The user authorized rearranging existing obstacles into staggered groups, checking
+loaded clearance and scene references, and saving the scene without running demos.
+Three cargo groups moved; their sizes and colliders are unchanged. No new
+obstacles were needed. Dashboard maps match the revised scene. Edit-mode reference
+and loaded-sweep checks passed. See [verification](verification.md#staggered-yard-layout--2026-12-14).
+The new layout has not run in Play mode; further navigation/comparison runs await
+user instruction. Previous acceptance results apply to the earlier arrangement.
+
+## Planning-time comparison — completed 2026-12-14
+
+The user authorized a simple comparison in the current warehouse: add complete
+planner-call measurements, verify them, run A* and D* Lite once each with the
+same scene/load/start/goal and `speed:=2.0 dashboard:=true`, then document results.
+This scope is complete. Each accepted run made 53 planning calls. A* used
+742.103 ms total; D* Lite used 735.257 ms (0.92% less). Both passed physical and
+speed acceptance. This pair does not establish a reliable performance ranking.
+See [planning comparison](planning-comparison.md) for exact results and checks.
+Further runs, obstacle changes and the older repeated campaign are not automatic
+next steps; no commit/push was included.
+
+## Next implementation — smooth movement up to 2 m/s, planned 2026-12-14
+
+**Status: implemented; one final physical and smoothness pass accepted per algorithm.**
+The user requested this plan for smoother loaded navigation with a 2 m/s ceiling,
+then one successful ROS/Unity run for each algorithm with the dashboard enabled.
+Reliability and smoothness take priority over reaching maximum speed. This
+scope is complete; the older matched comparison campaign remains deferred.
+The user subsequently instructed implementation, including the three acceptance runs.
+
+### Goal and acceptance
+
+- Treat `speed` as a ceiling: accelerate gradually on clear straight legs, slow
+  before turns and arrival, and use lower speeds when route length or update
+  timing prevents reliable faster movement. Use one shared policy for all planners.
+- Keep default A* and default 0.4 m/s. The new acceptance runs explicitly select
+  `speed:=2.0 dashboard:=true`; no runtime algorithm switching or fallback.
+- Obtain one independently accepted real fixture-loaded A-to-B run each for A*,
+  heuristic and D* Lite. Require attachment throughout, zero observed contacts,
+  axial execution, and stopped arrival with an empty queue. Preserve the existing
+  0.025 m controller tolerance, 0.05 m verifier radius and two-second arrival dwell.
+- Verify actual speed changes and pauses alongside arrival. A pass alone does
+  not establish smoothness. Short legs may remain slow, particularly for heuristic
+  avoidance; reaching 2 m/s is not a pass requirement. One pass per mode does not
+  establish repeatability or an algorithm ranking.
+
+### Starting limits and implemented design
+
+Before this work the controller accepted at most 1 m/s, issued at most 0.024 m
+per nominal 25 Hz update, and allowed only 0.05 m outstanding. Command supply
+could not exceed 0.6 m/s before delays. Unity already accepted 2 m/s but used
+constant speed within each segment. Its eight-segment, 0.255 m total queue and
+about 0.25 m per-segment limits remain. The starting feedback interval was 50 ms;
+the completed profile now requests feedback every 10 ms. Lifetime remains 200 ms
+and planning shares the command loop. These starting limits explain the changes
+in the execution checkpoint below.
+
+ROS chooses the target speed and authorizes movement. Unity's existing executor
+applies gradual normal acceleration/deceleration within approved movement.
+Profile commands explicitly carry duration, start/end speed and the launch
+ceiling. The legacy `speed` field carries the piece's maximum speed; ramped Unity
+execution uses the explicit profile fields. A lower end speed requests gradual
+normal slowing. ROS uses matching profile assumptions for stopping distance and
+execution time. Unity reports profile support and actual speed; missing support
+holds. Callers without an explicit profile retain constant-speed behavior.
+STOP/reset clears profile state.
+
+The accepted profile uses acceleration of 1 m/s² and normal deceleration of
+1.5 m/s², checked before acceptance runs. At 2 m/s, normal braking alone needs
+about 1.33 m, plus travel during feedback/transport delay. Choose speed from the
+remaining straight route and fresh swept-clear slowing distance. Emergency STOP,
+expiry, stale input, lost attachment or contact still cancel movement immediately;
+gradual slowing must never extend authorization or leave approved space.
+
+Replace the fixed tiny step with segments sized for a short execution horizon
+under the speed profile. Steady 2 m/s at 25 Hz needs 0.08 m per update, plus timing
+headroom; this is not an unconditional fixed step. Slow starts need shorter steps.
+Compute queued execution time using each remaining segment's own speed/profile,
+not total distance divided by the newest speed. Slow queued segments can otherwise
+outlive authorization.
+
+Revise ROS's 0.05 m outstanding allowance within the existing 0.25 m command-lead
+ceiling. Retain independent Unity queue/length checks, plan/observation ages and
+200 ms expiry. At 2 m/s, 0.25 m covers only 125 ms. If measured refill delays
+cannot support that buffer, lower speed; do not extend safety limits to reach 2 m/s.
+
+### Ordered implementation and verification
+
+1. **Measure timing and settle the movement budget.** Inspect occupancy ingestion,
+   planner calls, command gaps, feedback/transport delay and Unity frame timing
+   on this machine. Resolve the observed environment blocker first: agent-launched
+   Noetic failed in rootless Podman's `newuidmap`; a normal user terminal may be
+   needed. Check NumPy inside working Noetic rather than relying on the launcher's
+   generic dependency error. Inspect live ROS/Unity state before touching processes:
+   the user may have started a manual demo session. Derive the segment horizon,
+   queue budget and speed cap with headroom under the existing limits. Freeze
+   initial profile values and numeric speed-change/command-starvation acceptance
+   thresholds using these measurements before full acceptance runs. Report when
+   timing prevents 2 m/s instead of assuming hardware can sustain it.
+
+2. **Implement the shared speed profile and protocol.** Use ROS
+   `control/motion_controller.py`, `trajectory_execution.py`,
+   `approved_trajectory.py` and Unity `ROS/DroneCommandSubscriber.cs`; use a small
+   ROS-independent speed helper where it clarifies the calculation. Accept finite
+   positive launch ceilings up to 2 m/s. Keep speed a launch argument; validate
+   any new shared profile tuning once at startup using existing navigation config.
+   Wire profile identity/parameters and actual-speed feedback consistently across
+   ROS/Unity. Enforce gradual normal speed changes, approved endpoints, braking
+   room and execution deadlines. Keep matching STOP/empty confirmation before
+   turns/reversals, exact reanchoring, session/reset/order handling and physical
+   sweeps. Fresh clearance must cover both authorized motion and planned normal
+   slowing, not just a free endpoint. If clearance disappears, stop safely.
+   Test slow starts, short legs, mixed-speed queues, nearly expired commands,
+   feedback delays, arrival, reset, load/geometry changes and attachment loss.
+   Preserve D* Lite's rounded-feedback route regression. Check Unity acceleration,
+   frame stalls, collider sweeps and immediate emergency cancellation.
+
+3. **Keep instructions arriving during planning.** Reuse a still valid straight
+   route with fresh authorization. If measured planning stalls exceed the safe
+   buffer, separate route computation using one bounded planner worker. Give it
+   immutable map/start/goal/assembly snapshots and exclusive ownership of the
+   stateful planner. Reject obsolete results after STOP, reanchor, reset, load or
+   destination changes. The controller remains the sole movement publisher and
+   installs results only after validation, with fresh local approval for each
+   segment. Expired plans still hold. Reduce speed promptly when refill timing
+   deteriorates, and recover it gradually after stable updates; avoid repeated
+   speed oscillation. Focused simulated delays must establish safe slowing/STOP,
+   rejection of stale results and no movement beyond authorization.
+
+4. **Expose behavior and finish focused checks.** Record the ceiling, target and
+   actual speed, limiting reason, command gaps, planning time and queue/STOP state.
+   Inspect existing dashboard speed display before adding UI; preserve old status
+   compatibility and keep map geometry presentation-only. Use `readable-code`
+   during implementation and the same agent's single focused self-review. Use
+   `project-verification` for affected buffered Noetic tests, preserving ROS paths
+   and ROS `/usr/bin/python3` with verified NumPy. Reuse controller, trajectory,
+   approved-stream, launch and affected dashboard suites under `ROS1/tests/`.
+   Parse changed Python; run `bash ROS1/scripts/run_typecheck.sh`. Compile modified
+   C# in Unity 6000.6.0f1 and inspect compiler logs. Use `bash -n` for changed shell
+   and rebuild Catkin if launch/install wiring changes. Update README, architecture
+   and operations for the implemented profile/queue contract. Perform short
+   controlled acceleration/turn/STOP checks before the full course; extra full
+   low-speed baseline flights per algorithm are unnecessary.
+
+5. **Record one successful run per algorithm.** Use fresh graphs/Play sessions,
+   the saved `TwoWarehouseDelivery` scene and real fixture load, ROS start
+   `(34,50,3)` and goal `(34,119.5,2.8)` m. Keep existing timeouts. Use the same
+   frozen shared speed policy and enable the dashboard. Proposed commands,
+   supported only after implementation, run separately in this order:
+
+   ```bash
+   bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
+   bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
+   bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+   ```
+
+   Adapt `WarehouseVerification.Begin` and `ROS1/tools/verify_warehouse.py` for
+   independent recording; inspect old fixed-path reproduction drivers before
+   reuse. Match dashboard and physical records to the same run. Put every attempt
+   in a new ignored folder under `ROS1/build/milestone2/`, including source/config/
+   scene hashes (also changed Unity scripts), physical trace, logs and speed/timing
+   summaries. Preserve failures; diagnose in-scope defects and rerun affected
+   checks before another attempt. A shared code/tuning change invalidating an
+   earlier pass requires that algorithm to run again, so all three final passes
+   cover the same implementation/profile. Do not weaken acceptance or alter the
+   course to obtain a pass.
+
+   Require recorder ARRIVED, analyzer accepted=true, no contacts/detachment and
+   stopped/empty dwell. Preserve axial command/STOP history; at higher speeds a
+   physical sample may span two axial legs. Investigate with command identities
+   or finer recording rather than removing the axial requirement. Measure physical
+   peak/cruise speed, speed changes, command-starvation pauses, distance, duration
+   and goal error, accounting for sample gaps and simulation versus wall time.
+   Apply the smoothness thresholds frozen in step 1 as well as arrival checks;
+   filtered dashboard speed alone is insufficient. Explain lower achieved speeds
+   honestly; neither an artificial route nor a forced 2 m/s peak is required.
+
+6. **Record results and hand off.** Update verification.md with executed checks,
+   all attempts and remaining limits; update this section, HANDOFF and project
+   context. Stop only task-owned processes and remove disposable artifacts while
+   keeping evidence/reusable tests. Completion requires three accepted runs with
+   checked smoothness, not a comparative benchmark or autonomous pickup/place.
+   Report environment blockers or unmet criteria without marking work complete.
+   No commit/push is included in this plan.
+
+### Execution checkpoint — complete
+
+- Shared ramped execution, bounded queued-time accounting and normal braking are
+  implemented. Fixed profile version `linear_speed_v1` defines +1/-1.5 m/s²;
+  these are protocol constants rather than independently editable ROS/Unity tuning,
+  avoiding mismatched acceleration assumptions. The launch speed remains the ceiling.
+- Measurement justified caching dense occupancy memory and removing per-capture
+  Python cell allocations. A course-sized remembered-map read dropped from about
+  95 ms to under 1 microsecond in the focused reproduction. Prompt TCP delivery
+  and acknowledgement reduced measured feedback receive age to about 1 ms.
+  Planning remains synchronous; a planner worker was unnecessary for the accepted
+  preliminary A* trace. This does not establish a general planning latency bound.
+- The finalized queue uses pieces up to 20 ms, at most seven outstanding pieces,
+  24 cm lead and the unchanged 200 ms lifetime. A heuristic attempt exposed one
+  late frame near the old scheduling reserve; the final profile now reserves
+  80 ms for delivery/frame scheduling, leaving at most 120 ms queued work. The
+  controller refills at 50 Hz; feedback is requested at 100 Hz, frame limited.
+  Normal routes retain their braking endpoints through execution. Emergency
+  cancellation remains immediate, including a missing mid-leg continuation.
+- Full Noetic suite: 290 tests passed; required Pyright: zero errors/warnings.
+  Catkin rebuilt. Unity compiled and its final focused integration/sweep/STOP/
+  expiry/missing-continuation smoke passed. See verification.md for the final
+  acceptance results and exact check scope at completion.
+- astar01–09 did not meet the combined acceptance. astar10 passed physical and
+  smoothness analysis with zero underruns; a final fault-recovery guard was then
+  smoke-tested. astar11 also passed, but heuristic01 safely stopped once on expiry near the
+  goal, so its otherwise collision-free arrival was not accepted.
+  astar12 arrived but exposed a collapsed float32 ramp phase; the captured
+  regression now passes after removing microscopic phase transitions. The final
+  unchanged-source set is **astar13, heuristic02 and dstar01**, all accepted
+  under `ROS1/build/milestone2/speed-profile/`. They had no contacts, detachments,
+  underruns, executor rejections or profile violations, with stopped/empty arrival.
+  Durations were 122.358 / 310.600 / 122.187 s; peak executor speeds were
+  1.731 / 0.548 / 1.727 m/s. Source hashes matched after all three. See
+  [verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
+  for checks, failed attempts and speed-measurement limits. All task-owned
+  processes stopped; no commit/push or further comparison runs are included.
+
 ## Next implementation — D* Lite, planned 2026-12-13
 
 **Status: implemented; route-reanchor defect repaired; one physical rerun accepted.** D* Lite

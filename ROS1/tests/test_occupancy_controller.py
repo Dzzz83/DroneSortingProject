@@ -5,6 +5,8 @@ from unittest.mock import Mock, patch
 from std_msgs.msg import String
 from test_occupancy import snapshot
 from drone_sorting.control.motion_controller import MotionController
+from drone_sorting.mapping.local_planner import VehicleEnvelope
+from drone_sorting.mapping.local_planner import PlanResult
 from drone_sorting.interfaces.movement_request import MovementRequest
 
 class OccupancyControllerTests(unittest.TestCase):
@@ -32,6 +34,97 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertEqual(packet['start']['z'], packet['end']['z'])
         self.assertGreater(packet['end']['y'], packet['start']['y'])
         self.assertLessEqual(packet['expires_ms'] - packet['issued_ms'], 200)
+
+    def test_planning_totals_count_calls_including_hold_but_not_route_reuse(self):
+        self.assertEqual(self.node.planning_calls, 0)
+        self.node.geometry = self.node.map.boxes
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.planner = Mock()
+        self.node.planner.plan.return_value = PlanResult(
+            'READY', 'test_route', ((4., 4., 3.), (4., 5., 3.)))
+        with patch('drone_sorting.control.motion_controller.time.perf_counter', side_effect=[10., 10.02]):
+            self.assertEqual(self.node.update(100.), 'MOVING')
+        self.assertEqual(self.node.planning_calls, 1)
+        self.assertAlmostEqual(self.node.planning_total_seconds, .02)
+        self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=0, FAILED=0))
+        self.node.update(100.)
+        self.assertEqual(self.node.planning_calls, 1)
+        self.node.route = ()
+        with patch.object(self.node.planner, 'plan', return_value=PlanResult('HOLD', 'test_blocked')), patch(
+                'drone_sorting.control.motion_controller.time.perf_counter', side_effect=[20., 20.03]):
+            self.assertEqual(self.node.update(100.), 'test_blocked')
+        self.assertEqual(self.node.planning_calls, 2)
+        self.assertAlmostEqual(self.node.planning_total_seconds, .05)
+        self.assertAlmostEqual(self.node.planning_maximum_seconds, .03)
+        self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=1, FAILED=0))
+
+    def test_ramped_motion_requires_executor_support_then_starts_gradually(self):
+        self.node.motion_profile = 'ramped'
+        self.assertEqual(self.node.update(100.), 'speed_profile_unavailable')
+        # Use a fresh fixture: the unsupported peer correctly requested STOP.
+        self.node.motion_profile = 'constant'
+        self.node.execution.needs_confirmed_stop = False
+        self.node.execution.pending_stop_command_number = None
+        self.node.motion_profile = 'ramped'
+        self.node.speed = 2.
+        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertEqual(packet['profile'], 'linear_speed_v1')
+        self.assertEqual(packet['maximum_speed'], 2.)
+        self.assertLessEqual(packet['end_speed'], .16)
+        self.assertGreater(packet['end_speed'], 0.)
+        self.assertLess(packet['end']['y']-packet['start']['y'], .007)
+
+    def test_ramped_leg_waits_for_physical_drain_before_normal_stop(self):
+        self.node.motion_profile = 'ramped'
+        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
+        self.node.geometry = self.node.map.boxes
+        self.node.planner = Mock()
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.command = (4., 4.2, 3.)
+        self.node.route = (self.node.command,)
+        self.node.last_plan = 100.
+        self.node.execution.status['remaining_distance'] = .2
+        self.assertEqual(self.node.update(100.), 'waiting_for_queue')
+        self.node.publisher.publish.assert_not_called()
+
+    def test_tiny_remaining_corner_is_completed_before_changing_axis(self):
+        self.node.motion_profile = 'ramped'
+        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
+        self.node.geometry = self.node.map.boxes
+        self.node.planner = Mock()
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.command = (4.125 - .000007, 4., 3.)
+        self.node.execution.status['position']['x'] = self.node.command[0]
+        self.node.route = (self.node.command, (4.125, 4., 3.), (4.125, 5., 3.))
+        self.node.last_plan = 100.
+        self.assertEqual(self.node._update(100.), 'MOVING')
+        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertGreater(packet['end']['x'], packet['start']['x'])
+        self.assertEqual(packet['end']['y'], packet['start']['y'])
+
+    def test_profile_route_is_not_replaced_mid_braking(self):
+        self.node.motion_profile = 'ramped'
+        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
+        self.node.geometry = self.node.map.boxes
+        self.node.planner = Mock()
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.route = ((4., 4., 3.), (4., 5., 3.))
+        self.node.last_plan = 99.
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        self.node.planner.plan.assert_not_called()
+
+    def test_launch_speed_ceiling_accepts_two_and_rejects_larger_values(self):
+        for speed in (2., 2.01, float('nan')):
+            with self.subTest(speed=speed), patch('rospy.get_param', side_effect=lambda name, default:
+                    speed if name == '~speed' else default), patch('rospy.Publisher') as publisher:
+                if speed == 2.:
+                    self.assertEqual(MotionController().speed, 2.)
+                else:
+                    with self.assertRaises(ValueError):
+                        MotionController()
+                    publisher.assert_not_called()
 
     def test_bad_grid_invalidates_authorization_until_a_new_valid_snapshot(self):
         self.node.receive_grid(String('{broken'))

@@ -67,3 +67,22 @@ class OccupancyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             local.ingest(snapshot(2, origin=[1000000, 0, 0]), 100.)
         self.assertEqual(local.sequence, 1)
+
+
+class OccupancyMemorySnapshotTests(unittest.TestCase):
+    def test_dense_memory_matches_cells_and_old_snapshots_remain_immutable(self):
+        local = OccupancyMap()
+        local.ingest(snapshot(), 100.)
+        previous = local.memory()
+        raw = np.ones((32, 32, 24), dtype=np.uint8)
+        raw[3, 2, 1] = 2
+        local.ingest(snapshot(2, origin=[-4, 7, 0],
+                              states=base64.b64encode(raw.tobytes()).decode()), 100.)
+        current = local.memory()
+        self.assertEqual(current.get((-1, 9, 1)), 'occupied')
+        self.assertEqual(previous.get((0, 9, 1)), 'free')
+        self.assertIs(local.memory(), current)
+        for cell, state in local.cells.items():
+            self.assertEqual(current.get(cell), state)
+        with self.assertRaises(ValueError):
+            previous.states[0, 0, 0] = 2

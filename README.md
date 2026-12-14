@@ -11,8 +11,10 @@ The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 The current workflow starts with a package physically attached by fixture setup
 and performs loaded A-to-B navigation. Separate A*, heuristic and repaired
 D* Lite ROS/Unity runs passed with zero reported contacts and confirmed stops. Cleanup and algorithm
-integration are complete locally; further testing and comparison are deferred
-at the user’s request. Autonomous pickup and drop-off remain future work. Those
+integration are complete locally. Smooth movement up to a 2 m/s ceiling is now
+implemented, with one accepted physical/smoothness run per algorithm. The older
+matched comparison campaign remains deferred. Autonomous pickup and drop-off
+remain future work. Those
 later phases will use the retained package-facing RGB-D camera,
 YOLO localization, gripper operations and physical acknowledgements.
 
@@ -87,9 +89,10 @@ Old source is recoverable at `experiment/front-side-sensors`, commit `2de6c72`.
 Selected old ignored evidence was deleted without upload.
 
 See the [recorded runtime comparison](docs/verification.md#recorded-runtime-comparison--2026-12-14)
-for the three separate successful runs, failed attempts and measurement limits.
-The heuristic had the shortest recorded duration; repeated matched trials have
-not established a reliable performance ranking. Final ROS checks, Catkin rebuild,
+for the earlier 0.4 m/s examples, where heuristic had the shortest duration.
+The [new speed-ceiling results](docs/verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
+record the accepted ramped runs and their different speeds. Single examples
+have not established a reliable performance ranking. Final ROS checks, Catkin rebuild,
 Unity compilation and scene/occupancy controls passed. See the verification record for reused physical evidence and limitations.
 No camera-based obstacle avoidance, force-driven flight or autonomous full delivery
 is established by this workflow. The current loaded fixture and collision rules
@@ -100,12 +103,31 @@ do not implement the scoped contact permissions required for visual pickup/place
 [Operations](docs/operations.md) · [Architecture](docs/architecture.md) ·
 [Project context](docs/project_context.md) · [Mission plan](docs/PLAN.md) ·
 [Cleanup plan](docs/CLEANUP_PLAN.md) · [Handoff](docs/HANDOFF.md) ·
-[Setup/troubleshooting](docs/setup-and-troubleshooting.md)
+[Setup/troubleshooting](docs/setup-and-troubleshooting.md) ·
+[A* and D* Lite explained](docs/astar-and-dstar-lite.md)
+
+Route-planning calls publish cumulative timing totals and log each call's duration
+and result. See [runtime output](docs/operations.md#runtime-output) for the timing
+boundary and `ROS1/tools/analyze_planning_trial.py` summary command.
+The [initial warehouse planning-time comparison](docs/planning-comparison.md)
+records two accepted runs: A* used 742.1 ms total and D* Lite 735.3 ms, a 0.92%
+difference that does not establish a reliable speed advantage.
 
 Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
 mode uses occupancy corridors and bypass memory without A* fallback. See
 [the active plan](docs/PLAN.md) for the deferred evaluation procedure.
+
+Warehouse movement now uses gradual normal acceleration and braking. `speed`
+is a ceiling, default 0.4 m/s and maximum 2 m/s; try
+`bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true`.
+Short legs and delayed updates can keep actual speed lower. Emergency stops still
+cancel immediately. See [verification](docs/verification.md) for acceptance status.
+
+The yard now has three staggered cargo groups across the middle route. The revised
+layout passed Edit-mode reference and loaded-clearance checks; no navigation demo
+has run on it yet. Earlier physical and planning-time results use the previous
+obstacle arrangement. See [layout verification](docs/verification.md#staggered-yard-layout--2026-12-14).
 
 D* Lite retains grid search costs while repairing changed observed-space edges.
 It shares A*'s local-goal selector and the same loaded-sweep/trajectory safeguards.

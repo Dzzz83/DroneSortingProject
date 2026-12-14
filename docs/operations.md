@@ -12,7 +12,13 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
 bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
 ```
 
-Optional ROS arguments are `speed:=0.4` (maximum 1 m/s) and `dashboard:=true`.
+Optional ROS arguments are `speed:=0.4` (ceiling up to 2 m/s) and `dashboard:=true`.
+For ramped motion use, for example,
+`bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true`.
+The drone accelerates and brakes normally within this ceiling; short legs and
+delayed feedback may keep it slower. Restart the graph/Play session to change it.
+Emergency stops remain immediate. See [verification](verification.md) for the
+status of acceptance runs; a supported ceiling is not a measured cruise speed.
 Open `TwoWarehouseDelivery` in Unity 6000.6.0f1 and press Play. Startup attaches the
 actual package by fixture setup before occupancy; no detector or surround-camera
 nodes run. Keep one endpoint and command publisher. Stop Play, then Ctrl+C in ROS.
@@ -56,11 +62,44 @@ and active Catkin/detector/typecheck environments. Obsolete sensor/physics artif
 are no longer needed. Old launch names and camera-study APIs have been removed;
 use Git checkpoint `2de6c72` on the old branch to inspect retired source.
 
+Planning measurements count each completed route-planner call once, including
+READY, HOLD and FAILED results. `/drone/navigation/status` includes cumulative
+`planning_metrics` (calls, total/average/maximum seconds and result counts).
+Calls can reuse cached routes; the call count is not a count of fresh searches.
+`planning_seconds` remains the latest call's duration; do not sum repeated status
+samples. ROS logs also contain one `Planning call:` JSON record per call.
+Timing covers the complete local-goal planner call, including D* Lite map
+synchronization and repair, but excludes occupancy ingestion, map-memory lookup,
+movement approval/execution, logging and metric aggregation. Direct vertical
+alignment does not invoke the route planner and is not counted.
+
+For a recorded trial with `ros.log` and `observations.jsonl`, summarize the calls
+and verify that they match the final controller totals:
+
+```bash
+python3 ROS1/tools/analyze_planning_trial.py ROS1/build/milestone2/planning-comparison/astar01
+```
+
+The analyzer checks measurement completeness; physical arrival and safety still
+require the independent warehouse analyzer above. Totals cover the controller
+process lifetime and reset with a fresh ROS process, not on routine STOPs.
+
 Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
 mode uses occupancy corridors and bypass memory without A* fallback. See
-[the active plan](PLAN.md) for the deferred evaluation procedure. Further tests, runs and comparison are
-currently set aside by user instruction; no automatic continuation is required.
+[the active plan](PLAN.md) for completed speed-ceiling acceptance and the older
+deferred comparison procedure. Additional trials await a new user task.
+
+Heuristic currently uses `heuristic.step_m: 0.25`. Each short leg normally ends
+at rest, so repeated acceleration, braking and STOP confirmation limit its speed.
+The controller accepts step lengths from 0.025 to 0.5 m; 0.5 m is a possible next
+tuning trial, not a physically verified improvement. Edit the YAML before a fresh
+ROS/Unity session; tuning is read once at startup. The accepted runs used 0.25 m.
+Every larger step still needs fresh clearance for the loaded movement and slowing
+sweep. Values above 0.5 m require a controller validation change and additional
+geometry, turn and stopping checks; the launch speed argument does not change
+this limit. Continuing between safe steps in the same direction is a separate
+possible controller improvement. Neither change has been requested for execution.
 
 D* Lite uses the same speed/dashboard options and local-goal policy as A*.
 `dstar_lite.max_expansions` in `navigation.yaml` limits queue repairs across all
