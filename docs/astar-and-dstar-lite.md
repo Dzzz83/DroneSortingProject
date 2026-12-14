@@ -107,5 +107,19 @@ Both modes use the same loaded-clearance and movement safeguards. Retained
 search information never replaces fresh clearance approval. Recorded runs have
 not established a reliable performance advantage for D* Lite here.
 
+## Nearby goals in this project
+
+The final destination can be roughly 70 m away, while Unity observes an
+8 × 8 × 6 m window around the drone. ROS remembers observed space, but initially
+does not know a complete route to the destination. The local-goal selector chooses
+a reachable nearby goal, normally within 4 m; A* or D* Lite then finds a route to
+it. As the drone progresses, another local goal leads it toward the destination.
+
+For example: `drone → nearby point around boxes → next nearby point → Delivery B`.
+These points are selected by ROS, not predefined Unity waypoints. Fresh clearance
+still authorizes every movement. In the current implementation, choosing a new
+local goal resets D* Lite's search state, so reuse is limited across those goals.
+This is an implementation choice, not a universal restriction of D* Lite.
+
 See [architecture](architecture.md#incremental-grid-replanning) for implementation
 details and [verification](verification.md) for measured results and limitations.

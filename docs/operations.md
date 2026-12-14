@@ -24,6 +24,46 @@ actual package by fixture setup before occupancy; no detector or surround-camera
 nodes run. Keep one endpoint and command publisher. Stop Play, then Ctrl+C in ROS.
 Use fresh sessions; do not reset or reposition a loaded trial in progress.
 
+## Manual dashboard comparison
+
+Run one command at a time from the host repository root:
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+```
+
+Open [the dashboard](http://localhost:10002), then press Play in Unity. Stop Play
+and Ctrl+C the ROS launcher between attempts. Keep the speed ceiling identical.
+The current right-side layout has one accepted longer-leg heuristic run; see
+[verification](verification.md#longer-safe-heuristic-legs--2026-12-14).
+
+After arrival, while ROS is still running, read the built-in planning totals
+from another terminal. Enter the existing Noetic environment:
+
+```bash
+distrobox enter --name ros-noetic
+source /opt/ros/noetic/setup.bash
+/usr/bin/python3 - <<'PY'
+import json
+import rospy
+from std_msgs.msg import String
+
+rospy.init_node("read_planning_measurements", anonymous=True)
+message = rospy.wait_for_message("/drone/navigation/status", String)
+status = json.loads(message.data)
+print("Algorithm:", status["algorithm"])
+print("State:", status["state"])
+print(json.dumps(status["planning_metrics"], indent=2))
+PY
+```
+
+Times are seconds. Save the output for each fresh run; these totals count each
+planning call once, including HOLD/FAILED results. A manual status read does not
+create a physical acceptance trace. Check safe arrival separately, or use the
+independent recorder below for formal acceptance evidence.
+
 ## Physical acceptance recording
 
 Start ROS first. Choose a new absolute output directory that has no physical trace:
@@ -90,16 +130,19 @@ mode uses occupancy corridors and bypass memory without A* fallback. See
 [the active plan](PLAN.md) for completed speed-ceiling acceptance and the older
 deferred comparison procedure. Additional trials await a new user task.
 
-Heuristic currently uses `heuristic.step_m: 0.25`. Each short leg normally ends
-at rest, so repeated acceleration, braking and STOP confirmation limit its speed.
-The controller accepts step lengths from 0.025 to 0.5 m; 0.5 m is a possible next
-tuning trial, not a physically verified improvement. Edit the YAML before a fresh
-ROS/Unity session; tuning is read once at startup. The accepted runs used 0.25 m.
-Every larger step still needs fresh clearance for the loaded movement and slowing
-sweep. Values above 0.5 m require a controller validation change and additional
-geometry, turn and stopping checks; the launch speed argument does not change
-this limit. Continuing between safe steps in the same direction is a separate
-possible controller improvement. Neither change has been requested for execution.
+Heuristic uses `heuristic.step_m: 0.25` for its forward clearance probe/extension
+increment and lateral bypass step. Clear forward legs now extend up to 4 m,
+bounded by the destination and current observed loaded clearance. Extension stops
+at the first blocked or unknown candidate; it cannot jump across an obstacle to
+a free endpoint. Bypass travel stays short to preserve opening detection; forward
+travel after an opening or divergence exit can use the longer leg again.
+The shared controller still brakes to rest at each leg endpoint, confirms stopping
+before turns, and freshly checks the loaded movement and slowing sweep.
+
+The controller accepts `step_m` from 0.025 to 0.5 m; this bounds the probe/bypass
+step, rather than the extended forward leg. Edit YAML before a fresh ROS/Unity
+session; tuning is read once at startup. The earlier accepted speed-profile runs
+used the old 0.25 m forward legs. Their timing does not measure this improvement.
 
 D* Lite uses the same speed/dashboard options and local-goal policy as A*.
 `dstar_lite.max_expansions` in `navigation.yaml` limits queue repairs across all

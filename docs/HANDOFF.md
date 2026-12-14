@@ -1,6 +1,73 @@
 # Handoff — selectable occupancy navigation
 
-## Latest completed task — staggered yard layout, 2026-12-14
+## Resume here — 2026-12-14
+
+Longer safe heuristic legs are implemented and verified. Clear forward legs
+extend up to 4 m within observed loaded clearance and the destination; lateral
+bypasses remain short for opening detection. A*/D* Lite, shared controller/speed
+safeguards and scene geometry are unchanged. 107 focused Noetic tests passed;
+required Pyright has zero errors/warnings. One loaded ROS/Unity trial on the
+current staggered/right-side course passed physical and speed-profile acceptance:
+167.494 s, 88.700 m, 1.643 m/s peak, no contacts/detachment/underruns/profile
+violations, stopped/empty arrival. See
+[verification](verification.md#longer-safe-heuristic-legs--2026-12-14).
+
+Evidence is ignored under `ROS1/build/milestone2/heuristic-long-legs/heuristic02/`.
+`heuristic01/` preserves a startup exit before physical sampling. Runtime/config/
+scene hashes matched after the passing run. Task-owned ROS/observer processes
+exited and ports 11311/10000/10002 were closed. The saved Editor was reopened.
+The result is one pass on a changed layout, not a matched speedup measurement or
+repeatability. No further runs, commit or push are automatic follow-up work.
+Existing documentation edits were preserved; remain on the current branch.
+
+## Previous handoff — scene layout and manual testing, 2026-12-14
+
+The current task is documentation for switching chats. Before these documentation
+edits, `git status` was clean on `feat/milestone2` at `63ed505` ("improve the speed
+and smoothness and improve the difficulty of the obstacle course"). Earlier
+uncommitted-work statements below describe historical checkpoints. No new commit,
+push, run or tuning change is part of this handoff task.
+
+The current scene contains the three staggered cargo groups described below,
+plus two existing obstacle groups moved from the unused left side to the right:
+the parked forklift moved from Unity `(14,0,77)` to `(43,0,87)` at its visual root;
+the pallet/cargo group around `(15,0,99)` moved +30 m in Unity X to around
+`(45,0,99)`. Visual objects and collision proxies moved together; no obstacles
+were added. Coordinates are Unity metres, Y up. The right-side edit changed only
+existing transform positions and received no clearance test or demo run, per the
+user's instruction. The earlier zigzag clearance check does not validate this
+later layout. See [verification](verification.md#right-side-cargo-relocation--2026-12-14).
+
+Both dashboard map exports were subsequently regenerated and confirmed identical.
+Current revision: `6c245f8733cf1829b7eb3552be6f8a765aaadb7de97cf3dd78ae25b4d1169b12`.
+The user intends to test manually. Their screenshot of the first staggered layout
+showed heuristic taking the open right corridor; that motivated the right-side
+relocation. It is an observation, not an independently accepted trial. No recorded
+physical or timing acceptance exists for the current right-side layout.
+
+Keep the task simple. The user's goal is comparing practical navigation in this
+warehouse, not controlled obstacle events or replay benchmarks. Retain normal
+route reuse for both planners. Do not add temporary blockers, change algorithms,
+start trials, restore retired workflows or publish automatically.
+
+Manual commands and reading cumulative planning metrics are in
+[operations](operations.md#manual-dashboard-comparison). Earlier measured A*/D*
+Lite totals were 742.103/735.257 ms (53 calls each), on the original layout;
+the 0.92% difference does not establish a reliable advantage. Do not present
+those numbers as measurements of either revised layout.
+
+Latest discussion explained the local-goal selector: A* and D* Lite plan toward
+nearby reachable goals (4 m radius), while Unity supplies an 8 × 8 × 6 m occupancy
+window and ROS retains observed map memory. D* Lite resets search state when its
+local goal changes, limiting reuse across goals. No planner change was requested.
+See [the simple explanation](astar-and-dstar-lite.md#nearby-goals-in-this-project).
+
+Unity was last left open in Edit mode after exporting the map; current live
+process state has not been rechecked during this documentation-only task. Do not
+stop user-owned manual sessions. Inspect live state only when needed for the
+next authorized task. The user will provide that task.
+
+## Previous completed task — initial staggered yard layout, 2026-12-14
 
 The user requested a harder obstacle arrangement with no demo runs. Three existing
 cargo groups now alternate across the middle route; no obstacles were added.

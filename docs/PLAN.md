@@ -1,5 +1,34 @@
 # Selectable occupancy navigation
 
+## Longer safe heuristic legs — 2026-12-14
+
+The user authorized this focused plan and its execution:
+
+1. Extend forward legs within current observed loaded clearance, up to the
+   destination or 4 m (the runtime A*/D* Lite local-goal radius).
+2. Preserve short lateral bypass decisions so opening detection is retained.
+3. Reuse the shared acceleration/braking, fresh stopping-sweep approval and
+   stop-before-turn behavior without changing A* or D* Lite.
+4. Verify boundaries and safeguards with focused Noetic checks/typecheck, then
+   one loaded heuristic ROS/Unity trial with the dashboard and 2 m/s ceiling.
+
+Complete: 107 focused tests passed; required Pyright has zero errors/warnings.
+One loaded physical/speed-profile trial passed on the current course, with a
+1.643 m/s peak. See [verification](verification.md#longer-safe-heuristic-legs--2026-12-14).
+This scope does not include changing the course, tuning other algorithms,
+running a new comparison campaign, or publishing.
+
+## Right-side cargo and manual testing — previous scope, 2026-12-14
+
+Existing forklift and palletised cargo groups were moved from the left side into
+the right corridor after the user's manual heuristic screenshot showed a long
+unobstructed bypass. The scene-only edit is complete; dashboard exports were
+updated afterward. No clearance or demo test ran on this final layout, by request.
+The user will test manually; do not start runs automatically. Keep normal route
+reuse, planner behavior, load and safety settings unchanged. No temporary blocker
+or controlled/replay benchmark is requested. See [verification](verification.md#right-side-cargo-relocation--2026-12-14)
+and [manual commands](operations.md#manual-dashboard-comparison).
+
 ## Staggered yard layout — completed 2026-12-14
 
 The user authorized rearranging existing obstacles into staggered groups, checking
@@ -7,8 +36,10 @@ loaded clearance and scene references, and saving the scene without running demo
 Three cargo groups moved; their sizes and colliders are unchanged. No new
 obstacles were needed. Dashboard maps match the revised scene. Edit-mode reference
 and loaded-sweep checks passed. See [verification](verification.md#staggered-yard-layout--2026-12-14).
-The new layout has not run in Play mode; further navigation/comparison runs await
-user instruction. Previous acceptance results apply to the earlier arrangement.
+The agent did not run this layout in Play mode. The user later supplied a manual
+heuristic screenshot and requested the right-side edit above. Previous accepted
+trials apply to the original arrangement; the initial clearance checks do not
+validate the subsequent right-side edit.
 
 ## Planning-time comparison — completed 2026-12-14
 

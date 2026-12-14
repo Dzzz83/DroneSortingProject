@@ -219,6 +219,25 @@ class OccupancyControllerTests(unittest.TestCase):
             publisher.assert_not_called()
 
 
+class HeuristicControllerTests(OccupancyControllerTests):
+    """Exercise shared movement safeguards with the longer heuristic routes."""
+    algorithm = 'heuristic'
+
+    def test_long_route_still_uses_short_ramped_commands_and_stale_input_stops(self):
+        self.node.goal = (4., 7., 3.)
+        self.node.motion_profile = 'ramped'
+        self.node.speed = 2.
+        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        self.assertEqual(self.node.route[-1], self.node.goal)
+        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertEqual(packet['profile'], 'linear_speed_v1')
+        self.assertLess(packet['end']['y'] - packet['start']['y'], .025)
+        self.assertEqual(self.node.update(100.6), 'occupancy_unavailable')
+        stop = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertTrue(stop['stop'])
+
+
 class DStarControllerTests(OccupancyControllerTests):
     """Run the existing command-boundary regressions through D* Lite too."""
     algorithm = 'dstar_lite'

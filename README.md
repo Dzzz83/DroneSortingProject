@@ -23,6 +23,10 @@ They are not camera/LiDAR measurements. The initial rolling grid is 8 × 8 × 6 
 with 0.25 m cells (32 × 32 × 24), requested at 10 Hz. ROS retains static map
 knowledge for search; immediate motion requires fresh free-space coverage of the
 whole loaded stopping sweep. Fixed heading and separate axial legs simplify flight.
+The heuristic extends clear forward legs up to 4 m, bounded by the destination
+and current loaded clearance. Its 0.25 m probe increment remains the lateral
+bypass step, so opening detection still uses short decisions. All planners use
+the shared acceleration/braking and stop-before-turn controller.
 
 ## Setup and commands
 
@@ -124,10 +128,16 @@ is a ceiling, default 0.4 m/s and maximum 2 m/s; try
 Short legs and delayed updates can keep actual speed lower. Emergency stops still
 cancel immediately. See [verification](docs/verification.md) for acceptance status.
 
-The yard now has three staggered cargo groups across the middle route. The revised
-layout passed Edit-mode reference and loaded-clearance checks; no navigation demo
-has run on it yet. Earlier physical and planning-time results use the previous
-obstacle arrangement. See [layout verification](docs/verification.md#staggered-yard-layout--2026-12-14).
+The yard now has three staggered cargo groups plus a forklift and pallet cargo
+moved into the right corridor. Dashboard maps match the saved scene. The first
+staggered arrangement passed Edit-mode clearance checks; the later right-side
+changes now have one accepted longer-leg heuristic run: 167.494 s loaded duration,
+1.643 m/s peak, zero observed contacts or detachment. See
+[heuristic verification](docs/verification.md#longer-safe-heuristic-legs--2026-12-14).
+Earlier accepted physical and planning-time results use the original obstacle
+arrangement. See
+[layout verification](docs/verification.md#right-side-cargo-relocation--2026-12-14)
+and [manual comparison commands](docs/operations.md#manual-dashboard-comparison).
 
 D* Lite retains grid search costs while repairing changed observed-space edges.
 It shares A*'s local-goal selector and the same loaded-sweep/trajectory safeguards.

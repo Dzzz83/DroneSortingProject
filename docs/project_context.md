@@ -2,11 +2,16 @@
 
 Start with [HANDOFF](HANDOFF.md), [PLAN](PLAN.md) and [CLEANUP_PLAN](CLEANUP_PLAN.md).
 Source defines behavior; [verification](verification.md) defines measured results.
-The yard now uses three staggered cargo groups. Edit-mode scene/loaded-clearance
-checks passed; no navigation run has tested the rearranged scene. The physical
-and timing results below refer to the previous obstacle layout.
+The yard now uses three staggered cargo groups plus unused forklift/pallet cargo
+relocated to the right corridor. Dashboard maps match this final layout. Only
+the first staggered arrangement received Edit-mode loaded-clearance checks;
+the later right-side edit initially awaited manual testing. The subsequent
+[longer-leg heuristic trial](verification.md#longer-safe-heuristic-legs--2026-12-14)
+passed on this final layout (167.494 s, 1.643 m/s peak, no contacts/detachment).
+See [current layout status](verification.md#right-side-cargo-relocation--2026-12-14).
+The earlier physical and timing results below refer to the original layout.
 The [initial planning-time comparison](planning-comparison.md) used the current
-warehouse and matching runtime sources: both algorithms made 53 calls; A* used
+warehouse before these scene edits and matching runtime sources: both algorithms made 53 calls; A* used
 742.1 ms total and D* Lite 735.3 ms. Both physical runs passed. The 0.92% difference
 does not establish a reliable speed advantage; no further comparison is active.
 Separate loaded A-to-B runs passed with A* and heuristic. Cleanup and algorithm
@@ -26,6 +31,8 @@ covers smooth travel up to a 2 m/s ceiling and one accepted run per algorithm
 with the dashboard. All three final physical/smoothness runs passed on the same
 runtime source. See [verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
 for results and the lower speeds imposed by short planner legs.
+Heuristic forward legs now extend up to 4 m within observed loaded clearance;
+lateral bypasses retain short decisions. See the longer-leg verification above.
 
 ## Entry points and ownership
 

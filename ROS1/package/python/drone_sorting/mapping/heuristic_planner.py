@@ -7,6 +7,9 @@ from drone_sorting.mapping.local_planner import PlanResult
 
 
 class HeuristicPlanner:
+    # Match the runtime A*/D* Lite local-goal radius. Fresh evidence may allow less.
+    maximum_forward_leg = 4.0
+
     def __init__(self, local_map, envelope, settings):
         self.map = local_map
         self.envelope = envelope
@@ -88,12 +91,30 @@ class HeuristicPlanner:
             remaining = abs(destination[axis] - start[axis])
             forward = endpoint((axis, self.sign), min(self.step, remaining))
         forward_free = clearance.sweep_free(start, forward)
+
+        def forward_route(reason):
+            # Keep the short probe for avoidance decisions, but do not make it
+            # a mandatory braking point in a clear corridor. Every candidate
+            # checks the entire loaded sweep against this observation.
+            distance = math.dist(start, forward)
+            limit = min(self.maximum_forward_leg,
+                        self.sign * (destination[axis] - start[axis]))
+            end = forward
+            while distance < limit:
+                candidate_distance = min(distance + self.step, limit)
+                candidate = endpoint((axis, self.sign), candidate_distance)
+                if not clearance.sweep_free(start, candidate):
+                    break
+                distance = candidate_distance
+                end = candidate
+            return PlanResult('READY', reason, (start, end))
+
         if self.bypass:
             if (forward_free and self.physical is not None
                     and math.dist(self.physical[:2], destination[:2]) > self.best + self.divergence):
                 self.bypass = False
                 self.open_start = None
-                return PlanResult('READY', 'heuristic_divergence_exit', (start, forward))
+                return forward_route('heuristic_divergence_exit')
             if forward_free:
                 if self.open_start is None:
                     self.open_start = self.physical
@@ -101,11 +122,11 @@ class HeuristicPlanner:
                         and math.dist(self.physical[:2], self.open_start[:2]) >= self.opening):
                     self.bypass = False
                     self.open_start = None
-                    return PlanResult('READY', 'heuristic_opening', (start, forward))
+                    return forward_route('heuristic_opening')
             else:
                 self.open_start = None
         elif forward_free:
-            return PlanResult('READY', 'heuristic_forward', (start, forward))
+            return forward_route('heuristic_forward')
         else:
             self.bypass = True
             # Prefer the safe tangent that reduces existing cross-track error.

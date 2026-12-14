@@ -1,5 +1,81 @@
 # Verification and recorded results
 
+## Longer safe heuristic legs — 2026-12-14
+
+The heuristic now extends forward legs up to 4 m within current observed loaded
+clearance and the destination. The 0.25 m increment remains the short forward
+probe and lateral bypass step. Opening/divergence exits can extend forward;
+lateral decisions remain short. Shared controller/STOP/speed safeguards, A*/D*
+Lite sources and the saved scene are unchanged.
+
+107 focused Noetic tests passed: 88 heuristic/planner-clearance/controller/speed/
+trajectory/launch checks, followed by 19 heuristic controller checks. New cases
+cover destination limits, both horizontal axes/signs, observation bounds, loaded
+geometry, occupied/unknown cells between clear endpoints, opening/divergence
+exits, and short ramped commands with stale-input stopping. ROS system Python
+NumPy was 1.17.4; required Pyright reported zero errors/warnings. Three affected
+Python files parsed. The focused same-agent code review found no further issues.
+
+One physical attempt ran on the **current staggered/right-side cargo layout**
+with real fixture-attached load, `algorithm:=heuristic speed:=2.0 dashboard:=true`.
+Evidence: `ROS1/build/milestone2/heuristic-long-legs/heuristic02/`.
+
+| Measurement | Result |
+| --- | --- |
+| Recorder / Unity / physical analyzer / speed analyzer | ARRIVED / exit 0 / exit 0 / exit 0 |
+| Loaded duration, including stopped arrival dwell | 167.494 s |
+| Sampled travel distance | 88.700 m |
+| Peak executor / sampled simulation speed | 1.643 / 1.638 m/s |
+| Contacts / detachment / multi-axis samples | 0 / 0 / 0 |
+| Buffer underruns / executor rejections / profile violations | 0 / 0 / 0 |
+| Final queue / motion | Empty / stopped |
+
+Recorded commands included 2.25 m straight travel between STOPs, demonstrating
+that forward motion is no longer forced to stop every 0.25 m. Runtime/config/scene
+hashes matched the checkout after the run; the saved scene matched its pretrial
+copy. Unity reported zero console errors and no compilation failure during Play.
+Irregular Editor wall-clock sampling produced an apparent 4.745 m/s peak; the
+executor and simulation-clock speeds above are the relevant movement measures.
+
+`heuristic01/` in the same root preserves a startup-only failure: Unity exited
+before creating a physical trace, and both analyzers failed on that missing file.
+It is not a navigation attempt or pass. The retry began after all first-attempt
+processes had exited. No startup cause was established.
+
+This is one accepted run, not repeatability or a matched timing comparison with
+the earlier 310.600 s / 0.548 m/s heuristic result on the original layout. Short
+bypasses still limit speed. No new A*/D* Lite trials or pickup/place ran.
+Task-owned ROS/observer processes exited; ports 11311, 10000 and 10002 were closed.
+The saved warehouse Editor was reopened for the user after the recorded trial.
+
+## Right-side cargo relocation — 2026-12-14
+
+After the first staggered arrangement, the user's manual screenshot showed the
+heuristic following the open right corridor. No independent trace or timing
+summary was supplied for that manual run. The user requested moving unused
+obstacles to the right, with no tests or demos, followed by a dashboard-map update.
+
+The existing parked forklift visual root moved from Unity `(14,0,77)` to
+`(43,0,87)`; its collision proxy received the same `(29,0,10)` translation.
+The palletised cargo and supporting pallet objects around Unity `(15,0,99)` moved
+`(30,0,0)`, ending around `(45,0,99)`. Coordinates are metres, Y up. All 20 visual
+and collision transforms moved together. The focused scene-diff review found
+21 changed serialized lines, all existing transform positions/position overrides.
+No objects, collider dimensions, planner settings or start/goal markers changed.
+
+The intended spaces beside neighboring groups are approximately 4.4 and 5.2 m
+wide, based on collider footprints. **At relocation, no loaded-clearance or
+navigation test ran**, as requested. The earlier eight-leg check below covers only
+the first staggered arrangement and must not be reused for the right-side layout.
+
+Both dashboard exports were then regenerated from the saved scene and confirmed
+byte-identical valid JSON. Revision:
+`6c245f8733cf1829b7eb3552be6f8a765aaadb7de97cf3dd78ae25b4d1169b12`.
+The temporary relocation script was removed. The scene restore point is ignored
+at `ROS1/build/milestone2/course-layout/TwoWarehouseDelivery.before-right-cargo.unity`.
+The later longer-leg heuristic trial above passed on this layout. Historical
+accepted runs below refer to the original arrangement, before both scene edits.
+
 ## Staggered yard layout — 2026-12-14
 
 The existing yard cargo was rearranged to make the middle course more demanding.
@@ -89,7 +165,8 @@ required dwell; goal error was about 0.000000048 m from float32 altitude. Physic
 sample counts were 8,948 / 23,455 / 9,174 respectively. Source hashes matched the
 checkout and each other after all runs; `completion.json` records this check.
 
-Short legs limit attainable speed. The heuristic deliberately chooses 0.25 m
+These runs predate the longer-leg heuristic improvement recorded above.
+Short legs limit attainable speed. The heuristic then deliberately chose 0.25 m
 steps and must normally accelerate/brake within each one, giving a roughly
 0.548 m/s peak. Its new run took longer than the older 234.562 s constant-speed
 example below. Increasing a ceiling does not remove this planner limitation.
