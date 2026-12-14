@@ -8,21 +8,24 @@ public class PackageActionBridge : MonoBehaviour
 {
     private ROSConnection ros;
     private PackageHandling packageHandling;
+	private DroneHeadingVisual headingVisual; // visual heading data
 
     private string lastAction = "";
     private bool processingAction;
 
     public void ResetForTrial()
-    {
-        StopAllCoroutines();
-        lastAction = "";
-        processingAction = false;
-    }
+	{
+		StopAllCoroutines();
+		lastAction = "";
+		processingAction = false;
+		headingVisual?.ResetImmediate();
+	}
 
     private void Start()
     {
         packageHandling =
             GetComponent<PackageHandling>();
+		headingVisual = GetComponent<DroneHeadingVisual>();
 
         if (packageHandling == null)
         {
@@ -81,9 +84,9 @@ public class PackageActionBridge : MonoBehaviour
             StartCoroutine(HandlePickup());
         }
         else if (action == "DROP")
-        {
-            HandleDrop();
-        }
+		{
+			StartCoroutine(HandleDrop());
+		}
         else
         {
             Debug.LogWarning(
@@ -92,95 +95,76 @@ public class PackageActionBridge : MonoBehaviour
             );
         }
     }
-
+	
+	// Always align first and always release the lock in finally
     private IEnumerator HandlePickup()
-    {
-        processingAction = true;
+	{
+		processingAction = true;
+		try
+		{
+			if (headingVisual != null)
+				yield return headingVisual.AlignToRootAndWait();
 
-        Debug.Log(
-            "Starting physical package pickup."
-        );
+			Debug.Log("Starting physical package pickup.");
 
-        bool started =
-            packageHandling.PickUpPackage();
+			bool started = packageHandling.PickUpPackage();
+			if (!started)
+			{
+				Debug.LogError("Pickup could not start. PackageHandling status: " + packageHandling.Status);
+				yield break;
+			}
 
-        if (!started)
-        {
-            Debug.LogError(
-                "Pickup could not start. " +
-                "PackageHandling status: " +
-                packageHandling.Status
-            );
+			yield return new WaitUntil(() => !packageHandling.IsBusy);
 
-            processingAction = false;
-            yield break;
-        }
+			if (!packageHandling.HasPackage)
+			{
+				Debug.LogError("Pickup finished but no package was attached. Status: " + packageHandling.Status);
+				yield break;
+			}
 
-        yield return new WaitUntil(
-            () => !packageHandling.IsBusy
-        );
+			Debug.Log("Physical pickup completed.");
+			PublishStatus("PICKUP_DONE");
+		}
+		finally
+		{
+			headingVisual?.ReleaseAlignmentLock();
+			processingAction = false;
+		}
+	}
 
-        if (!packageHandling.HasPackage)
-        {
-            Debug.LogError(
-                "Pickup finished but no package " +
-                "was attached. Status: " +
-                packageHandling.Status
-            );
+	// Always align first and always release the lock in finally
+    private IEnumerator HandleDrop()
+	{
+		processingAction = true;
+		try
+		{
+			if (headingVisual != null)
+				yield return headingVisual.AlignToRootAndWait();
 
-            processingAction = false;
-            yield break;
-        }
+			Debug.Log("Starting physical package drop.");
 
-        Debug.Log(
-            "Physical pickup completed."
-        );
+			bool dropped = packageHandling.DropPackage();
+			if (!dropped)
+			{
+				Debug.LogError("Drop failed. PackageHandling status: " + packageHandling.Status);
+				yield break;
+			}
 
-        PublishStatus("PICKUP_DONE");
-        processingAction = false;
-    }
+			if (packageHandling.HasPackage)
+			{
+				Debug.LogError("Drop returned successfully but the drone still has a package.");
+				yield break;
+			}
 
-    private void HandleDrop()
-    {
-        processingAction = true;
-
-        Debug.Log(
-            "Starting physical package drop."
-        );
-
-        bool dropped =
-            packageHandling.DropPackage();
-
-        if (!dropped)
-        {
-            Debug.LogError(
-                "Drop failed. " +
-                "PackageHandling status: " +
-                packageHandling.Status
-            );
-
-            processingAction = false;
-            return;
-        }
-
-        if (packageHandling.HasPackage)
-        {
-            Debug.LogError(
-                "Drop returned successfully but " +
-                "the drone still has a package."
-            );
-
-            processingAction = false;
-            return;
-        }
-
-        Debug.Log(
-            "Physical drop completed."
-        );
-
-        PublishStatus("DROP_DONE");
-        processingAction = false;
-    }
+			Debug.Log("Physical drop completed.");
+			PublishStatus("DROP_DONE");
+		}
+		finally
+		{
+			headingVisual?.ReleaseAlignmentLock();
+			processingAction = false;
+		}
+	}
 
     private void PublishStatus(string status)
     {
