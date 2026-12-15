@@ -1,12 +1,55 @@
 # A* and D* Lite planning-time comparison
 
-## Results — 2026-12-14
+## Latest manual comparison — 2026-12-14
+
+The user's latest manual runs logged ARRIVED for A*, D* Lite and heuristic.
+A* and D* Lite launch logs confirm `speed:=2.0 dashboard:=true` in both runs.
+
+| Measurement | A* | D* Lite |
+| --- | ---: | ---: |
+| Complete planning calls | 65 | 58 |
+| Total planning time | 773.943 ms | 715.588 ms |
+| Average per call | 11.907 ms | 12.338 ms |
+| Maximum call time | 30.282 ms | 30.802 ms |
+| READY / HOLD / FAILED | 65 / 0 / 0 | 58 / 0 / 0 |
+| First MOVING log → ARRIVED log | 131.916 s | 127.235 s |
+
+D* Lite used **58.355 ms (7.54%) less total planning time**, with seven fewer
+calls. Its average call was **3.62% slower**, so this pair does not show faster
+individual planning calls. The logged movement interval was 4.681 s shorter;
+that difference cannot be attributed solely to the 58 ms planning-time saving.
+Different routes, local goals and update timing can affect both quantities.
+
+The measurements were computed from `Planning call:` records in each run's
+`motion_controller-4.log`. Call numbers were consecutive from 1 through the
+reported count, algorithms were consistent, and all records matched `rosout.log`.
+The raw logs are local under `~/.ros/log/`:
+
+- A*: `1f55b78a-f7d6-11f1-8104-c03c5952f70b/` (launch 22:50 local time).
+- D* Lite: `9eb1ea76-f7d6-11f1-a8ae-c03c5952f70b/` (launch 22:54 local time).
+- Heuristic: `f78c7684-f7d6-11f1-99f2-c03c5952f70b/` (launch 22:56 local time).
+
+For context, heuristic made 135 calls, using 86.113 ms total, 0.638 ms average
+and 1.192 ms maximum; all calls were READY. Its first-MOVING-to-ARRIVED interval
+was 185.854 s. Low planning cost does not imply short travel time.
+
+These are manual-run log measurements, not independent physical acceptance.
+No saved final `planning_metrics` status was used to cross-check cumulative
+totals, and the full summary analyzer was not run for these manual sessions.
+No same-run source/scene hashes or independent physical traces were inspected.
+The intervals above exclude startup and do not include a verified stopped dwell;
+they must not be called loaded physical durations. One run per algorithm does
+not establish repeatability or a reliable performance ranking. No new runs or
+runtime changes were made while analyzing these logs.
+
+## Initial accepted results — 2026-12-14
 
 These runs used the obstacle arrangement before the later
 [staggered-yard edit](verification.md#staggered-yard-layout--2026-12-14). The
-rearranged scene has not been run; these timings do not evaluate its difficulty.
+timings below do not evaluate the rearranged scene's difficulty. The latest
+manual comparison above is separate from this original-layout acceptance pair.
 
-Both algorithms completed the current Unity warehouse course safely. Their total
+Both algorithms completed the original Unity warehouse course safely. Their total
 planning times were nearly equal: D* Lite used **735.3 ms**, compared with
 **742.1 ms** for A*. D* Lite used 6.85 ms (0.92%) less planning time in these runs.
 One run per algorithm does not establish a reliable speed advantage.

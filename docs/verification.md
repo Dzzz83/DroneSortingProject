@@ -1,5 +1,22 @@
 # Verification and recorded results
 
+## Latest manual planning comparison — 2026-12-14
+
+The user's manual A*, D* Lite and heuristic runs all logged ARRIVED. The
+[comparison report](planning-comparison.md#latest-manual-comparison--2026-12-14)
+owns full results and raw log locations. A* used 773.943 ms across 65 planning
+calls; D* Lite used 715.588 ms across 58 calls, 7.54% less total time. D* Lite's
+average call was 3.62% slower. All calls were READY, consecutive call numbers
+were checked, and controller records matched `rosout.log` for each run.
+
+A*/D* Lite launch logs both used `speed:=2.0 dashboard:=true`. Their intervals
+from first MOVING to ARRIVED log were 131.916/127.235 s. These are controller-log
+intervals, not independently verified loaded durations or stopped-arrival dwell.
+No physical acceptance, cumulative-status cross-check or same-run hash validation
+was performed for these manual sessions. The earlier accepted trials below
+remain separate. No new runtime checks or navigation sessions ran for this
+documentation update; a single pair does not establish a reliable ranking.
+
 ## Longer safe heuristic legs — 2026-12-14
 
 The heuristic now extends forward legs up to 4 m within current observed loaded

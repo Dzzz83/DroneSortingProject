@@ -41,14 +41,24 @@ mkdir -p ROS1/build/milestone2/verification
 distrobox enter --name ros-noetic -- bash ROS1/scripts/internal/build_workspace.sh "$PWD" "$PWD/ROS1/build/linux-camera-workspace" "$PWD/ROS1/build/ROS-TCP-Endpoint" "$PWD/ROS1/build/milestone2/verification"
 ```
 
-Start the single supported workflow:
+From the repository root, run one command at a time:
+
+**A***
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=astar dashboard:=true speed:=0.6
-# Or start a fresh run with the rule-based occupancy planner:
-bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic dashboard:=true speed:=0.6
-# Or use incremental grid replanning:
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite dashboard:=true speed:=0.6
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
+```
+
+**D* Lite**
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+```
+
+**Heuristic**
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
 ```
 
 For calling Unity (running in host OS) from a Distrobox container, use the following prefix:
@@ -60,7 +70,8 @@ sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=</path/to/python3>
 sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=/home/hungg/.pyenv/versions/3.11.9/bin/python3
 ```
 
-Open `Unity` in the pinned Editor, open `TwoWarehouseDelivery` and press Play.
+Open [the dashboard](http://localhost:10002), then open `TwoWarehouseDelivery`
+in the pinned Unity Editor and press Play.
 The loaded fixture closes the jaws and attaches the package before publishing
 occupancy. Do not manually steer or reset during a measured run. Stop Play and
 press Ctrl+C in the ROS terminal to stop the graph. Use a fresh graph/Play session
@@ -113,9 +124,11 @@ do not implement the scoped contact permissions required for visual pickup/place
 Route-planning calls publish cumulative timing totals and log each call's duration
 and result. See [runtime output](docs/operations.md#runtime-output) for the timing
 boundary and `ROS1/tools/analyze_planning_trial.py` summary command.
-The [initial warehouse planning-time comparison](docs/planning-comparison.md)
-records two accepted runs: A* used 742.1 ms total and D* Lite 735.3 ms, a 0.92%
-difference that does not establish a reliable speed advantage.
+The [latest manual planning comparison](docs/planning-comparison.md#latest-manual-comparison--2026-12-14)
+records A* at 773.943 ms total and D* Lite at 715.588 ms: 7.54% less total
+planning time for D* Lite, with fewer calls but a slower average call. Both
+logged ARRIVED; these manual logs do not establish physical acceptance or a
+reliable performance ranking. The report also retains the earlier accepted pair.
 
 Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic

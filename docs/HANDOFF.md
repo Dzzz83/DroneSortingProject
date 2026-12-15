@@ -2,6 +2,23 @@
 
 ## Resume here — 2026-12-14
 
+Latest task: documented the user's three manual runs and compared A*/D* Lite
+planning logs. D* Lite used 715.588 ms over 58 calls versus A* 773.943 ms over
+65 calls: 7.54% less total planning time, but 3.62% slower average calls.
+First-MOVING-to-ARRIVED log intervals were 127.235/131.916 s respectively.
+All three algorithms logged ARRIVED; no independent physical acceptance or
+same-run source/scene hash validation was performed for these manual sessions.
+See [latest comparison](planning-comparison.md#latest-manual-comparison--2026-12-14)
+for the table, log locations, checks and limits. This is one pair, not proof of
+a reliable D* Lite advantage. Earlier acceptance results below remain separate.
+
+Documentation-only update on `feat/milestone2`, starting clean at `f3bf68e`.
+No new run, tuning, merge, commit or push was performed. Live ROS/Unity state was
+not inspected or changed; the user owns any current manual sessions. No further
+comparison campaign is active.
+
+## Previous completed task — longer safe heuristic legs
+
 Longer safe heuristic legs are implemented and verified. Clear forward legs
 extend up to 4 m within observed loaded clearance and the destination; lateral
 bypasses remain short for opening detection. A*/D* Lite, shared controller/speed

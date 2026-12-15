@@ -1,5 +1,14 @@
 # Selectable occupancy navigation
 
+## Manual planning measurements — documented 2026-12-14
+
+The user's latest manual logs were analyzed and documented. D* Lite used 7.54%
+less total planning time than A* (715.588 versus 773.943 ms), with fewer calls
+and a 3.62% slower average call. Both logged ARRIVED. See
+[latest comparison](planning-comparison.md#latest-manual-comparison--2026-12-14).
+This is log evidence, without independent physical acceptance for those sessions;
+it does not establish repeatability. No new runs or implementation are active.
+
 ## Longer safe heuristic legs — 2026-12-14
 
 The user authorized this focused plan and its execution:

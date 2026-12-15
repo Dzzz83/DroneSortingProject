@@ -2,6 +2,10 @@
 
 Start with [HANDOFF](HANDOFF.md), [PLAN](PLAN.md) and [CLEANUP_PLAN](CLEANUP_PLAN.md).
 Source defines behavior; [verification](verification.md) defines measured results.
+The [latest manual comparison](planning-comparison.md#latest-manual-comparison--2026-12-14)
+found D* Lite used 7.54% less total planning time than A* (715.588/773.943 ms),
+with fewer calls but a slower average call. Both logged ARRIVED; this is manual
+log evidence without independent physical acceptance or a repeatability claim.
 The yard now uses three staggered cargo groups plus unused forklift/pallet cargo
 relocated to the right corridor. Dashboard maps match this final layout. Only
 the first staggered arrangement received Edit-mode loaded-clearance checks;
@@ -10,7 +14,7 @@ the later right-side edit initially awaited manual testing. The subsequent
 passed on this final layout (167.494 s, 1.643 m/s peak, no contacts/detachment).
 See [current layout status](verification.md#right-side-cargo-relocation--2026-12-14).
 The earlier physical and timing results below refer to the original layout.
-The [initial planning-time comparison](planning-comparison.md) used the current
+The [initial planning-time comparison](planning-comparison.md#initial-accepted-results--2026-12-14) used the current
 warehouse before these scene edits and matching runtime sources: both algorithms made 53 calls; A* used
 742.1 ms total and D* Lite 735.3 ms. Both physical runs passed. The 0.92% difference
 does not establish a reliable speed advantage; no further comparison is active.
