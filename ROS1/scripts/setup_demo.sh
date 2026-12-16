@@ -14,7 +14,7 @@ case "${1:-}" in
 esac
 [[ $# -le 1 ]] || fail 'Expected at most one option.'
 [[ "$(uname -s)" == Linux ]] || fail 'Linux is required.'
-grep -qi microsoft /proc/version && fail 'This setup targets host Linux, not WSL.'
+# grep -qi microsoft /proc/version && fail 'This setup targets host Linux, not WSL.'
 for tool in git flock sha256sum python3; do
     command -v "$tool" >/dev/null || fail "Missing command: $tool"
 done

@@ -6,7 +6,7 @@ ENDPOINT_SOURCE="${ROS_TCP_ENDPOINT_SOURCE:-$PROJECT_ROOT/ROS1/build/ROS-TCP-End
 DETECTOR_PYTHON="${DETECTOR_PYTHON:-$PROJECT_ROOT/ROS1/build/detector-venv/bin/python}"
 DETECTOR_WEIGHTS="${DETECTOR_WEIGHTS:-$PROJECT_ROOT/ROS1/models/package_detector.pt}"
 DETECTOR_DEVICE="${DETECTOR_DEVICE:-cpu}"
-ROS_CONTAINER="${ROS_CONTAINER:-ros-noetic}"
+ROS_CONTAINER="${ROS_CONTAINER:-}"
 ROS_RUNNER=(bash)
 
 select_ros_environment() {
@@ -19,6 +19,18 @@ select_ros_environment() {
     fi
     [[ "${ROS_ENVIRONMENT:-auto}" != native ]] || fail 'Native ROS Noetic is missing.'
     command -v distrobox >/dev/null || fail 'Install ROS Noetic or Distrobox; see README Linux setup.'
+    if [[ -z "$ROS_CONTAINER" ]]; then
+        local containers candidate
+        containers="$(distrobox list --no-color | awk -F'|' 'NR > 1 { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2 }')" ||
+            fail 'Failed to list Distrobox containers.'
+        for candidate in ros-noetic noetic; do
+            if grep -Fxq "$candidate" <<< "$containers"; then
+                ROS_CONTAINER="$candidate"
+                break
+            fi
+        done
+        [[ -n "$ROS_CONTAINER" ]] || fail 'No Distrobox container named "ros-noetic" or "noetic" found; set ROS_CONTAINER explicitly.'
+    fi
     ROS_RUNNER=(distrobox enter --name "$ROS_CONTAINER" -- bash)
 }
 

@@ -11,6 +11,9 @@
 [attr]unity-json        eol=lf linguist-language=json
 [attr]unity-yaml        merge=unityyamlmerge eol=lf linguist-language=yaml
 
+# Default all text files to LF across OSes (binary/LFS rules below override with -text)
+*                       text=auto eol=lf
+
 # Optionally collapse Unity YAML files on GitHub diffs
 # [attr]unity-yaml        merge=unityyamlmerge text linguist-language=yaml linguist-generated
 
@@ -178,3 +181,13 @@ Unity/Assets/UnityWarehouseSceneHDRP/**/*.exr -filter -diff -merge -text
 Unity/Assets/UnityWarehouseSceneHDRP/**/*.tga -filter -diff -merge -text
 Unity/Assets/UnityWarehouseSceneHDRP/**/*.tif -filter -diff -merge -text
 "Unity/Assets/TextMesh Pro/Fonts/LiberationSans.ttf" -filter -diff -merge -text
+
+# Explicit LF for Linux/ROS files and binary markers for non-LFS ROS assets
+*.sh                    text eol=lf
+*.py                    text eol=lf
+*.launch                text eol=lf
+*.yaml                  text eol=lf
+*.yml                   text eol=lf
+*.sha256                text eol=lf
+*.pt                    binary
+*.woff2                 binary
