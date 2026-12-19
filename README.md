@@ -10,9 +10,12 @@ collision observations and package mechanics. Unity never supplies a route.
 The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 The current workflow starts with a package physically attached by fixture setup
 and performs loaded A-to-B navigation. All four modes share a constant-speed
-executor that can turn at any horizontal angle. PPO generates diagonal routes.
-A*, D* Lite and heuristic still generate axial legs until their search upgrades.
-See the [shared motion checks](docs/verification.md#checkpoint-2-shared-motion)
+executor that can turn at any horizontal angle. A* and D* Lite search eight
+directions and shorten routes using clear straight lines. PPO steers directly.
+The heuristic steers toward the destination and steps around obstacles on a
+chosen side. See the [heuristic run](docs/verification.md#checkpoint-4-rule-based-avoidance),
+[grid planner comparison](docs/verification.md#checkpoint-3-grid-planners),
+[shared motion checks](docs/verification.md#checkpoint-2-shared-motion)
 and [earlier four-mode baselines](docs/verification.md#checkpoint-1-local-baselines).
 
 Autonomous pickup and drop-off remain future work. Those phases will use the
@@ -24,7 +27,7 @@ They are not camera/LiDAR measurements. The initial rolling grid is 8 × 8 × 6 
 with 0.25 m cells (32 × 32 × 24), requested at 10 Hz. ROS retains static map
 knowledge for search; immediate motion requires fresh free-space coverage of the
 whole loaded stopping sweep. Vehicle orientation stays fixed during travel.
-The heuristic extends clear forward legs up to 4 m, bounded by the destination
+The heuristic extends clear legs along the goal bearing up to 4 m, bounded by the destination
 and current loaded clearance. Its 0.25 m probe increment remains the lateral
 bypass step, so opening detection still uses short decisions. All four modes use
 the same movement publisher and fresh loaded clearance checks.
@@ -153,7 +156,7 @@ do not implement the scoped contact permissions required for visual pickup/place
 Route-planning calls publish cumulative timing totals and log each call's duration
 and result. See [runtime output](docs/operations.md#runtime-output) for the timing
 boundary and `ROS1/tools/analyze_planning_trial.py` summary command.
-The [latest manual planning comparison](docs/planning-comparison.md#latest-manual-comparison--2026-12-14)
+The [earlier manual planning comparison](docs/planning-comparison.md#latest-manual-comparison--2026-12-14)
 records A* at 773.943 ms total and D* Lite at 715.588 ms: 7.54% less total
 planning time for D* Lite, with fewer calls but a slower average call. Both
 logged ARRIVED; these manual logs do not establish physical acceptance or a
@@ -174,7 +177,7 @@ Use matching ROS and Unity sources. Older executors report
 The yard now has three staggered cargo groups plus a forklift and pallet cargo
 moved into the right corridor. Dashboard maps match the saved scene. The first
 staggered arrangement passed Edit-mode clearance checks; the later right-side
-changes now have one accepted longer-leg heuristic run: 167.494 s loaded duration,
+changes were tested with the earlier axial heuristic at 167.494 s loaded duration,
 1.643 m/s peak, zero observed contacts or detachment. See
 [heuristic verification](docs/verification.md#longer-safe-heuristic-legs--2026-12-14).
 Earlier accepted physical and planning-time results use the original obstacle

@@ -8,8 +8,10 @@ The dashboard is optional. See [operations](operations.md) for launch commands.
 [Checkpoint 1](verification.md#checkpoint-1-local-baselines) added PPO as a
 fourth startup mode. All four passed loaded baseline trials at 0.4 m/s.
 [Checkpoint 2](PLAN.md#2-share-constant-speed-movement-and-loaded-clearance)
-shares constant-speed steering across all modes. Only PPO currently generates
-diagonals. See [motion verification](verification.md#checkpoint-2-shared-motion).
+shares constant-speed steering across all modes. [Checkpoint 3](PLAN.md#3-upgrade-a-and-d-lite)
+adds diagonal search and level shortcuts to A* and D* Lite. PPO also steers
+diagonally. [Checkpoint 4](PLAN.md#4-upgrade-rule-based-avoidance) adds
+goal-relative steering to the heuristic. See [grid verification](verification.md#checkpoint-3-grid-planners).
 
 See [verification](verification.md) for course revisions and earlier results,
 [planning comparison](planning-comparison.md) for timing limits and
@@ -23,8 +25,8 @@ See [verification](verification.md) for course revisions and earlier results,
 | TCP endpoint | `ROS1/package/nodes/unity_endpoint.py`, `python/drone_sorting/interfaces/endpoint.py` |
 | Occupancy decode/memory | `ROS1/package/python/drone_sorting/mapping/occupancy.py` |
 | Clearance/search/goals | `mapping/clearance.py`, `local_planner.py`, `local_goals.py` |
-| Incremental grid route search | `mapping/dstar_lite.py`; shared connectors in `mapping/grid_geometry.py`, same local-goal wrapper as A* |
-| Occupancy heuristic | `mapping/heuristic_planner.py`; axial corridor/bypass decisions without A* |
+| Incremental grid route search | `mapping/dstar_lite.py`; shared neighbors, octile costs, connectors and shortcuts in `mapping/grid_geometry.py`, same local-goal wrapper as A* |
+| Occupancy heuristic | `mapping/heuristic_planner.py`; goal bearing and latched bypass decisions without graph search |
 | Experimental PPO | `mapping/ppo_planner.py`, `ROS1/package/models/ppo_avoidance.onnx`, [setup](../README.md#setup-and-commands) |
 | PPO training and evaluation | `Unity/Assets/PPO/`, `Training/ppo_avoidance/`, optional Windows ROS container in `ROS1/docker/` |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py` |

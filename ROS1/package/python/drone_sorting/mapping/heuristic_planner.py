@@ -1,4 +1,4 @@
-"""Stateful axial wall bypass using occupancy corridors, without graph search."""
+"""Goal-relative wall bypass using occupancy corridors, without graph search."""
 import math
 from types import SimpleNamespace
 
@@ -22,9 +22,9 @@ class HeuristicPlanner:
 
     def reset(self):
         self.destination = None
-        self.axis = None
-        self.sign = 1
-        self.side = -1  # RIGHT of a +Y leg is +X; see lateral_direction.
+        self.origin = None
+        self.right = None
+        self.side = 1  # Prefer right on a tie.
         self.bypass = False
         self.open_start = None
         self.best = math.inf
@@ -35,11 +35,13 @@ class HeuristicPlanner:
 
     def pause(self):
         self.last_time = None
+        self.open_start = None
 
     def observe(self, physical, destination, now):
         if self.destination != destination:
             self.reset()
             self.destination = destination
+            self.origin = physical
         self.physical = physical
         distance = math.dist(physical[:2], destination[:2])
         if distance <= self.best - .5:
@@ -56,11 +58,40 @@ class HeuristicPlanner:
             self.bypass = True
             self.open_start = None
 
-    def lateral_direction(self):
-        # RIGHT: +X for +Y, -Y for +X. LEFT is the opposite.
-        if self.axis is None:
-            raise ValueError('Bypass axis has not been selected')
-        return (1 - self.axis, self.sign * self.side * (1 if self.axis == 0 else -1))
+    def _preferred_side(self, start, destination):
+        """Reduce signed cross-track error from the original start-to-goal line."""
+        if self.origin is None:
+            return 1
+        dx = destination[0] - self.origin[0]
+        dy = destination[1] - self.origin[1]
+        length = math.hypot(dx, dy)
+        if not length:
+            return 1
+        offset = ((start[0] - self.origin[0]) * dy - (start[1] - self.origin[1]) * dx) / length
+        return -1 if offset >= self.step else 1
+
+    def _opening_confirmed(self):
+        if self.physical is None or self.right is None:
+            return False
+        if self.open_start is None:
+            self.open_start = self.physical
+        # Only displacement along the latched tangent counts, never commands
+        # waiting in the queue, forward drift or travel in the opposite direction.
+        lateral = sum((self.physical[i] - self.open_start[i]) * self.right[i] for i in range(2))
+        return self.side * lateral >= self.opening
+
+    def _bypass_step(self, start, side, clearance):
+        if self.right is None:
+            return None
+        x, y = self.right
+        # A perpendicular step can point into a flat wall at oblique incidence.
+        # Also try its dominant component along the voxel face on that side.
+        tangent = (math.copysign(1., x), 0.) if abs(x) >= abs(y) else (0., math.copysign(1., y))
+        for dx, dy in ((x, y), tangent):
+            end = (start[0] + side * self.step * dx, start[1] + side * self.step * dy, start[2])
+            if clearance.sweep_free(start, end):
+                return end
+        return None
 
     def plan(self, start, destination, now, evidence):
         if self.recoveries >= self.limit:
@@ -72,82 +103,59 @@ class HeuristicPlanner:
         clearance = ObservedClearance(view, self.envelope, current)
         if not clearance.volume_free(start):
             return PlanResult('HOLD', 'start_envelope_not_observed_free')
-        if not self.bypass:
-            delta = [destination[i] - start[i] for i in range(2)]
-            self.axis = 1 if abs(delta[1]) >= abs(delta[0]) else 0
-            self.sign = 1 if delta[self.axis] >= 0 else -1
-        axis = self.axis
-        if axis is None:
+        dx, dy = destination[0] - start[0], destination[1] - start[1]
+        remaining = math.hypot(dx, dy)
+        if not remaining or destination[2] != start[2]:
             return PlanResult('HOLD', 'heuristic_direction_unavailable')
+        heading = (dx / remaining, dy / remaining)
+        if not self.bypass or self.right is None:
+            # In ROS XY, right of +Y is +X. Freeze this frame during a bypass.
+            self.right = (heading[1], -heading[0])
 
-        def endpoint(direction, distance):
-            index, sign = direction
-            point = list(start)
-            point[index] += sign * distance
-            return tuple(point)
+        def endpoint(distance):
+            if distance >= remaining:
+                return destination
+            return (start[0] + distance * heading[0], start[1] + distance * heading[1], start[2])
 
-        forward = endpoint((axis, self.sign), self.step)
-        if not self.bypass:
-            remaining = abs(destination[axis] - start[axis])
-            forward = endpoint((axis, self.sign), min(self.step, remaining))
-        forward_free = clearance.sweep_free(start, forward)
+        distance = min(self.step, remaining)
+        forward = endpoint(distance)
+        if clearance.sweep_free(start, forward):
+            reason = 'heuristic_forward'
+            if self.bypass and remaining > self.step:
+                if (self.physical is not None
+                        and math.dist(self.physical[:2], destination[:2]) > self.best + self.divergence):
+                    reason = 'heuristic_divergence_exit'
+                elif self._opening_confirmed():
+                    reason = 'heuristic_opening'
+                else:
+                    return self._lateral_route(start, clearance)
 
-        def forward_route(reason):
-            # Keep the short probe for avoidance decisions, but do not make it
-            # a mandatory braking point in a clear corridor. Every candidate
-            # checks the entire loaded sweep against this observation.
-            distance = math.dist(start, forward)
-            limit = min(self.maximum_forward_leg,
-                        self.sign * (destination[axis] - start[axis]))
-            end = forward
+            self.bypass = False
+            self.open_start = None
+            limit = min(self.maximum_forward_leg, remaining)
             while distance < limit:
-                candidate_distance = min(distance + self.step, limit)
-                candidate = endpoint((axis, self.sign), candidate_distance)
+                distance = min(distance + self.step, limit)
+                candidate = endpoint(distance)
                 if not clearance.sweep_free(start, candidate):
                     break
-                distance = candidate_distance
-                end = candidate
-            return PlanResult('READY', reason, (start, end))
+                forward = candidate
+            return PlanResult('READY', reason, (start, forward))
 
-        if self.bypass:
-            if (forward_free and self.physical is not None
-                    and math.dist(self.physical[:2], destination[:2]) > self.best + self.divergence):
-                self.bypass = False
-                self.open_start = None
-                return forward_route('heuristic_divergence_exit')
-            if forward_free:
-                if self.open_start is None:
-                    self.open_start = self.physical
-                if (self.physical is not None and self.open_start is not None
-                        and math.dist(self.physical[:2], self.open_start[:2]) >= self.opening):
-                    self.bypass = False
-                    self.open_start = None
-                    return forward_route('heuristic_opening')
-            else:
-                self.open_start = None
-        elif forward_free:
-            return forward_route('heuristic_forward')
-        else:
+        self.open_start = None
+        if not self.bypass:
             self.bypass = True
-            # Prefer the safe tangent that reduces existing cross-track error.
-            # Equal alignment retains the historical RIGHT preference.
-            side_axis = 1 - axis
-            delta = destination[side_axis] - start[side_axis]
-            if abs(delta) >= self.step:
-                toward = 1 if delta > 0 else -1
-                candidate = endpoint((side_axis, toward), self.step)
-                if clearance.sweep_free(start, candidate):
-                    self.side = toward * self.sign * (1 if axis == 0 else -1)
+            if not self.recoveries:
+                self.side = self._preferred_side(start, destination)
+        return self._lateral_route(start, clearance)
 
-        lateral = endpoint(self.lateral_direction(), self.step)
-        if clearance.sweep_free(start, lateral):
+    def _lateral_route(self, start, clearance):
+        lateral = self._bypass_step(start, self.side, clearance)
+        if lateral is not None:
             return PlanResult('READY', 'heuristic_bypass', (start, lateral))
-        # Switch once at a blocked side; persistent traps are bounded by recovery.
-        opposite = list(lateral)
-        index = 1 - axis
-        opposite[index] = 2 * start[index] - lateral[index]
-        if not self.recoveries and clearance.sweep_free(start, tuple(opposite)):
-            self.side *= -1
-            self.open_start = None
-            return PlanResult('READY', 'heuristic_alternative', (start, tuple(opposite)))
+        if not self.recoveries:
+            opposite = self._bypass_step(start, -self.side, clearance)
+            if opposite is not None:
+                self.side *= -1
+                self.open_start = None
+                return PlanResult('READY', 'heuristic_alternative', (start, opposite))
         return PlanResult('HOLD', 'heuristic_sides_blocked')

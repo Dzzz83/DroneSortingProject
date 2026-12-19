@@ -198,7 +198,7 @@ class MotionController:
             if self.epoch is not None:
                 self.terminal = 'course_reset'
             self.epoch = epoch
-            if self.algorithm == 'dstar_lite' and isinstance(self.planner, LocalGoalPlanner):
+            if isinstance(self.planner, LocalGoalPlanner):
                 self.planner.reset('session_or_reset_changed')
                 self.planner_stats = None
             self.execution.reset(self.map.reset_sequence)
@@ -212,7 +212,7 @@ class MotionController:
             self.last_plan = -math.inf
             if isinstance(self.planner, (HeuristicPlanner, PpoPlanner)):
                 self.planner.reset()
-            elif self.algorithm == 'dstar_lite' and self.planner is not None:
+            elif isinstance(self.planner, LocalGoalPlanner):
                 self.planner.reset('assembly_changed')
                 self.planner_stats = None
             if changed:
@@ -288,13 +288,13 @@ class MotionController:
                 self.planner = LocalGoalPlanner(
                     DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
             else:
-                self.planner = LocalGoalPlanner(LocalPlanner(self.map, envelope, axial_only=True), radius=4.0)
+                self.planner = LocalGoalPlanner(LocalPlanner(self.map, envelope), radius=4.0)
             # Only now: a planner that refuses this geometry keeps reporting why.
             self.geometry = boxes
             self.route = ()
         if self.planner is None:
             return self.hold(now, 'geometry_unavailable')
-        # Preserve the applied float32 altitude for fixed-height axial connectors.
+        # Preserve the applied float32 altitude for fixed-height connectors.
         if abs(self.command[2] - target[2]) < 1e-5:
             goal = (target[0], target[1], self.command[2])
         else:
@@ -325,8 +325,13 @@ class MotionController:
                 self.planning_total_seconds += self.planning_seconds
                 self.planning_maximum_seconds = max(self.planning_maximum_seconds, self.planning_seconds)
                 self.planning_results[result.state] += 1
-                if isinstance(self.planner, LocalGoalPlanner) and isinstance(self.planner.planner, DStarLite):
-                    self.planner_stats = dict(self.planner.planner.stats)
+                if isinstance(self.planner, LocalGoalPlanner):
+                    search = self.planner.planner
+                    stats = dict(search.stats) if isinstance(search, DStarLite) else dict(expanded=result.expanded)
+                    self.planner_stats = dict(
+                        **stats, call=self.planning_calls, raw_path=result.raw_path,
+                        smoothed_path=result.path, smoothing_seconds=result.smoothing_seconds,
+                    )
                 rospy.loginfo('Planning call: %s', json.dumps(dict(
                     call=self.planning_calls, algorithm=self.algorithm,
                     seconds=self.planning_seconds, state=result.state, reason=result.reason,

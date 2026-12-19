@@ -1,6 +1,5 @@
-"""Incremental fixed-height D* Lite on observed, full-envelope axial edges.
+"""Incremental fixed-height D* Lite on observed, full-envelope eight-neighbor edges.
 
-Search costs use integer grid steps to keep consistency comparisons exact.
 Only the controller can authorize motion using fresh local occupancy.
 """
 import heapq
@@ -12,10 +11,9 @@ from typing import Optional, TypedDict
 import numpy as np
 
 from drone_sorting.mapping.clearance import ObservedClearance
-from drone_sorting.mapping.grid_geometry import axial_connector, merge_straight_legs
-from drone_sorting.mapping.local_planner import PlanResult, VehicleEnvelope
+from drone_sorting.mapping.grid_geometry import level_connector, neighbors, octile
+from drone_sorting.mapping.local_planner import PlanResult, VehicleEnvelope, grid_result
 from drone_sorting.mapping.occupancy import EvidenceGrid
-from drone_sorting.control.axial_motion import axial_direction
 
 
 class PlannerStats(TypedDict):
@@ -28,7 +26,7 @@ class PlannerStats(TypedDict):
 
 class DStarLite:
     allow_vertical = False
-    axial_only = True
+    axial_only = False
 
     def __init__(self, local_map, envelope, max_expansions=4000):
         if not isinstance(envelope, VehicleEnvelope):
@@ -56,7 +54,6 @@ class DStarLite:
         self.target_point = None
         self.key_offset = 0
         self.previous_evidence = None
-        self.previous_path = ()
         self.pending_reset_reason = reason
 
     def begin_cycle(self):
@@ -69,17 +66,7 @@ class DStarLite:
     def end_cycle(self):
         self.cycle_active = False
 
-    def connector(self, start, goal, sweep_free):
-        return axial_connector(start, goal, sweep_free)
-
-    @staticmethod
-    def _neighbors(cell):
-        x, y = cell
-        return ((x+1, y), (x, y+1), (x-1, y), (x, y-1))
-
-    @staticmethod
-    def _distance(a, b):
-        return abs(a[0]-b[0]) + abs(a[1]-b[1])
+    connector = staticmethod(level_connector)
 
     def _center(self, cell):
         r = self.map.settings.resolution
@@ -87,7 +74,9 @@ class DStarLite:
 
     def _key(self, cell):
         cost = min(self.g.get(cell, math.inf), self.rhs.get(cell, math.inf))
-        return (cost + self._distance(self.start, cell) + self.key_offset, cost)
+        # Different addition orders for equal diagonal paths must tie in the heap.
+        priority = cost + octile(self.start, cell) + self.key_offset
+        return (round(priority, 10), round(cost, 10))
 
     def _enqueue(self, cell):
         self.queued.pop(cell, None)
@@ -104,13 +93,14 @@ class DStarLite:
     def _edge(self, a, b):
         edge = tuple(sorted((a, b)))
         if edge not in self.edges:
-            self.edges[edge] = 1 if self.clearance.sweep_free(self._center(a), self._center(b)) else math.inf
+            clear = self.clearance.sweep_free(self._center(a), self._center(b))
+            self.edges[edge] = octile(a, b) if clear else math.inf
         return self.edges[edge]
 
     def _update_vertex(self, cell):
         if cell != self.goal:
             self.rhs[cell] = min(self._edge(cell, neighbor) + self.g.get(neighbor, math.inf)
-                                 for neighbor in self._neighbors(cell))
+                                 for neighbor in neighbors(cell))
         self._enqueue(cell)
 
     def _repair(self):
@@ -129,12 +119,12 @@ class DStarLite:
                 self._enqueue(cell)
             elif self.g.get(cell, math.inf) > self.rhs.get(cell, math.inf):
                 self.g[cell] = self.rhs[cell]
-                for neighbor in self._neighbors(cell):
+                for neighbor in neighbors(cell):
                     self._update_vertex(neighbor)
             else:
                 self.g[cell] = math.inf
                 self._update_vertex(cell)
-                for neighbor in self._neighbors(cell):
+                for neighbor in neighbors(cell):
                     self._update_vertex(neighbor)
         return True, expanded
 
@@ -190,7 +180,7 @@ class DStarLite:
                       (self.altitude-e.below, self.altitude+e.above))
             if any(hi < low or lo > high for (lo, hi), low, high in zip(limits, lower, upper)):
                 continue
-            cost = 1 if self.clearance.sweep_free(start, end) else math.inf
+            cost = octile(a, b) if self.clearance.sweep_free(start, end) else math.inf
             if cost != old_cost:
                 self.edges[(a, b)] = cost
                 touched.update((a, b))
@@ -201,27 +191,6 @@ class DStarLite:
         if len(self.queue) > 2 * len(self.queued) + 64:
             self.queue = list(self.queued.values())
             heapq.heapify(self.queue)
-
-    def _remaining_route(self, start, goal):
-        """Keep the commanded line between updates instead of returning to a center."""
-        if not self.previous_path or self.previous_path[-1] != goal:
-            return ()
-        for index, (a, b) in enumerate(zip(self.previous_path, self.previous_path[1:])):
-            delta = tuple(y-x for x, y in zip(a, b))
-            length_sq = sum(v*v for v in delta)
-            if not length_sq:
-                continue
-            progress = sum((x-y)*d for x, y, d in zip(start, a, delta))/length_sq
-            projected = tuple(x+max(0., min(1., progress))*d for x, d in zip(a, delta))
-            if math.dist(start, projected) <= 1e-5 and progress < 1.-1e-8:
-                route = (start, *self.previous_path[index+1:])
-                # Proximity permits matching a rounded STOP position to a leg,
-                # but is not permission to issue a diagonal. Rebuild connectors
-                # from the actual start if feedback no longer lies on that line.
-                if all(axial_direction(x, y) and self.clearance.sweep_free(x, y)
-                       for x, y in zip(route, route[1:])):
-                    return route
-        return ()
 
     def plan(self, start, goal, now, evidence=None, clearance=None):
         own_cycle = not self.cycle_active
@@ -260,7 +229,7 @@ class DStarLite:
             self.target_point = goal
             self.rhs[destination] = 0
             self._enqueue(destination)
-        self.key_offset += self._distance(self.start, origin)
+        self.key_offset += octile(self.start, origin)
         self.start = origin
         started = time.perf_counter()
         self._synchronize(evidence)
@@ -277,24 +246,16 @@ class DStarLite:
             return PlanResult('HOLD', 'dstar_search_limit', expanded=expanded)
         if not math.isfinite(self.g.get(origin, math.inf)):
             return PlanResult('HOLD', 'no_observed_clear_route', expanded=expanded)
-        route = ()
-        if not self.stats['changed_edges']:
-            route = self._remaining_route(start, goal)
-        if not route:
-            route = self.connector(start, goal, self.clearance.sweep_free)
-        if not route:
-            cell = origin
-            chain = [self._center(cell)]
-            visited = {cell}
-            while cell != destination:
-                neighbor = min(self._neighbors(cell),
-                               key=lambda n: (self._edge(cell, n) + self.g.get(n, math.inf), n))
-                if (neighbor in visited or not math.isfinite(self._edge(cell, neighbor))
-                        or self.g.get(neighbor, math.inf) >= self.g.get(cell, math.inf)):
-                    return PlanResult('HOLD', 'dstar_inconsistent_route', expanded=expanded)
-                cell = neighbor
-                visited.add(cell)
-                chain.append(self._center(cell))
-            route = merge_straight_legs((*entry, *chain, *exit_path))
-        self.previous_path = route
-        return PlanResult('READY', 'observed_route', route, expanded)
+        cell = origin
+        chain = [self._center(cell)]
+        visited = {cell}
+        while cell != destination:
+            neighbor = min(neighbors(cell),
+                           key=lambda n: (self._edge(cell, n) + self.g.get(n, math.inf), n))
+            if (neighbor in visited or not math.isfinite(self._edge(cell, neighbor))
+                    or self.g.get(neighbor, math.inf) >= self.g.get(cell, math.inf)):
+                return PlanResult('HOLD', 'dstar_inconsistent_route', expanded=expanded)
+            cell = neighbor
+            visited.add(cell)
+            chain.append(self._center(cell))
+        return grid_result(entry, chain, exit_path, expanded, self.clearance.sweep_free)

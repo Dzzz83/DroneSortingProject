@@ -3,6 +3,7 @@ import heapq
 import math
 
 from drone_sorting.mapping.clearance import ObservedClearance
+from drone_sorting.mapping.grid_geometry import neighbors, octile
 from drone_sorting.mapping.local_planner import PlanResult
 
 
@@ -61,8 +62,6 @@ class LocalGoalPlanner:
             return values if dimensions == 3 else (*values,start[2])
         if not self.planner.connector(start, center(origin), clearance.sweep_free):
             return PlanResult('HOLD', 'endpoint_connector_not_observed_free')
-        offsets = ((1,0),(-1,0),(0,1),(0,-1)) if dimensions == 2 else (
-            (1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))
         frontier = [(0., origin)]
         costs = {origin:0.}
         visited = set()
@@ -80,16 +79,14 @@ class LocalGoalPlanner:
                 score = (math.dist(point,destination) + .15*cost
                          + .3*abs(point[2]-destination[2]) + 3.*revisit)
                 candidates.append((score, point))
-            for offset in offsets:
-                neighbor = tuple(a+b for a,b in zip(cell,offset))
-                end = center(neighbor)
-                if (neighbor in visited or math.dist(end,start) > self.radius
-                        or not clearance.sweep_free(point,end)):
+            for neighbor in neighbors(cell, self.planner.axial_only):
+                next_cost = cost + r * octile(cell, neighbor)
+                if neighbor in visited or next_cost >= costs.get(neighbor, math.inf):
                     continue
-                next_cost = cost+r
-                if next_cost < costs.get(neighbor, math.inf):
+                end = center(neighbor)
+                if math.dist(end, start) <= self.radius and clearance.sweep_free(point, end):
                     costs[neighbor] = next_cost
-                    heapq.heappush(frontier,(next_cost,neighbor))
+                    heapq.heappush(frontier, (next_cost, neighbor))
         # Search established reachability, but the normal planner still checks
         # and constructs the actual issued polyline to the chosen endpoint.
         for _score, goal in sorted(candidates)[:8]:

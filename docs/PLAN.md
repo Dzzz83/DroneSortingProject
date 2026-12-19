@@ -1,7 +1,7 @@
 # Four warehouse avoidance algorithms and experiment evaluation
 
-**Planned 2026-12-19 · 0 of 12 checkpoints accepted.** Checkpoints 1 and 2 are implemented locally.
-Review [shared motion evidence](verification.md#checkpoint-2-shared-motion) before checkpoint 3. This document replaces the completed
+**Planned 2026-12-19 · 0 of 12 checkpoints accepted.** Checkpoints 1–4 are implemented locally.
+Review [heuristic evidence](verification.md#checkpoint-4-rule-based-avoidance) before checkpoint 5. This document replaces the completed
 three-planner plan. Earlier results are [historical evidence](#historical-baseline).
 
 ## Goal and working agreement

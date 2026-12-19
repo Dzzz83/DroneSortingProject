@@ -26,7 +26,7 @@ class OccupancyControllerTests(unittest.TestCase):
         self.node.update(100.0)
         self.node.publisher.reset_mock()
 
-    def test_fresh_snapshot_commands_only_one_axis_and_pins_session(self):
+    def test_axis_aligned_goal_keeps_straight_heading_and_pins_session(self):
         self.assertEqual(self.node.update(100.0), 'MOVING')
         packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
         self.assertEqual(packet['session'], 'test')
@@ -34,6 +34,22 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertEqual(packet['start']['z'], packet['end']['z'])
         self.assertGreater(packet['end']['y'], packet['start']['y'])
         self.assertLessEqual(packet['expires_ms'] - packet['issued_ms'], 200)
+
+    def test_grid_route_stats_match_the_issued_diagonal(self):
+        if self.algorithm == 'heuristic':
+            self.assertEqual(self.node.update(100.), 'MOVING')
+            self.assertIsNone(self.node.planner_stats)
+            return
+        self.node.goal = (4.5, 5., 3.)
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        stats = self.node.planner_stats
+        self.assertEqual(stats['call'], 1)
+        self.assertGreater(len(stats['raw_path']), 2)
+        self.assertEqual(stats['smoothed_path'], ((4., 4., 3.), self.node.goal))
+        self.assertLessEqual(stats['smoothing_seconds'], self.node.planning_seconds)
+        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertGreater(packet['end']['x'], packet['start']['x'])
+        self.assertGreater(packet['end']['y'], packet['start']['y'])
 
     def test_planning_totals_count_calls_including_hold_but_not_route_reuse(self):
         self.assertEqual(self.node.planning_calls, 0)
@@ -243,6 +259,16 @@ class OccupancyControllerTests(unittest.TestCase):
 class HeuristicControllerTests(OccupancyControllerTests):
     """Exercise shared movement safeguards with the longer heuristic routes."""
     algorithm = 'heuristic'
+
+    def test_heuristic_steers_on_goal_bearing_without_exceeding_speed(self):
+        self.node.goal = (4.6, 4.8, 3.)
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertTrue(packet['steering'])
+        self.assertEqual(self.node.route[-1], self.node.goal)
+        for axis, component in zip('xyz', (.6, .8, 0.)):
+            self.assertAlmostEqual(packet['end'][axis] - packet['start'][axis],
+                                   component * self.node.speed * .04)
 
     def test_long_route_uses_bounded_lead_and_stale_input_stops(self):
         self.node.goal = (4., 7., 3.)

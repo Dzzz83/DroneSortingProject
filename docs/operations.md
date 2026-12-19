@@ -37,8 +37,7 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=t
 
 Open [the dashboard](http://localhost:10002), then press Play in Unity. Stop Play
 and Ctrl+C the ROS launcher between attempts. Keep the speed ceiling identical.
-The current right-side layout has one accepted longer-leg heuristic run; see
-[verification](verification.md#longer-safe-heuristic-legs--2026-12-14).
+See [heuristic verification](verification.md#checkpoint-4-rule-based-avoidance) for the loaded 0.6 m/s trial.
 
 After arrival, while ROS is still running, read the built-in planning totals
 from another terminal. Enter the existing Noetic environment:
@@ -138,8 +137,11 @@ Algorithm selection is read once at startup (`astar` by default). Tuning is in
 mode uses occupancy corridors and bypass memory without A* fallback. See
 [the active plan](PLAN.md) for checkpoint acceptance and experiment scope.
 
-Heuristic uses `heuristic.step_m: 0.25` for its forward clearance probe/extension
-increment and lateral bypass step. Clear forward legs now extend up to 4 m,
+The heuristic uses `heuristic.step_m: 0.25` along the goal bearing or the chosen
+bypass direction. The default `opening_m` requires 0.5 m of measured lateral
+progress with clear goal probes. After 30 active seconds without a new 0.5 m
+improvement in goal distance it reverses side preference. Four unsuccessful
+intervals trigger `heuristic_no_progress`. Clear forward legs now extend up to 4 m,
 bounded by the destination and current observed loaded clearance. Extension stops
 at the first blocked or unknown candidate; it cannot jump across an obstacle to
 a free endpoint. Bypass travel stays short to preserve opening detection; forward
@@ -158,9 +160,12 @@ candidates in one planning call. `dstar_search_limit` means safe HOLD while repa
 continues on later updates; it does not mean the destination is unreachable.
 The bound does not limit total elapsed planning time: map synchronization,
 clearance, local-goal search and route extraction also take time.
-Navigation status includes optional `planner_stats` for the last planning call:
-`expanded`, `changed_edges`, `synchronization_seconds`, `repair_seconds` and
-`reset_reason`. The dashboard retains these in diagnostic data. Existing status
-without this object remains accepted. The first D* Lite physical attempt stalled on a route-reanchor defect; the repair
-and fresh dstar02 run passed. See [verification](verification.md). This is one
-accepted loaded trial, not a repeatability or comparative-efficiency result.
+For live grid inspection run `rostopic echo /drone/navigation/status`.
+The optional `planner_stats` describes the most recent grid call. Use `call`
+to deduplicate repeated updates. Compare `raw_path` and `smoothed_path`
+as ordered ROS [X, Y, Z] points in metres with Z up. These are planned routes.
+Use physical feedback to measure actual travel. `smoothing_seconds` is included
+in the overall planning time. Both modes report `expanded`. D* Lite also
+reports `changed_edges`, `synchronization_seconds`, `repair_seconds` and
+`reset_reason`. Dashboard diagnostics accept both the new fields and older
+status messages. See [grid results](verification.md#checkpoint-3-grid-planners).

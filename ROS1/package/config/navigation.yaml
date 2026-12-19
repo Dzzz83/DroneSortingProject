@@ -1,7 +1,7 @@
 # Loaded occupancy navigation tuning; algorithm and speed are launch arguments.
 heuristic:
-  step_m: 0.25             # Forward extension increment and lateral bypass step (metres).
-  opening_m: 0.5           # Confirmed lateral travel with a continuously free forward corridor.
+  step_m: 0.25             # Distance along the goal bearing or bypass tangent per probe.
+  opening_m: 0.5           # Measured travel along the latched side with a clear goal probe.
   divergence_m: 2.5       # Abandon a diverging bypass only when forward is safely free.
   recovery_s: 30.0         # Active seconds without 0.5 m improvement in best goal distance.
   maximum_recoveries: 4    # Stop with an explicit failure after bounded preference reversals.

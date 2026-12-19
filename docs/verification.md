@@ -1,5 +1,143 @@
 # Verification and recorded results
 
+## Checkpoint 4 rule-based avoidance
+
+2026-12-19 · `feat/milestone2` at `a687ade` plus the local checkpoint 3 and
+4 edits. Both loaded runs at 0.6 m/s in the saved scene reached ARRIVED.
+Unity and the physical verifier exited 0. The ignored evidence directory is
+`ROS1/build/heuristic-check/`. Use **heuristic02** for the final source.
+Its recorded runtime hashes matched the working tree and isolated Unity
+sources. The first run preceded two defensive checks for an uninitialized
+bypass direction added after Pyright diagnostics.
+
+| Observation | heuristic01 | heuristic02 |
+| --- | ---: | ---: |
+| Applied distance (m) | 90.659 | 101.515 |
+| Loaded time including dwell (s) | 153.351 | 171.596 |
+| Confirmed stationary dwell (s) | 1.998 | 1.973 |
+| READY calls / total | 120 / 120 | 159 / 159 |
+| Forward / bypass / alternate side / opening | 30 / 77 / 3 / 10 | 29 / 114 / 4 / 12 |
+| Queue starvation events | 0 | 1 |
+
+Both traces had zero contacts, detachments, mixed climbs and unconfirmed
+transitions. Final error was below 1 mm with zero speed and an empty queue.
+The planning analyzer matched the logged calls to the controller totals.
+
+**Bypass review.** Both traces turned right for 6.75 m at the first barrier,
+then steered obliquely back toward the destination. Near ROS Y=94.5 m the
+final run moved left to X=33.53 m, advanced 0.25 m, then crossed back to
+X=41.29 m. The earlier run passed on the left. Short openings can produce
+retracing and different distances. Neither run remained trapped. Bounded
+failure and recovery reversals were tested in fixtures.
+
+**Queue review.** On the final run Unity reported command starvation at
+sequence 423 near Y=59.834 m. ROS reported repeated `waiting_for_queue`
+on planning call 5, then issued STOP 424. Feedback confirmed the stop
+before restart 425 at the measured pose. No planner call occurred during
+the refill gap. Transport and scheduling contributions remain unresolved.
+
+**Checks.** The three affected Python files parsed, Pyright finished with
+zero diagnostics and 53 focused cases passed across the two selections.
+Use the same Noetic environment as checkpoint 3 (system NumPy 1.17.4).
+
+```bash
+bash ROS1/scripts/run_typecheck.sh
+# Sourced Noetic in ROS1/tests
+/usr/bin/python3 -m unittest -b test_heuristic_planner test_occupancy_controller.HeuristicControllerTests test_clearance
+/usr/bin/python3 -m unittest -b test_heuristic_planner.HeuristicPlannerTests.test_oblique_bypass_slides_along_wall_when_perpendicular_hits_it
+```
+
+Used the [checkpoint 3 physical commands](#checkpoint-3-grid-planners)
+with `mode=heuristic`, `D="$PWD/ROS1/build/heuristic-check"` and
+`out="$D/heuristic01"` then `out="$D/heuristic02"`. Ran
+`python3 ROS1/tools/analyze_planning_trial.py "$out"` for each folder.
+The isolated Editor copy and temporary runner were removed.
+
+## Checkpoint 3 grid planners
+
+2026-12-19 · `feat/milestone2` base `a687ade` with local checkpoint 3 edits.
+Evidence lives under ignored `ROS1/build/grid-check/`. Each run directory
+includes source hashes, a patch, configuration, ROS and Unity logs, status
+observations and an independent physical trace.
+
+Both runs returned ARRIVED with Unity and verifier exit 0. All movement
+commands requested 0.6 m/s. Each trace showed the package attached throughout
+travel, zero contact, starvation, mixed climb or unconfirmed transitions,
+final error below 1 mm and confirmed STOP at zero speed with an empty queue.
+
+| Measure | A* (`astar01`) | D* Lite (`dstar_lite01`) |
+| --- | ---: | ---: |
+| READY calls / all calls | 36 / 36 | 36 / 36 |
+| Raw → shortened points | 362 → 77 | 362 → 77 |
+| Raw → shortened horizontal distance (m) | 83.425 → 82.266 | 83.425 → 82.293 |
+| Applied distance including altitude (m) | 82.466 | 82.493 |
+| Loaded time including dwell (s) | 139.698 | 139.737 |
+| Stationary dwell (s) | 1.985 | 1.968 |
+| Total planner time (ms) | 660.096 | 661.671 |
+| Of which smoothing (ms) | 2.473 | 2.337 |
+
+Deduplicated `observations.jsonl` by `planner_stats.call`. Point totals
+include both ends per call, counting shared boundaries twice. Each run
+had 41 shortened horizontal legs including 10 with both X and Y changing.
+Endpoints matched across calls and no individual path grew. For example,
+A* call 12 kept a right-angle turn at (30.125, 71.625) while shortening
+20 points to three. The 0.2 m altitude adjustment is separate. Unity
+accumulated travel matched the commanded distance within 1 mm.
+
+The planning log matched the final totals via `summarize_planning` in
+`analyze_planning_trial.py`. D* Lite initialized once and changed local
+goals 35 times, with no same-goal repair in this run. The local endpoints
+differed across runs. One run each cannot establish a speed advantage.
+
+The isolated Unity sources and navigation hashes matched both runs. The
+A* dashboard process still used the old reader and logged 30 throttled
+warnings about missing `changed_edges`. This affected dashboard diagnostics.
+The independent observer recorded the messages. The updated reader accepted
+all saved grid statistics from both runs via `decode_object` and
+`planner_statistics`. D* Lite used the updated reader live with no such
+warnings. The temporary project and trial driver were removed.
+
+**Planner checks.** Both raw searches matched independent Dijkstra costs on
+the same swept graph, including 30 seeded rounds of moving starts and edits.
+The tests check every raw and shortened leg for clearance, preserve endpoints
+and reject length increases. They also cover blocked diagonal corners,
+reopening, unreachable goals, repair budgets, rounded feedback and height
+changes. Removing the legacy axial route cache initially failed one repeated
+turn test (111/112 passed). Restoring that cache for explicit axial callers
+fixed it. The seven unchanged clearance tests plus 110 planner/controller
+and 22 dashboard tests passed, 139 distinct cases. Ten changed Python files
+parsed. Pyright reported zero diagnostics.
+
+**Commands.** Use the [Noetic setup](PLAN.md#verification-procedures) with
+`$PWD/ROS1/build/ppo-deps` and `$PWD/ROS1/tools` also on PYTHONPATH.
+System NumPy reported 1.17.4.
+
+```bash
+# Host root
+bash ROS1/scripts/run_typecheck.sh
+# Sourced Noetic, from ROS1/tests
+/usr/bin/python3 -m unittest -b test_clearance test_local_planner test_dstar_lite test_local_goals test_occupancy_controller
+/usr/bin/python3 -m unittest -b test_local_planner test_dstar_lite test_local_goals test_occupancy_controller
+/usr/bin/python3 -m unittest -b test_dashboard_metrics test_dashboard_observer
+```
+
+**Physical checks.** As in checkpoint 2, a temporary adaptation of
+`run_speed_trial.py` used the existing Catkin workspace and an isolated
+Unity 6000.6.0f1 copy with the saved scene. It substituted 0.6 m/s in both
+the launch and recorded configuration, required recorder ARRIVED and verifier
+success, and omitted the legacy ramp analyzer. Entry points below use
+`D="$PWD/ROS1/build/grid-check"`, the Editor path from checkpoint 2 and
+`mode=astar` or `mode=dstar_lite`. Use separate shells and a fresh output
+directory per run.
+
+```bash
+out="$D/${mode}01"
+roslaunch drone_sorting warehouse.launch algorithm:="$mode" speed:=0.6 dashboard:=true
+/usr/bin/python3 ROS1/tools/observe_speed_trial.py "$out/observations.jsonl"
+WAREHOUSE_VERIFY_OUTPUT="$out" "$EDITOR" -batchmode -nographics -projectPath "$D/Unity" -executeMethod WarehouseVerification.Begin -logFile "$out/unity.log"
+python3 ROS1/tools/verify_warehouse.py "$out/physical.jsonl"
+```
+
 ## Checkpoint 2 shared motion
 
 2026-12-19 · `feat/milestone2` base `aa31012` with checkpoint 1 and local

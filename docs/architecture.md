@@ -41,8 +41,8 @@ supports search; only the current snapshot authorizes immediate movement.
 ## Planning and movement
 
 ROS uses rectangular loaded geometry plus 0.25 m exposed-face margin, conservatively
-enclosed for the baseline planner. Grid A* and local-goal selection use observed
-space only; the alternative heuristic uses fresh loaded corridors, latched axial
+enclosed for the baseline planner. Both grid searches and local-goal selection use observed
+space only; the alternative heuristic uses fresh loaded corridors, latched side
 bypasses and bounded physical-progress recovery. All four feed the same clearance
 and trajectory owner; no route or survey waypoints come from Unity. The initial destination
 is ROS `(34,119.5,2.8)`; altitude alignment is its own axial leg.
@@ -116,6 +116,20 @@ before command publisher construction. The controller owns the shared envelope;
 heuristic mode does not instantiate the A* local-goal wrapper. Navigation status
 records the selected algorithm and tuning separately from the occupancy source.
 
+The heuristic probes along the current horizontal goal bearing. When blocked,
+it fixes a perpendicular direction for the bypass and prefers the side toward
+the original start-to-goal line. Within one step of that line it prefers
+right (+X when heading +Y). It can slide along a voxel face if the oblique
+step is blocked. It checks the full loaded sweep for each candidate, including
+the opposite side. It uses no route search or remembered obstacle map.
+
+An opening requires consecutive clear goal probes and measured displacement
+along the chosen side. A clear last step can go directly to the goal. A
+diverging bypass can also exit on a clear probe. Only a new 0.5 m improvement
+in measured horizontal goal distance replenishes the recovery budget.
+A timeout reverses the preference, and budget exhaustion fails safely.
+See [tuning](operations.md#runtime-output).
+
 `ppo` is reactive like `heuristic`: it reads only the fresh snapshot. It keeps
 its own heading and asks the ONNX policy for a turn every `decision_s`, using
 the free travel of the full loaded envelope in 16 directions (up to 2 m, inside
@@ -128,7 +142,7 @@ distance nor a route map enters live inference. The round 6 model used a smaller
 training box than the present fixture. Live checks use the measured loaded box.
 Unity training measures angles clockwise about +Y, so the bearing and turn change sign in ROS. Its level diagonal pieces
 are marked `steering`; Unity accepts them only as a level, constant-speed chain
-that switches to or from axial motion through a confirmed STOP.
+that switches to or from vertical motion through a confirmed STOP.
 
 Planning status also reports cumulative `planning_metrics` for completed planner
 calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full
@@ -138,15 +152,22 @@ ingestion, movement execution and logging lie outside this timing boundary.
 
 ## Incremental grid replanning
 
-D* Lite uses the same `LocalGoalPlanner` wrapper as A* at radius 4 m. It maintains backward
-`g`/`rhs` costs, queue keys and moving-start offset on fixed-height four-neighbor
-edges. Costs are integer grid steps internally (one step is 0.25 m in production).
-Every edge uses the shared full-envelope swept-volume query; unknown is blocked.
-Exact axial connectors and a fully checked direct connector can shorten the
-returned polyline after repair. Grid shortest-path cost does not establish global
-optimality over off-grid connectors, intermediate-goal choices or execution time.
+A* and D* Lite share a 4 m local-goal radius and eight horizontal neighbors.
+Cardinal edges cost 1 cell and diagonals cost √2 cells. The local-goal selector
+converts edge costs to metres. Both searches use octile distance, the shortest
+unobstructed grid distance. D* Lite uses it for queue priorities and the
+moving-start offset while retaining backward `g` and `rhs` costs. A* starts
+a new search for each route request.
 
-The planner compares complete remembered free masks in world indices. A conservative
+Each edge and each connector from an exact endpoint to a grid center must
+pass a full loaded sweep. Unknown cells block travel. The raw path includes
+these connectors. Starting at each retained point, both planners look back
+from the end of the level run for the farthest later point with a clear
+straight sweep. If no shortcut clears, the original next edge remains.
+This preserves height changes and cannot increase polyline length. A shortest
+grid route need not be the shortest continuous path through the warehouse.
+
+D* Lite compares complete remembered free masks in world indices. A conservative
 bounding box of changed voxels selects cached edge sweeps to recheck, including
 blocked edges that can reopen. This intentionally checks extra edges for widely
 separated changes; it does not use a changed-voxel journal or a minimum dirty set.
@@ -160,8 +181,7 @@ confirmation. No new ROS/Unity wire contract or movement authority is introduced
 The queue-repair budget is shared across local-goal candidates; an incomplete
 repair returns HOLD, preserves its goal and resumes without publishing a path.
 
-After confirmed STOP feedback, proximity to a cached line alone does not establish
-an axial connector. D* Lite reuses a route only when all remaining legs are exactly
-axial from the actual start and remain swept-clear. Otherwise it reconstructs and
-checks connectors; it never rounds away physical feedback or relaxes the command
-boundary's exact one-axis requirement. Search-cost reuse remains available.
+The controller keeps the active route and checks outstanding motion against
+fresh occupancy. Confirmed STOP feedback clears that route. Each grid planner
+rebuilds the connectors and shortcuts from the measured position, including
+any rounding offset. D* Lite can still reuse costs for the same local goal.

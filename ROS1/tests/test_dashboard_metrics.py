@@ -46,6 +46,21 @@ class DashboardMetricsTests(unittest.TestCase):
                 self.metrics.accept_diagnostic(dict(payload, planner_stats=invalid))
         self.assertEqual(self.metrics.snapshot()['diagnostic']['planner_stats'], stats)
 
+    def test_grid_paths_and_smoothing_are_visible_with_or_without_repair_stats(self):
+        self.metrics.accept(sample())
+        payload = dict(stamp=100., reset_sequence=0, state='NAVIGATING')
+        path = [(1., 2., 3.), (2., 3., 3.), (3., 4., 3.)]
+        stats = dict(expanded=4, call=1, raw_path=path, smoothed_path=path[::2],
+                     smoothing_seconds=.0001)
+        for extra in ({}, dict(changed_edges=2, synchronization_seconds=.01,
+                               repair_seconds=.02, reset_reason=None)):
+            expected = dict(stats, **extra)
+            self.metrics.accept_diagnostic(dict(payload, planner_stats=expected))
+            self.assertEqual(self.metrics.snapshot()['diagnostic']['planner_stats'], expected)
+        for invalid in (dict(stats, smoothing_seconds=-1), dict(stats, raw_path=[[1., 2.]])):
+            with self.assertRaises(ValueError):
+                self.metrics.accept_diagnostic(dict(payload, planner_stats=invalid))
+
     def test_pure_vertical_motion_has_no_horizontal_direction(self):
         self.metrics.accept(sample())
         self.metrics.accept(sample(1,.2,(34.,50.,3.2)))

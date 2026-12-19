@@ -10,6 +10,31 @@ from typing import Any, Dict, Optional
 from drone_sorting.dashboard.telemetry import Telemetry, integer, number, text, vector
 
 
+def planner_statistics(stats):
+    """Accept shared grid diagnostics and the earlier D* Lite statistics."""
+    if not isinstance(stats, dict):
+        raise ValueError("Invalid planner statistics")
+    values: Dict[str, Any] = dict(expanded=integer(stats["expanded"]))
+    if "call" in stats:
+        values["call"] = integer(stats["call"])
+        values["smoothing_seconds"] = number(stats["smoothing_seconds"])
+    if "call" not in stats or "changed_edges" in stats:
+        values["changed_edges"] = integer(stats["changed_edges"])
+        values["synchronization_seconds"] = number(stats["synchronization_seconds"])
+        values["repair_seconds"] = number(stats["repair_seconds"])
+    if any(value < 0 for value in values.values()):
+        raise ValueError("Negative planner statistics")
+    if "changed_edges" in values:
+        reason = stats.get("reset_reason")
+        values["reset_reason"] = text(reason) if reason is not None else None
+    if "call" in values:
+        for key in ("raw_path", "smoothed_path"):
+            if not isinstance(stats[key], list):
+                raise ValueError("Invalid grid path")
+            values[key] = [vector(point) for point in stats[key]]
+    return values
+
+
 class FlightMetrics:
     def __init__(self, course, *, maximum_speed=10.0, clock=time.monotonic, utc_clock=time.time):
         self.course = course
@@ -216,17 +241,7 @@ class FlightMetrics:
             diagnostic: Dict[str, Any] = dict(state=state, reason=reason)
             stats = payload.get("planner_stats")
             if stats is not None:
-                if not isinstance(stats, dict):
-                    raise ValueError("Invalid planner statistics")
-                counters = {key: integer(stats[key]) for key in ("expanded", "changed_edges")}
-                durations = {key: number(stats[key]) for key in
-                             ("synchronization_seconds", "repair_seconds")}
-                if any(value < 0 for value in (*counters.values(), *durations.values())):
-                    raise ValueError("Negative planner statistics")
-                reset_reason = stats.get("reset_reason")
-                if reset_reason is not None:
-                    reset_reason = text(reset_reason)
-                diagnostic["planner_stats"] = dict(counters, **durations, reset_reason=reset_reason)
+                diagnostic["planner_stats"] = planner_statistics(stats)
             self.diagnostic = diagnostic
             self.diagnostic_received = self.clock()
 

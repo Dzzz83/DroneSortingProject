@@ -2,11 +2,12 @@
 
 ## Resume here — 2026-12-19
 
-Checkpoint 2 is implemented and verified locally. Stop for user evaluation.
-Review [movement evidence and commands](verification.md#checkpoint-2-shared-motion)
-and the [protocol](architecture.md#planning-and-movement). On request, proceed
-with [checkpoint 3 only](PLAN.md#3-upgrade-a-and-d-lite). The acceptance
-checkboxes are reserved for explicit user review.
+The `implement checkpoint 4` commit includes checkpoints 3 and 4 on top
+of `a687ade`. Stop for user evaluation.
+Review [heuristic evidence](verification.md#checkpoint-4-rule-based-avoidance)
+and the [movement contracts](architecture.md#planning-and-movement).
+On request, proceed with [checkpoint 5 only](PLAN.md#5-validate-ppo-and-speed-limits-across-all-four-modes).
+Acceptance checkboxes are reserved for explicit user review.
 
 ## Workspace
 
@@ -36,7 +37,7 @@ fix. Prior layout and speed experiments are documented in [verification](verific
 and [planning comparison](planning-comparison.md). The older handoff is available
 with `git show aa31012:docs/HANDOFF.md`.
 
-## Shared motion and next work
+## Shared motion
 
 - All four launch modes now use constant-speed execution. Horizontal pieces
   use `steering`, vertical travel requires a separate chain. Unity advertises
@@ -48,11 +49,38 @@ with `git show aa31012:docs/HANDOFF.md`.
   and 80 ms delivery reserve. New evidence in `ROS1/build/shared-motion/`
   includes `fixture01.log` and `astar01`. The loaded A* smoke at 2 m/s
   passed with 21 turns, 86.200 m applied, zero starvation/contact/detachment.
-  The other three modes have no post-change full-course evidence yet.
+  See the newer grid results below. PPO still needs a post-change trial.
 - Use `verify_warehouse.py` without flags for all modes. Sample chords
   undercount bends. Compare `applied_distance_m` against commands. The old
   speed analyzer requires ramps. See the verification record for exact checks.
-- A*, D* Lite and heuristic still produce axial routes. Next upgrade the
-  two grid searches, connectors and local goals together, validate smoothing
-  and incremental repair, then compare both loaded runs at 0.6 m/s. Leave
-  heuristic, PPO training, benchmarks, storage and dashboard work for later.
+
+## Grid planners
+
+- The two grid modes now use eight neighbors, octile costs, the same 4 m
+  selector and farthest-clear shortcuts. The controller drops the active
+  route on confirmed STOP. Both rebuild exact connectors. D* Lite retains
+  costs for an unchanged local goal and repairs affected diagonal edges.
+- Inspect `planner_stats` on `/drone/navigation/status` by call number.
+  It contains raw and smoothed ROS paths plus smoothing time included in
+  overall planner time. Dashboard diagnostics accept both grid modes.
+  No layout changes. See [operations](operations.md#runtime-output).
+- See [commands and results](verification.md#checkpoint-3-grid-planners).
+  Keep ignored `ROS1/build/grid-check/{astar01,dstar_lite01}`. Both loaded
+  runs passed at 0.6 m/s, with 82.466 and 82.493 m applied respectively,
+  no contact, detachment or starvation. All 36 D* Lite calls initialized a
+  new goal. Same-goal repairs were exercised in tests. The A* dashboard
+  used the old statistics reader. Its saved messages passed the fixed
+  reader offline. D* Lite exercised the fixed reader live.
+
+## Rule-based avoidance
+
+- The heuristic uses the horizontal goal bearing, latched side steps and
+  swept wall slides. It checks openings against physical displacement.
+  Tuning values are unchanged. All four modes can now travel diagonally.
+- See [commands and evidence](verification.md#checkpoint-4-rule-based-avoidance).
+  Keep `ROS1/build/heuristic-check/heuristic01` and `heuristic02`. Both
+  passed at 0.6 m/s. The final source run (`heuristic02`) traveled 101.515 m
+  with some retracing, one queue drain and successful STOP/restart.
+  No collision or detachment. 53 focused tests passed and Pyright was clean.
+- Checkpoint 5 should distinguish queue waits from planner latency and check
+  PPO behavior before increasing speed. No speed campaign or retraining yet.
