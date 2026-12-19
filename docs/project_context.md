@@ -12,6 +12,8 @@ shares constant-speed steering across all modes. [Checkpoint 3](PLAN.md#3-upgrad
 adds diagonal search and level shortcuts to A* and D* Lite. PPO also steers
 diagonally. [Checkpoint 4](PLAN.md#4-upgrade-rule-based-avoidance) adds
 goal-relative steering to the heuristic. See [grid verification](verification.md#checkpoint-3-grid-planners).
+[Checkpoint 5](verification.md#checkpoint-5-ppo-and-speed-limits) checks
+PPO timing and the common speed settings. See [trial commands](operations.md#automated-speed-trials).
 
 See [verification](verification.md) for course revisions and earlier results,
 [planning comparison](planning-comparison.md) for timing limits and
@@ -40,6 +42,7 @@ See [verification](verification.md) for course revisions and earlier results,
 | Later visual pickup | ROS `perception/`, `mission/`, `ROS1/tools/detector.py`; retained, not started in loaded navigation |
 | Observer/dashboard | ROS `dashboard/`, `package/web/dashboard/`, Unity `Editor/CourseMapExporter.cs` |
 | Speed acceptance tooling | `ROS1/tools/run_speed_trial.py`, `observe_speed_trial.py`, `analyze_speed_trial.py` |
+| Run record | `ROS1/tools/analyze_run.py` reduces closed observer and verifier traces to [version 1 metrics](operations.md#run-record-version-1) |
 | Planning-time summary | `ROS1/tools/analyze_planning_trial.py`; checks per-call ROS logs against cumulative controller totals |
 | Independent physical recorder | `Unity/Assets/Editor/WarehouseVerification.cs`, `ROS1/tools/verify_warehouse.py` |
 

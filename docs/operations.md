@@ -30,14 +30,15 @@ Use fresh sessions; do not reset or reposition a loaded trial in progress.
 Run one command at a time from the host repository root:
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
-bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=0.6 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=0.6 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=0.6 dashboard:=true
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.6 dashboard:=true
 ```
 
 Open [the dashboard](http://localhost:10002), then press Play in Unity. Stop Play
 and Ctrl+C the ROS launcher between attempts. Keep the speed ceiling identical.
-See [heuristic verification](verification.md#checkpoint-4-rule-based-avoidance) for the loaded 0.6 m/s trial.
+See the [speed trials](verification.md#checkpoint-5-ppo-and-speed-limits) for measured results.
 
 After arrival, while ROS is still running, read the built-in planning totals
 from another terminal. Enter the existing Noetic environment:
@@ -91,9 +92,80 @@ the sampled trace. Samples can miss events between frames.
 For a separate executor fixture use the same batch command with a fresh output
 directory, no ROS launcher and `-executeMethod WarehouseVerification.ValidateMotion`.
 This Play session injects commands and a temporary wall. Require exit 0 and
-`WAREHOUSE_CONSTANT_MOTION_VALIDATED` in the log. The older
-`run_speed_trial.py` and `analyze_speed_trial.py` assume ramped commands and
-cannot certify the shared constant-speed workflow.
+`WAREHOUSE_CONSTANT_MOTION_VALIDATED` in the log.
+
+### Automated speed trials
+
+From the repository root on Linux, use the built Noetic Distrobox workspace
+(`ros-noetic`) and Unity 6000.6.0f1 under `~/Unity/Hub/Editor`. Close the
+project first or pass `--project` with the path to an isolated copy of Unity.
+Ports 11311, 10000 and 10002 must be free. For PPO install the optional
+dependencies in `ROS1/build/ppo-deps` as in the README.
+
+```bash
+python3 ROS1/tools/run_speed_trial.py ppo ROS1/build/speed-check/example --speed 0.6
+python3 ROS1/tools/analyze_speed_trial.py ROS1/build/speed-check/example
+```
+
+Use a new output directory per attempt. The runner starts ROS, the observer
+and a headless Editor, writes `speed-summary.json` and shuts down its processes.
+The second command rechecks saved evidence. A physical pass can still fail
+the speed check for starvation, rejected packets or inconsistent speed.
+Compare moving speed (applied metres per Unity second over moving samples)
+with loaded time (wall seconds including holds and final dwell). Queue wait
+status counts include normal refill backpressure while the drone is moving.
+Keep these folders local. They include uncommitted source snapshots.
+
+### Run record version 1
+
+The [automated runner](#automated-speed-trials) also creates `run-record.json`
+after the ROS processes exit. A UUID is assigned in `configuration.json`
+before launch. To regenerate the same record on stdout from a closed trial
+with that UUID and the course stream, run from the repository root:
+
+```bash
+PYTHONPATH=ROS1/package/python python3 ROS1/tools/analyze_run.py ROS1/build/speed-check/example
+```
+
+The record contains scalar samples, events, aggregate measurements and
+coverage. The trial directory also contains the existing raw verification
+traces. Keep them local. No database or browser is required.
+
+- **Outcome.** Each UUID counts once as accepted, failed, timed out or
+  incomplete. Acceptance requires a matching Unity session, reset and
+  controller producer, complete observations, ROS and recorder arrival,
+  and independent physical verification. A speed check can separately
+  reject a physically successful trip. Check `coverage.issues` before
+  comparing trials. An epoch change ends collection for the attempt.
+- **Timing.** Match course and navigation reports by source UTC. Use Unity
+  simulation seconds for flight. Begin at the last loaded sample before
+  movement and end at the first confirmed stationary empty-queue STOP after
+  the last movement. Report observed loaded startup and remaining dwell
+  separately. Physical acceptance uses the recorder's wall-time dwell.
+- **Distance and turns.** Sum 3D ROS XYZ chords from trajectory feedback,
+  ignoring steps up to 0.1 mm. Samples over 0.5 s apart or faster than
+  2 m/s with 2 cm tolerance break the path. Never interpolate gaps.
+  Average speed includes waits. Peak speed comes from the executor.
+  Efficiency is straight-line distance divided by observed travel for
+  accepted nonzero trips. Sum absolute horizontal heading changes wrapped
+  to ±180° between consecutive horizontal vectors longer than 0.1 mm.
+  Changes of at least 5° count as significant. The graph keeps one scalar
+  sample per 0.1 s or longer plus the endpoint. Aggregates use all samples.
+- **Waiting.** One contiguous stationary interval counts as one stop.
+  Each interval slice has one primary cause. Executor starvation takes
+  precedence, followed by a fresh status indicating sensing, refused
+  authorization or STOP confirmation. Otherwise the cause is unknown.
+  This includes normal queue backpressure. Actual time blocked by planning
+  is unavailable without direct evidence. Never substitute computation time.
+- **Planning.** The monotonic call timer covers preprocessing inside the
+  planner, search or inference and smoothing. Smoothing is a subset of
+  the total. PPO initialization (including model loading) and shared
+  clearance sweeps are separate cumulative seconds. The analyzer checks
+  the final totals against the planning log.
+- **Clearance.** The intended measure is minimum surface separation in metres
+  between the physical loaded box and obstacles before the 0.25 m margin.
+  The available feedback does not measure that separation. Version 1
+  returns null even on a contact-free trip.
 
 ## Later package perception
 

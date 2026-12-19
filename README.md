@@ -13,7 +13,8 @@ and performs loaded A-to-B navigation. All four modes share a constant-speed
 executor that can turn at any horizontal angle. A* and D* Lite search eight
 directions and shorten routes using clear straight lines. PPO steers directly.
 The heuristic steers toward the destination and steps around obstacles on a
-chosen side. See the [heuristic run](docs/verification.md#checkpoint-4-rule-based-avoidance),
+chosen side. See the [four-mode speed trials](docs/verification.md#checkpoint-5-ppo-and-speed-limits),
+[heuristic run](docs/verification.md#checkpoint-4-rule-based-avoidance),
 [grid planner comparison](docs/verification.md#checkpoint-3-grid-planners),
 [shared motion checks](docs/verification.md#checkpoint-2-shared-motion)
 and [earlier four-mode baselines](docs/verification.md#checkpoint-1-local-baselines).
@@ -137,7 +138,7 @@ Selected old ignored evidence was deleted without upload.
 
 See the [recorded runtime comparison](docs/verification.md#recorded-runtime-comparison--2026-12-14)
 for the earlier 0.4 m/s examples, where heuristic had the shortest duration.
-The [new speed-ceiling results](docs/verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
+The [historical speed-ceiling results](docs/verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
 record the accepted ramped runs and their different speeds. Single examples
 have not established a reliable performance ranking. Final ROS checks, Catkin rebuild,
 Unity compilation and scene/occupancy controls passed. See the verification record for reused physical evidence and limitations.
@@ -156,6 +157,8 @@ do not implement the scoped contact permissions required for visual pickup/place
 Route-planning calls publish cumulative timing totals and log each call's duration
 and result. See [runtime output](docs/operations.md#runtime-output) for the timing
 boundary and `ROS1/tools/analyze_planning_trial.py` summary command.
+The automated speed runner also writes a [versioned run record](docs/operations.md#run-record-version-1)
+with physical motion, wait intervals, planning costs and verification coverage.
 The [earlier manual planning comparison](docs/planning-comparison.md#latest-manual-comparison--2026-12-14)
 records A* at 773.943 ms total and D* Lite at 715.588 ms: 7.54% less total
 planning time for D* Lite, with fewer calls but a slower average call. Both
@@ -168,6 +171,9 @@ mode uses occupancy corridors and bypass memory without A* fallback. See
 [the active plan](docs/PLAN.md) for the checkpoint sequence.
 
 The launch argument `speed` sets travel speed in m/s (default 0.4, maximum 2).
+Use **0.6 m/s** for a shared comparison. All four also finished at 1.2 m/s,
+the highest common target tested successfully. PPO circled Warehouse B
+at 2 m/s. Speeds above 0.6 m/s are experimental for this model.
 All modes turn without braking between connected level segments. Vertical
 movement requires a separate chain. If approved movement runs out, Unity
 holds position until ROS confirms STOP and restarts from the measured pose.
@@ -197,12 +203,12 @@ queue. Repeatability and a performance advantage remain unproven. See [verificat
 PPO mode (`algorithm:=ppo`, experimental) steers with a policy trained in Unity
 (`Unity/Assets/PPO`, `Training/ppo_avoidance`). From each fresh
 `/drone/occupancy` snapshot it reads how far the loaded safety box can move in 16
-directions and turns every 0.1 s. Like every planner, it uses
+directions and turns by up to 12 degrees per 0.1 simulated seconds at default settings. Like every planner, it uses
 the shared level steering protocol and fresh loaded clearance checks. Keep `speed` within the trained 0.3-0.6 m/s. The node needs
 `onnxruntime` and the model at `ROS1/package/models/ppo_avoidance.onnx`; it holds
 with the reason in the navigation status if the live drone box is larger than the one it was checked for. The policy has no
 map, only a memory of where the current trip has been, so it can still follow a
-wall the wrong way. It reports a stall after 30 continuous planning seconds
+wall the wrong way. It reports a stall after 30 simulated seconds of continuous planning
 within 0.5 m of its anchor. For the PR author’s four recorded PPO runs see
 [verification](docs/verification.md#ppo-steering-live-runs--2026-12-19). `Training/ppo_avoidance/fly_course.py`
-runs the same controller offline, with ROS, physics and message delay simulated.
+is a historical simulator. Its feedback lacks the current constant-chain handshake and simulation clock. Use the [ROS/Unity speed runner](docs/operations.md#automated-speed-trials) for validation.

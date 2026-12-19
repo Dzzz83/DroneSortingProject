@@ -1,7 +1,7 @@
 # Four warehouse avoidance algorithms and experiment evaluation
 
-**Planned 2026-12-19 · 0 of 12 checkpoints accepted.** Checkpoints 1–4 are implemented locally.
-Review [heuristic evidence](verification.md#checkpoint-4-rule-based-avoidance) before checkpoint 5. This document replaces the completed
+**Planned 2026-12-19 · 0 of 12 checkpoints accepted.** Checkpoints 1–6 are implemented locally.
+Review [run metrics](verification.md#checkpoint-6-run-metrics) before checkpoint 7. This document replaces the completed
 three-planner plan. Earlier results are [historical evidence](#historical-baseline).
 
 ## Goal and working agreement

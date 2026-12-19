@@ -67,7 +67,14 @@ ROS subtracts queued count from the last received sequence to retire
 completed endpoints. Each new approval checks fresh local evidence from
 feedback through every unfinished and in-transit bend to the new endpoint.
 The path length includes all those legs. Cached routes grant no movement
-authority. PPO refreshes its heading on its decision clock.
+authority. PPO reads Unity `simulation_time` from trajectory feedback. The default
+decision period is 0.1 simulated seconds. Each action turns at most 12 degrees
+(120 degrees/s), with no catch-up turns after delays. Trail and stall tracking
+use measured ROS positions. Clearance and the next leg start at the approved
+queue tip. Within the final metre a fully clear sweep can align directly to
+the goal. ROS freshness and command expiry still use their original clocks.
+The controller rechecks pending deadlines after planning before extending a
+chain. A missed deadline requires STOP and a measured restart.
 
 Unity checks sequence, session, connector, speed, direction and expiry.
 It sweeps each actual displacement separately even when a frame crosses a

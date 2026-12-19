@@ -167,10 +167,10 @@ class PpoPlanner:
         self.goal_radius = settings['goal_radius_m']
         self.stall_limit = settings['stall_s']
         self.policy = policy if policy is not None else OnnxPolicy(settings['model'])
-        self.decisions = 0
         self.reset()
 
     def reset(self):
+        self.decisions = 0
         self.destination = None
         self.heading = None
         self.last_turn = 0.
@@ -188,7 +188,14 @@ class PpoPlanner:
             self.anchor, self.anchor_time = position, now
         return now - self.anchor_time > self.stall_limit
 
-    def plan(self, start, destination, now, evidence):
+    def decision_due(self, now):
+        """Refilling a short route without inference must not postpone the next turn."""
+        return self.last_decision is None or now - self.last_decision >= self.period - 1e-6
+
+    def plan(self, start, destination, now, evidence, *, physical=None):
+        """Steer from the queue tip, but count only measured travel in Unity time."""
+        if physical is None:
+            physical = start
         current = self.map.current
         if current is None:
             return PlanResult('HOLD', 'occupancy_unavailable')
@@ -199,7 +206,7 @@ class PpoPlanner:
         if self.destination != destination:
             self.reset()
             self.destination = destination
-        if self.stalled(start, now):
+        if self.stalled(physical, now):
             return PlanResult('FAILED', 'ppo_no_progress')
         dx, dy = destination[0] - start[0], destination[1] - start[1]
         distance = math.hypot(dx, dy)
@@ -210,10 +217,10 @@ class PpoPlanner:
                 return PlanResult('READY', 'ppo_final_approach', (start, end))
         if self.heading is None:
             self.heading = math.atan2(dy, dx)
-        if self.last_decision is None or now - self.last_decision >= self.period - 1e-6:
+        if self.decision_due(now):
             travel = free_travel(clearance, start, self.heading)
             bearing = wrap(math.atan2(dy, dx) - self.heading)
-            self.memory.record(start, distance)
+            self.memory.record(physical, math.dist(physical[:2], destination[:2]))
             turn = self.policy(np.concatenate((
                 observation(travel, bearing, distance, self.speed, self.last_turn),
                 self.memory.features(start, self.heading, distance))))

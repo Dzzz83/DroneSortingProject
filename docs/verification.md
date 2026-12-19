@@ -1,5 +1,166 @@
 # Verification and recorded results
 
+## Checkpoint 6 run metrics
+
+2026-12-20 · `feat/milestone2` at `baa8fbf` plus uncommitted checkpoints
+5 and 6. See the [version 1 definitions](operations.md#run-record-version-1).
+The loaded A* trial at 0.6 m/s passed the physical and speed checks. Keep
+`ROS1/build/metrics-check/astar01` locally. The run UUID is
+`9d66afac-f90d-482a-9812-07b5ddf33ffc`. The recorded runtime hashes matched
+the source tree. The temporary Unity copy was removed.
+
+| Measurement | Observer | Independent evidence |
+| --- | ---: | --- |
+| First movement interval start, Unity s | 0.496622 | 0.496622 before first positive applied distance |
+| Confirmed final STOP, Unity s | 138.136398 | 138.136398 at final applied distance |
+| Flight including waits, s | 137.639776 | 137.639776 |
+| Sampled distance, m | 82.481254 | 82.481254 from physical positions |
+| Average / peak, m/s | 0.599254 / 0.600000 | 82.481254 m divided by flight time / executor feedback |
+| Planner calls / seconds | 37 / 0.749007 | 37 READY log entries, matching totals |
+| Smoothing, seconds | 0.002083 | Sum of 37 distinct call diagnostics |
+| Final error | <1 mm | Empty queue, no contact or detachment |
+
+Unity accumulated 82.493538 m over individual legs, 0.012284 m longer
+than the sampled chords through turns. Path efficiency was 0.84262.
+The observer measured 0.0666 s from the first observed loaded feedback
+to flight and 1.9740 s of final dwell, both in simulation time. The
+physical recorder measured 1.9848 s of dwell on its wall clock.
+Two stationary intervals occurred at the altitude transition and final
+stop. Of 101.0 ms stationary, 64.1 ms coincided with STOP confirmation
+and 36.9 ms had unknown cause. Shared sweeps took 5.2813 s cumulatively.
+There was no starvation. Planning latency does not establish blocked time.
+
+**Overhead and limits.** The additional course subscription recorded
+475,415 bytes within the 27 MiB diagnostic trace. The 296 KiB scalar
+record contains 1,260 graph samples from 8,363 loaded trajectory samples.
+One host rebuild took 1.04 s after shutdown and matched byte for byte.
+This measures reduction cost and data volume. A single trial cannot
+isolate runtime overhead. Physical clearance and planning-blocked time
+remain unavailable. No PostgreSQL writes or schema migrations were added.
+
+**Checks.** All five changed Python files parsed, Pyright returned zero
+diagnostics, 81 controller tests and six metric tests passed. The latter
+cover wrapped angles, known distances, waiting, empty or gapped traces,
+duplicate reports, identity changes, incomplete evidence and outcomes.
+Use the checkpoint 5 sourced Noetic environment and system NumPy 1.17.4.
+Run tests from `ROS1/tests` and host commands from the repository root.
+For another trial create a fresh isolated copy and choose a new output path.
+
+```bash
+/usr/bin/python3 -m unittest -b test_occupancy_controller test_ppo_planner.ControllerTests
+/usr/bin/python3 -m unittest -b test_run_record
+bash ROS1/scripts/run_typecheck.sh
+python3 ROS1/tools/run_speed_trial.py astar ROS1/build/metrics-check/astar01 --speed 0.6 --project ROS1/build/metrics-check/Unity
+PYTHONPATH=ROS1/package/python python3 ROS1/tools/analyze_run.py ROS1/build/metrics-check/astar01
+```
+
+## Checkpoint 5 PPO and speed limits
+
+2026-12-19 · `feat/milestone2` at `baa8fbf` plus local checkpoint 5 edits.
+The baseline uses the same 0.6 m/s setting for every planner. The two higher
+settings are experimental for PPO. These are single loaded runs in the saved
+static scene. They establish feasibility on this machine, without ranking
+planners or estimating reliability.
+
+| Trial | Target m/s | Moving m/s | Applied m | Loaded s | Turns >1° | Calls | Max call ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| astar06b | 0.6 | 0.5998 | 82.291 | 139.43 | 20 | 37 | 35.49 |
+| dstar_lite06b | 0.6 | 0.5999 | 82.327 | 139.45 | 20 | 37 | 41.00 |
+| heuristic06b | 0.6 | 0.5999 | 106.007 | 178.91 | 36 | 182 | 0.81 |
+| ppo06c | 0.6 | 0.5999 | 94.555 | 159.89 | 389 | 1394 | 4.11 |
+| astar12 | 1.2 | 1.1994 | 82.048 | 70.62 | 22 | 40 | 62.62 |
+| dstar_lite12 | 1.2 | 1.1990 | 81.972 | 70.54 | 22 | 40 | 77.83 |
+| heuristic12 | 1.2 | 1.1994 | 101.377 | 86.73 | 32 | 164 | 1.09 |
+| ppo12c | 1.2 | 1.1996 | 95.366 | 81.72 | 280 | 708 | 2.74 |
+| astar20 | 2.0 | 1.9975 | 82.694 | 43.60 | 21 | 41 | 63.18 |
+| dstar_lite20 | 2.0 | 1.9980 | 82.329 | 43.44 | 22 | 42 | 71.03 |
+| heuristic20 | 2.0 | 1.9993 | 101.940 | 53.19 | 24 | 167 | 1.23 |
+
+Every row above passed with all READY calls, zero contacts, detachments,
+queue starvation events or rejected commands, under 1 mm final error,
+and at least 1.96 s stationary with an empty queue. The planning log
+totals matched the final navigation summaries.
+
+**Recommendation.** Keep the model at 0.6 m/s for comparison. The highest
+common target demonstrated was 1.2 m/s. Consider training with the current
+envelope and a wider speed input only if 2 m/s PPO is required.
+
+Moving speed uses Unity's accumulated distance over simulation intervals
+with movement. Loaded wall time includes startup after attachment and final
+dwell. Turns count changes between consecutive horizontal commands in a chain.
+The independent physical verifier checks contact, attachment, vertical
+transitions, final error and stationary STOP dwell. The constant-speed
+analyzer also checks packet order, requested speed, reported peak (within
+0.001 m/s), sampled peak (within 0.02 m/s), rejection and queue starvation.
+
+**Decision timing.** The PPO log records simulation seconds, measured ROS
+position in metres, decision index and heading in radians. At 0.6 m/s the
+1,393 decisions had a median interval of 116 ms, median measured displacement
+of 6.9 cm and maximum turn of 9.21°. At 1.2 m/s those figures were 707,
+115 ms, 13.8 cm and 12°. Each run used one final straight approach.
+Planning calls and policy decisions differ.
+
+**Ceiling failure.** The initial `ppo20` timed out 15.33 m from the goal
+after 1,130.35 m, with zero starvation. Refilling a short segment sometimes
+postponed inference. Median time between distinct decisions was 183 ms.
+A regression test reproduced the missed decision. The controller now
+uses the last policy decision for scheduling. The corrected `ppo20c`
+still circled Warehouse B. It timed out after 1,131.92 m at 2.0000 m/s
+moving speed, 31.25 m from the goal. There was no contact or detachment.
+Its 5,049 decisions had a median interval of 116 ms and 23.2 cm travel.
+All 8,028 planning calls returned READY, with no final approach. ROS
+refused eight sweeps. At 497.27 simulated seconds the queue drained at
+sequence 14722 and Unity rejected a late continuation (`invalid_chain`,
+14724). Movement resumed after STOP. The first missed entrance at about
+42 s predates this event. Timeout ended with an empty queue.
+
+The exported map places the loading opening at ROS X=31–37, Y=107.25 m.
+At 1.2 m/s PPO turned in near X=33.9. At 2.0 it crossed sideways near
+Y=104–105 m. The policy sees the same normalized speed for both, while
+distance per turn increases. This is consistent with a control problem
+outside training conditions. The trace does not isolate a single cause.
+The 30 s stall rule detects staying near one point, so continued circling
+can persist until the overall timeout.
+
+**Delays.** Normal `waiting_for_queue` samples include backpressure while
+moving. Use Unity starvation counts for actual empty chains. Check
+`planning_metrics` for synchronous planner cost, `occupancy_unavailable`
+for missing fresh sensing, and `authorization_inputs_expired_during_planning`
+or `fresh_stopping_sweep_blocked` for refused movement. The controller
+fixtures delayed a plan beyond the 200 ms command deadline with the grid
+still fresh, then separately beyond 500 ms. Both required STOP. The latter
+resumed at the acknowledged measured pose with a new grid and a fresh sweep.
+The earlier [heuristic drain](#checkpoint-4-rule-based-avoidance) was observed
+live. Injected delays were tested in fixtures.
+
+**Reproduction.** Use the [speed runner](operations.md#automated-speed-trials).
+The ignored evidence root is `ROS1/build/speed-check/`. The isolated Editor
+copy used Assets, Packages, ProjectSettings and Library from Unity.
+Recreate that copy before using the example path below. The
+preliminary `ppo06` passed before the additional deadline guard and decision
+logging. The first PPO attempts at 0.6 and 1.2 (`ppo06b`, `ppo12`) passed
+before the PPO-only scheduling correction. The grid and heuristic trials
+at those settings used unchanged non-PPO logic. Use the table names for
+the successful trials. Substitute the planner, directory and target from each row. Use new output paths on rerun.
+
+```bash
+python3 ROS1/tools/run_speed_trial.py ppo ROS1/build/speed-check/ppo06c --speed 0.6 --project ROS1/build/speed-check/Unity
+python3 ROS1/tools/analyze_planning_trial.py ROS1/build/speed-check/ppo06c
+bash ROS1/scripts/run_typecheck.sh
+```
+
+Run these selections from `ROS1/tests` with the sourced Noetic workspace,
+package Python, endpoint source, `ROS1/tools` and `ROS1/build/ppo-deps` on
+`PYTHONPATH`. System NumPy was 1.17.4. All 105 distinct tests passed across
+the affected selections and reruns. Pyright returned zero diagnostics.
+
+```bash
+/usr/bin/python3 -m unittest -b test_ppo_planner test_occupancy_controller
+/usr/bin/python3 -m unittest -b test_occupancy_controller test_ppo_planner.ControllerTests
+/usr/bin/python3 -m unittest -b test_ppo_planner
+/usr/bin/python3 -m unittest -b test_speed_trial_analysis
+```
+
 ## Checkpoint 4 rule-based avoidance
 
 2026-12-19 · `feat/milestone2` at `a687ade` plus the local checkpoint 3 and

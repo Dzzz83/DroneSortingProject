@@ -151,8 +151,8 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertEqual(self.node.update(100.), 'MOVING')
         self.node.planner.plan.assert_not_called()
 
-    def test_launch_speed_ceiling_accepts_two_and_rejects_larger_values(self):
-        for speed in (2., 2.01, float('nan')):
+    def test_launch_speed_accepts_two_and_rejects_invalid_values(self):
+        for speed in (2., 2.01, 0., -.1, True, float('inf'), float('nan')):
             with self.subTest(speed=speed), patch('rospy.get_param', side_effect=lambda name, default:
                     speed if name == '~speed' else default), patch('rospy.Publisher') as publisher:
                 if speed == 2.:
@@ -161,6 +161,45 @@ class OccupancyControllerTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         MotionController()
                     publisher.assert_not_called()
+
+    def test_plan_outlasting_queue_deadline_stops_even_with_fresh_grid(self):
+        self.assertEqual(self.node._update(100.), 'MOVING')
+        self.node.route = ()
+        self.node.publisher.reset_mock()
+        with patch('rospy.get_time', side_effect=[100.02, 100.23, 100.23]):
+            self.assertEqual(self.node.update(), 'awaiting_confirmed_stop')
+        self.node.publisher.publish.assert_called_once()
+        self.assertTrue(json.loads(self.node.publisher.publish.call_args.args[0].data)['stop'])
+
+    def test_delayed_plan_requires_fresh_inputs_and_measured_restart(self):
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        tip = self.node.command
+        self.node.route = ()
+        self.node.publisher.reset_mock()
+        # Simulate a synchronous call outlasting both the queue and the grid.
+        with patch('rospy.get_time', side_effect=[100.02, 100.6]):
+            self.assertEqual(self.node.update(), 'authorization_inputs_expired_during_planning')
+        self.node.publisher.publish.assert_called_once()
+        stop = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertTrue(stop['stop'])
+        self.assertEqual(self.node.update(100.6), 'occupancy_unavailable')
+        self.node.receive_grid(String(json.dumps(snapshot(2, stamp=100.6))))
+        course, _ = self.node.course
+        self.node.course = (course, 100.6)
+        self.assertEqual(self.node.update(100.6), 'awaiting_confirmed_stop')
+        measured = dict(x=tip[0], y=tip[1] - .001, z=tip[2])
+        with patch('rospy.get_time', return_value=100.6):
+            self.node.receive_feedback(String(json.dumps(dict(
+                self.node.execution.status, position=measured, sequence=stop['sequence'],
+                stamp_ms=100600, stopped=True, queued_segments=0))))
+        self.assertEqual(self.node.update(100.6), 'awaiting_confirmed_stop')
+        self.node.publisher.reset_mock()
+        with patch.object(self.node, 'sweep_clear', wraps=self.node.sweep_clear) as sweep:
+            self.assertEqual(self.node.update(100.6), 'MOVING')
+            self.assertTrue(sweep.called)
+        restart = json.loads(self.node.publisher.publish.call_args_list[0][0][0].data)
+        self.assertTrue(restart['restart'])
+        self.assertEqual(restart['start'], measured)
 
     def test_bad_grid_invalidates_authorization_until_a_new_valid_snapshot(self):
         self.node.receive_grid(String('{broken'))

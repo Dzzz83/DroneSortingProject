@@ -101,6 +101,9 @@ class MotionController:
         self.last_plan = -math.inf
         self.planning_seconds = None
         self.planning_calls = 0
+        self.smoothing_seconds = 0.
+        self.ppo_startup_seconds = 0.
+        self.sweep_seconds = 0.
         self.planning_total_seconds = 0.0
         self.planning_maximum_seconds = 0.0
         self.planning_results = dict(READY=0, HOLD=0, FAILED=0)
@@ -198,7 +201,9 @@ class MotionController:
             if self.epoch is not None:
                 self.terminal = 'course_reset'
             self.epoch = epoch
-            if isinstance(self.planner, LocalGoalPlanner):
+            if isinstance(self.planner, PpoPlanner):
+                self.planner.reset()
+            elif isinstance(self.planner, LocalGoalPlanner):
                 self.planner.reset('session_or_reset_changed')
                 self.planner_stats = None
             self.execution.reset(self.map.reset_sequence)
@@ -283,7 +288,11 @@ class MotionController:
             if self.algorithm == 'heuristic':
                 self.planner = HeuristicPlanner(self.map, envelope, self.tuning)
             elif self.algorithm == 'ppo':
-                self.planner = PpoPlanner(self.map, envelope, {**self.ppo_settings, 'speed': self.speed})
+                started = time.monotonic()
+                try:
+                    self.planner = PpoPlanner(self.map, envelope, {**self.ppo_settings, 'speed': self.speed})
+                finally:
+                    self.ppo_startup_seconds += time.monotonic() - started
             elif self.algorithm == 'dstar_lite':
                 self.planner = LocalGoalPlanner(
                     DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
@@ -308,8 +317,16 @@ class MotionController:
             return 'waiting_for_queue'
         # Search routes stay intact until consumed or blocked. PPO updates its heading
         # periodically. Every piece still receives a new local sweep authorization.
-        decision_due = (isinstance(self.planner, PpoPlanner)
-                        and now - self.last_plan >= self.ppo_settings['decision_s'])
+        plan_time = now
+        decision_due = False
+        if isinstance(self.planner, PpoPlanner):
+            plan_time = feedback.get('simulation_time', math.nan)
+            if (type(plan_time) not in (float, int) or not math.isfinite(plan_time)
+                    or plan_time < 0 or plan_time < self.last_plan):
+                return self.hold(now, 'invalid_simulation_time')
+            # A clear final approach or altitude leg stays on its direct route.
+            if self.route and self.route[-1] != goal:
+                decision_due = self.planner.decision_due(plan_time)
         if len(self.route) < 2 or decision_due:
             reactive = isinstance(self.planner, (HeuristicPlanner, PpoPlanner))
             memory = self.map.current if reactive else self.map.memory()
@@ -317,7 +334,10 @@ class MotionController:
                 route = (self.command, goal)
             else:
                 planning_started = time.perf_counter()
-                result = self.planner.plan(self.command, goal, now, memory)
+                if isinstance(self.planner, PpoPlanner):
+                    result = self.planner.plan(self.command, goal, plan_time, memory, physical=physical)
+                else:
+                    result = self.planner.plan(self.command, goal, now, memory)
                 self.planning_seconds = time.perf_counter() - planning_started
                 # Count completed planner calls, not repeated status publications.
                 # Logging and aggregation stay outside the timed planner boundary.
@@ -326,23 +346,28 @@ class MotionController:
                 self.planning_maximum_seconds = max(self.planning_maximum_seconds, self.planning_seconds)
                 self.planning_results[result.state] += 1
                 if isinstance(self.planner, LocalGoalPlanner):
+                    self.smoothing_seconds += result.smoothing_seconds
                     search = self.planner.planner
                     stats = dict(search.stats) if isinstance(search, DStarLite) else dict(expanded=result.expanded)
                     self.planner_stats = dict(
                         **stats, call=self.planning_calls, raw_path=result.raw_path,
                         smoothed_path=result.path, smoothing_seconds=result.smoothing_seconds,
                     )
-                rospy.loginfo('Planning call: %s', json.dumps(dict(
+                call = dict(
                     call=self.planning_calls, algorithm=self.algorithm,
                     seconds=self.planning_seconds, state=result.state, reason=result.reason,
-                )))
+                )
+                if isinstance(self.planner, PpoPlanner):
+                    call.update(simulation_time=plan_time, physical=physical,
+                                decision=self.planner.decisions, heading_rad=self.planner.heading)
+                rospy.loginfo('Planning call: %s', json.dumps(call))
                 if result.state == 'FAILED':
                     self.terminal = result.reason
                 if result.state != 'READY':
                     return self.hold(now, result.reason)
                 route = result.path
             self.route = route
-            self.last_plan = now
+            self.last_plan = plan_time
         route = self.route
         while len(route) > 1 and self.command == route[1]:
             route = route[1:]
@@ -372,6 +397,12 @@ class MotionController:
             or (not 0 <= now - feedback['stamp_ms'] / 1000.0 <= 0.5)
         ):
             return self.hold(now, 'authorization_inputs_expired_during_planning')
+        # A planner can outlive a queued command before the occupancy expires.
+        if self.live_update and self.execution.steering_queue:
+            readiness = self.execution.check_readiness(self.map.reset_sequence, now)
+            if not readiness.is_ready:
+                self.send(readiness.stop_message)
+                return 'awaiting_confirmed_stop'
         if self.map.stamp is None or self.map.reset_sequence is None:
             return self.hold(now, 'approval_unavailable')
         if not self.sweep_clear(physical, next_point):
@@ -396,6 +427,13 @@ class MotionController:
 
     def sweep_clear(self, physical, next_point):
         """Certify each unfinished leg, including in-transit bends, on the latest grid."""
+        started = time.monotonic()
+        try:
+            return self._check_sweep(physical, next_point)
+        finally:
+            self.sweep_seconds += time.monotonic() - started
+
+    def _check_sweep(self, physical, next_point):
         current = self.map.current
         if current is None:
             return False
@@ -424,6 +462,8 @@ class MotionController:
                 planning_seconds=self.planning_seconds, occupancy_stamp=self.map.stamp,
                 planning_metrics=dict(
                     calls=self.planning_calls, total_seconds=self.planning_total_seconds,
+                    smoothing_seconds=self.smoothing_seconds,
+                    ppo_startup_seconds=self.ppo_startup_seconds, sweep_seconds=self.sweep_seconds,
                     average_seconds=self.planning_total_seconds / self.planning_calls if self.planning_calls else 0.0,
                     maximum_seconds=self.planning_maximum_seconds, results=self.planning_results,
                 ),

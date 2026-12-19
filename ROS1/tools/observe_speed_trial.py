@@ -24,4 +24,5 @@ rospy.Subscriber('/drone/navigation/status', String, lambda msg: receive(msg, 'n
 rospy.Subscriber('/drone/occupancy', String, lambda msg: receive(msg, 'occupancy'), queue_size=10)
 rospy.Subscriber('/drone/approved_trajectory', String, lambda msg: receive(msg, 'command'), queue_size=100)
 rospy.Subscriber('/drone/trajectory_status', String, lambda msg: receive(msg, 'trajectory'), queue_size=100)
+rospy.Subscriber('/drone/course/observations', String, lambda msg: receive(msg, 'course'), queue_size=10)
 rospy.spin()

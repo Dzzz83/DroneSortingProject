@@ -30,6 +30,37 @@ class SpeedTrialAnalysisTests(unittest.TestCase):
                 ''.join(json.dumps(row) + '\n' for row in rows))
             return analyze_speed_trial(folder)
 
+    def test_constant_speed_uses_simulation_time_and_rejects_wrong_commands_or_drains(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            (folder / 'configuration.json').write_text(json.dumps(dict(speed=.6, motion_profile='constant')))
+            (folder / 'result.txt').write_text('ARRIVED')
+            navigation = dict(position=[34., 119., 2.8], state='NAVIGATING', speed_ceiling=.6,
+                              reason='waiting_for_queue', planning_metrics=dict(calls=1))
+            command = dict(sequence=2, speed=.6, start=dict(x=34., y=119.476, z=2.8),
+                           end=dict(x=34., y=119.5, z=2.8))
+            for speed, drains, elapsed, accepted in ((.6, 0, .04, True), (.5, 0, .04, False),
+                                                      (.6, 1, .04, False), (.6, 0, .02, False)):
+                with self.subTest(speed=speed, drains=drains, elapsed=elapsed):
+                    rows = [dict(kind='navigation', data=navigation),
+                            dict(kind='command', data=dict(sequence=1, stop=True)),
+                            dict(kind='command', data=dict(command, speed=speed))]
+                    (folder / 'observations.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                    trace = []
+                    for stamp, sim, distance, moving in ((0., 0., 0., True), (.2, elapsed, .024, False),
+                                                         (2.2, elapsed + 2., .024, False)):
+                        status = dict(stopped=not moving, queued_segments=int(moving),
+                                      stop_reason='' if moving else 'requested_stop',
+                                      actual_speed=.6 if moving else 0., starvation_count=drains,
+                                      simulation_time=sim, applied_distance=distance)
+                        trace.append(dict(stamp=stamp, attached=True, contact=False,
+                                          position=command['start' if moving else 'end'],
+                                          trajectory=json.dumps(status)))
+                    (folder / 'physical.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in trace))
+                    result = analyze_speed_trial(folder)
+                    self.assertEqual(result['accepted'], accepted)
+                    self.assertEqual(result['status_samples'], {'waiting_for_queue': 1})
+
     def test_arrival_with_continuous_bounded_profile_is_accepted(self):
         self.assertTrue(self.analyze()['accepted'])
 

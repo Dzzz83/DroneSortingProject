@@ -181,6 +181,25 @@ class PlannerTests(unittest.TestCase):
         planner.plan((2., 4., 3.), (6., 4., 3.), 100.1, None)
         self.assertEqual(planner.decisions, 2)
 
+    def test_turn_budget_and_trail_follow_feedback_across_pauses_and_trips(self):
+        planner = self.planner(1.)
+        start, goal = (2., 4., 3.), (6., 4., 3.)
+        planner.plan(start, goal, 1., None)
+        planner.plan((2.1, 4., 3.), goal, 1., None, physical=start)
+        self.assertAlmostEqual(math.degrees(planner.heading), -12.)
+        planner.plan((2.2, 4., 3.), goal, 3., None, physical=(2.05, 4., 3.))
+        self.assertAlmostEqual(planner.memory.flown, .05)
+        self.assertAlmostEqual(math.degrees(planner.heading), -24.)
+        planner.plan(start, (2., 7., 3.), 3., None)
+        self.assertEqual(planner.decisions, 1)
+        self.assertEqual(planner.memory.flown, 0.)
+        self.assertAlmostEqual(math.degrees(planner.heading), 78.)
+
+    def test_above_training_speed_has_identical_policy_input(self):
+        def features(speed):
+            return observation(np.ones(16), 0., 2., speed, 0.)
+        np.testing.assert_array_equal(features(.6), features(2.))
+
     def test_final_metre_is_a_straight_approach(self):
         result = self.planner(1.).plan((5.3, 4., 3.), (6., 4.5, 3.), 100., None)
         self.assertEqual(result.reason, 'ppo_final_approach')
@@ -276,7 +295,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(node.update(100.0), 'awaiting_confirmed_stop')
         stop = node.execution.pending_stop_command_number
         node.receive_feedback(String(json.dumps(dict(
-            session='test', constant_chain_v1=True, reset_sequence=0, sequence=stop, stopped=True, stamp_ms=100000,
+            session='test', simulation_time=1., constant_chain_v1=True, reset_sequence=0, sequence=stop, stopped=True, stamp_ms=100000,
             queued_segments=0, position=dict(x=4.0, y=4.0, z=3.0)))))
         node.update(100.0)
         node.publisher.reset_mock()
@@ -286,6 +305,16 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(packet['start']['z'], packet['end']['z'])
         self.assertGreater(packet['end']['x'], packet['start']['x'])
         self.assertGreater(packet['end']['y'], packet['start']['y'])
+        # Consuming a short route before the next decision must not reset its clock.
+        node.route = ()
+        node.execution.status['simulation_time'] = 1.08
+        node.update(100.12)
+        self.assertEqual(node.planner.decisions, 1)
+        node.execution.status['simulation_time'] = 1.1
+        node.update(100.14)
+        self.assertEqual(node.planner.decisions, 2)
+        node.execution.status['simulation_time'] = .5
+        self.assertEqual(node.update(100.15), 'invalid_simulation_time')
 
 
 if __name__ == '__main__':
