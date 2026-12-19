@@ -15,7 +15,7 @@ class TrajectoryExecutionTests(unittest.TestCase):
 
     def report(self, command_number, now=100, **overrides):
         status = dict(reset_sequence=1, sequence=command_number, stopped=True,
-                      stamp_ms=now * 1000, position=dict(x=.03, y=0, z=3))
+                      stamp_ms=now * 1000, queued_segments=0, position=dict(x=.03, y=0, z=3))
         status.update(overrides)
         self.execution.receive_status(json.dumps(status), now)
 
@@ -49,7 +49,7 @@ class TrajectoryExecutionTests(unittest.TestCase):
         execution.check_readiness(1, 100)
         approval = PathApproval(100, 100, 1)
         with self.assertRaises(InsufficientTrajectoryTime):
-            execution.prepare_movement((.03, 0, 3), (-.015, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
+            execution.prepare_movement((.03, 0, 3), (-.09, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
         execution.prepare_movement((.03, 0, 3), (.03, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
         for end in ((.03, 0, 3), (.04, .01, 3), (.05, .01, 3)):
             with self.assertRaises(ValueError):

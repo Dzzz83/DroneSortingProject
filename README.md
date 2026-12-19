@@ -3,30 +3,31 @@
 ## Overview
 
 A Unity/ROS warehouse simulation focused on obstacle avoidance while carrying a
-package. ROS owns map storage, local-goal selection, selectable A*/heuristic/D* Lite
+package. ROS owns map storage, local-goal selection, selectable A*/heuristic/D* Lite/PPO
 avoidance, clearance approval and movement commands. Unity owns local collider occupancy, kinematic execution,
 collision observations and package mechanics. Unity never supplies a route.
 
 The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 The current workflow starts with a package physically attached by fixture setup
-and performs loaded A-to-B navigation. Separate A*, heuristic and repaired
-D* Lite ROS/Unity runs passed with zero reported contacts and confirmed stops. Cleanup and algorithm
-integration are complete locally. Smooth movement up to a 2 m/s ceiling is now
-implemented, with one accepted physical/smoothness run per algorithm. The older
-matched comparison campaign remains deferred. Autonomous pickup and drop-off
-remain future work. Those
-later phases will use the retained package-facing RGB-D camera,
-YOLO localization, gripper operations and physical acknowledgements.
+and performs loaded A-to-B navigation. All four modes share a constant-speed
+executor that can turn at any horizontal angle. PPO generates diagonal routes.
+A*, D* Lite and heuristic still generate axial legs until their search upgrades.
+See the [shared motion checks](docs/verification.md#checkpoint-2-shared-motion)
+and [earlier four-mode baselines](docs/verification.md#checkpoint-1-local-baselines).
+
+Autonomous pickup and drop-off remain future work. Those phases will use the
+retained package-facing RGB-D camera, YOLO localization, gripper operations
+and physical acknowledgements.
 
 Obstacle observations are ideal simulated occupancy, including behind walls.
 They are not camera/LiDAR measurements. The initial rolling grid is 8 × 8 × 6 m,
 with 0.25 m cells (32 × 32 × 24), requested at 10 Hz. ROS retains static map
 knowledge for search; immediate motion requires fresh free-space coverage of the
-whole loaded stopping sweep. Fixed heading and separate axial legs simplify flight.
+whole loaded stopping sweep. Vehicle orientation stays fixed during travel.
 The heuristic extends clear forward legs up to 4 m, bounded by the destination
 and current loaded clearance. Its 0.25 m probe increment remains the lateral
-bypass step, so opening detection still uses short decisions. All planners use
-the shared acceleration/braking and stop-before-turn controller.
+bypass step, so opening detection still uses short decisions. All four modes use
+the same movement publisher and fresh loaded clearance checks.
 
 ## Setup and commands
 
@@ -60,6 +61,34 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=t
 ```bash
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
 ```
+
+**PPO** (experimental, optional). With the existing Noetic Python 3.8
+typecheck environment and system NumPy on Linux x86-64, install the inference
+dependencies once inside Noetic from the repository root. The target directory
+is local to this checkout. Other planners do not need it.
+
+```bash
+ROS1/build/typecheck-venv/bin/python -m pip install --target ROS1/build/ppo-deps --no-deps \
+  onnxruntime==1.9.0 protobuf==3.20.3 flatbuffers==2.0.7
+```
+
+Launch from the host repository root with the local dependencies on the search path.
+
+```bash
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.4 dashboard:=true
+```
+
+On Windows without native ROS, run ROS in Docker and Unity on the host:
+
+```bash
+docker build -t drone-sorting-ros -f ROS1/docker/Dockerfile ROS1
+docker run --rm -p 127.0.0.1:10000:10000 drone-sorting-ros roslaunch drone_sorting warehouse.launch algorithm:=ppo
+# or one recorded flight, with Unity closed beforehand (set UNITY to your Unity.exe):
+bash ROS1/docker/live_trial.sh my-run algorithm:=ppo
+```
+
+Rebuild the image after changing anything under `ROS1/`. The dashboard listens only on
+localhost inside the container, so it is not available this way.
 
 For calling Unity (running in host OS) from a Distrobox container, use the following prefix:
 ```bash
@@ -133,13 +162,14 @@ reliable performance ranking. The report also retains the earlier accepted pair.
 Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
 mode uses occupancy corridors and bypass memory without A* fallback. See
-[the active plan](docs/PLAN.md) for the deferred evaluation procedure.
+[the active plan](docs/PLAN.md) for the checkpoint sequence.
 
-Warehouse movement now uses gradual normal acceleration and braking. `speed`
-is a ceiling, default 0.4 m/s and maximum 2 m/s; try
-`bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true`.
-Short legs and delayed updates can keep actual speed lower. Emergency stops still
-cancel immediately. See [verification](docs/verification.md) for acceptance status.
+The launch argument `speed` sets travel speed in m/s (default 0.4, maximum 2).
+All modes turn without braking between connected level segments. Vertical
+movement requires a separate chain. If approved movement runs out, Unity
+holds position until ROS confirms STOP and restarts from the measured pose.
+Use matching ROS and Unity sources. Older executors report
+`constant_chain_unavailable` in ROS and cannot start the current workflow.
 
 The yard now has three staggered cargo groups plus a forklift and pallet cargo
 moved into the right corridor. Dashboard maps match the saved scene. The first
@@ -160,3 +190,16 @@ Startup selection and ROS logic are tested. The first D* Lite ROS/Unity attempt
 exposed a rounded STOP-feedback route-reuse defect; the repair and a fresh run
 passed with zero reported contacts or detachments and a confirmed stopped/empty
 queue. Repeatability and a performance advantage remain unproven. See [verification](docs/verification.md).
+
+PPO mode (`algorithm:=ppo`, experimental) steers with a policy trained in Unity
+(`Unity/Assets/PPO`, `Training/ppo_avoidance`). From each fresh
+`/drone/occupancy` snapshot it reads how far the loaded safety box can move in 16
+directions and turns every 0.1 s. Like every planner, it uses
+the shared level steering protocol and fresh loaded clearance checks. Keep `speed` within the trained 0.3-0.6 m/s. The node needs
+`onnxruntime` and the model at `ROS1/package/models/ppo_avoidance.onnx`; it holds
+with the reason in the navigation status if the live drone box is larger than the one it was checked for. The policy has no
+map, only a memory of where the current trip has been, so it can still follow a
+wall the wrong way. It reports a stall after 30 continuous planning seconds
+within 0.5 m of its anchor. For the PR author’s four recorded PPO runs see
+[verification](docs/verification.md#ppo-steering-live-runs--2026-12-19). `Training/ppo_avoidance/fly_course.py`
+runs the same controller offline, with ROS, physics and message delay simulated.

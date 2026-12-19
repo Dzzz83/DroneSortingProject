@@ -22,7 +22,7 @@ class OccupancyControllerTests(unittest.TestCase):
         self.node.receive_course(String(json.dumps(dict(reset_sequence=0, package_attached=True, collision_observed=False, unity_session_id='test'))))
         self.assertEqual(self.node.update(100.0), 'awaiting_confirmed_stop')
         stop = self.node.execution.pending_stop_command_number
-        self.node.receive_feedback(String(json.dumps(dict(session='test', reset_sequence=0, sequence=stop, stopped=True, stamp_ms=100000, queued_segments=0, position=dict(x=4.0, y=4.0, z=3.0)))))
+        self.node.receive_feedback(String(json.dumps(dict(session='test', constant_chain_v1=True, reset_sequence=0, sequence=stop, stopped=True, stamp_ms=100000, queued_segments=0, position=dict(x=4.0, y=4.0, z=3.0)))))
         self.node.update(100.0)
         self.node.publisher.reset_mock()
 
@@ -58,40 +58,62 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertAlmostEqual(self.node.planning_maximum_seconds, .03)
         self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=1, FAILED=0))
 
-    def test_ramped_motion_requires_executor_support_then_starts_gradually(self):
-        self.node.motion_profile = 'ramped'
-        self.assertEqual(self.node.update(100.), 'speed_profile_unavailable')
-        # Use a fresh fixture: the unsupported peer correctly requested STOP.
-        self.node.motion_profile = 'constant'
-        self.node.execution.needs_confirmed_stop = False
-        self.node.execution.pending_stop_command_number = None
-        self.node.motion_profile = 'ramped'
-        self.node.speed = 2.
-        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
-        self.assertEqual(self.node.update(100.), 'MOVING')
-        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
-        self.assertEqual(packet['profile'], 'linear_speed_v1')
-        self.assertEqual(packet['maximum_speed'], 2.)
-        self.assertLessEqual(packet['end_speed'], .16)
-        self.assertGreater(packet['end_speed'], 0.)
-        self.assertLess(packet['end']['y']-packet['start']['y'], .007)
+    def test_planner_refusing_the_geometry_keeps_reporting_why(self):
+        self.node.geometry = self.node.planner = None
+        with patch('drone_sorting.control.motion_controller.VehicleEnvelope',
+                   side_effect=ValueError('box too large')):
+            for _ in range(3):  # not hidden behind geometry_unavailable after the first try
+                self.assertEqual(self.node.update(100.), 'invalid_input: box too large')
 
-    def test_ramped_leg_waits_for_physical_drain_before_normal_stop(self):
-        self.node.motion_profile = 'ramped'
-        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
-        self.node.geometry = self.node.map.boxes
-        self.node.planner = Mock()
-        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
-        self.node.command = (4., 4.2, 3.)
-        self.node.route = (self.node.command,)
-        self.node.last_plan = 100.
-        self.node.execution.status['remaining_distance'] = .2
-        self.assertEqual(self.node.update(100.), 'waiting_for_queue')
+    def test_incompatible_executor_cannot_start(self):
+        del self.node.execution.status['constant_chain_v1']
+        self.assertEqual(self.node.update(100.), 'constant_chain_unavailable')
         self.node.publisher.publish.assert_not_called()
 
+    def test_full_speed_refill_includes_diagonal_and_reversal_without_shortcut(self):
+        self.node.speed = 2.
+        self.node.geometry = self.node.map.boxes
+        self.node.envelope = VehicleEnvelope(.45, .45, .45, .45)
+        self.node.planner = Mock()
+        self.node.route = (self.node.command, (4.048, 4.064, 3.), (4., 4., 3.), self.node.goal)
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        packets = [json.loads(call.args[0].data) for call in self.node.publisher.publish.call_args_list]
+        self.assertEqual(len(packets), 3)
+        self.assertEqual([p['restart'] for p in packets], [True, False, False])
+        self.assertEqual(packets[0]['end'], packets[1]['start'])
+        self.assertEqual(packets[1]['end'], packets[0]['start'])
+        self.assertAlmostEqual(packets[2]['end']['y'], 4.08)
+        for packet in packets:
+            self.assertTrue(packet['steering'])
+            self.assertEqual(packet['speed'], 2.)
+            self.assertNotIn('profile', packet)
+        self.assertEqual(self.node.update(100.02), 'waiting_for_queue')
+
+    def test_altitude_change_finishes_before_horizontal_restart(self):
+        self.node.goal = (4., 5., 3.02)
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        last = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertTrue(last['finish'])
+        self.assertNotIn('steering', last)
+        self.assertEqual(self.node.update(100.02), 'waiting_for_queue')
+        feedback = self.node.execution.status
+        feedback.update(sequence=last['sequence'], position=last['end'])
+        self.assertEqual(self.node.update(100.06), 'awaiting_confirmed_stop')
+        stop = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertTrue(stop['stop'])
+        feedback.update(sequence=stop['sequence'])
+        self.assertEqual(self.node.update(100.08), 'awaiting_confirmed_stop')
+        self.assertEqual(self.node.update(100.1), 'MOVING')
+        restart = json.loads(self.node.publisher.publish.call_args_list[-3].args[0].data)
+        self.assertTrue(restart['restart'] and restart['steering'])
+        self.assertEqual(restart['start'], last['end'])
+
+    def test_lost_first_batch_forces_stop_even_with_fresh_stationary_feedback(self):
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        self.assertEqual(self.node.update(100.21), 'awaiting_confirmed_stop')
+        self.assertTrue(json.loads(self.node.publisher.publish.call_args[0][0].data)['stop'])
+
     def test_tiny_remaining_corner_is_completed_before_changing_axis(self):
-        self.node.motion_profile = 'ramped'
-        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
         self.node.geometry = self.node.map.boxes
         self.node.planner = Mock()
         self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
@@ -104,9 +126,7 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertGreater(packet['end']['x'], packet['start']['x'])
         self.assertEqual(packet['end']['y'], packet['start']['y'])
 
-    def test_profile_route_is_not_replaced_mid_braking(self):
-        self.node.motion_profile = 'ramped'
-        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
+    def test_retains_checked_search_route_until_consumed(self):
         self.node.geometry = self.node.map.boxes
         self.node.planner = Mock()
         self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
@@ -167,10 +187,11 @@ class OccupancyControllerTests(unittest.TestCase):
         self.node.speed = .1
         self.assertEqual(self.node.update(100.), 'MOVING')
         packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
-        self.assertAlmostEqual(packet['end']['y'] - packet['start']['y'], .008)
+        self.assertAlmostEqual(packet['end']['y'] - packet['start']['y'], .004)
 
     def assert_assembly_stop(self, data):
-        self.assertEqual(self.node.update(100.0), 'MOVING')
+        if not self.node.execution.stream.in_motion:
+            self.assertEqual(self.node.update(100.0), 'MOVING')
         self.node.receive_grid(String(json.dumps(data)))
         self.assertEqual(self.node.update(100.0), 'assembly_changed')
         packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
@@ -178,7 +199,7 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertFalse(self.node.route)
         self.assertEqual(self.node.update(100.0), 'awaiting_confirmed_stop')
         self.node.receive_feedback(String(json.dumps(dict(
-            session='test', reset_sequence=0, sequence=packet['sequence'],
+            session='test', constant_chain_v1=True, reset_sequence=0, sequence=packet['sequence'],
             stopped=True, stamp_ms=100000, queued_segments=0,
             position=dict(x=4., y=4., z=3.)))))
         self.assertEqual(self.node.update(100.0), 'awaiting_confirmed_stop')
@@ -223,16 +244,14 @@ class HeuristicControllerTests(OccupancyControllerTests):
     """Exercise shared movement safeguards with the longer heuristic routes."""
     algorithm = 'heuristic'
 
-    def test_long_route_still_uses_short_ramped_commands_and_stale_input_stops(self):
+    def test_long_route_uses_bounded_lead_and_stale_input_stops(self):
         self.node.goal = (4., 7., 3.)
-        self.node.motion_profile = 'ramped'
         self.node.speed = 2.
-        self.node.execution.status['supported_profile'] = 'linear_speed_v1'
         self.assertEqual(self.node.update(100.), 'MOVING')
         self.assertEqual(self.node.route[-1], self.node.goal)
         packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
-        self.assertEqual(packet['profile'], 'linear_speed_v1')
-        self.assertLess(packet['end']['y'] - packet['start']['y'], .025)
+        self.assertTrue(packet['steering'])
+        self.assertLess(packet['end']['y'] - packet['start']['y'], .081)
         self.assertEqual(self.node.update(100.6), 'occupancy_unavailable')
         stop = json.loads(self.node.publisher.publish.call_args[0][0].data)
         self.assertTrue(stop['stop'])
@@ -247,7 +266,7 @@ class DStarControllerTests(OccupancyControllerTests):
         self.assertEqual(self.node.update(100.), 'MOVING')
         self.assertIsInstance(self.node.planner.planner, DStarLite)
         with patch('drone_sorting.mapping.local_planner.LocalPlanner.plan', side_effect=AssertionError('A* invoked')):
-            self.assertEqual(self.node.update(100.), 'MOVING')
+            self.assertEqual(self.node.update(100.), 'waiting_for_queue')
         self.assertIn('expanded', self.node.planner_stats)
 
     def test_load_change_with_identical_boxes_resets_search(self):
@@ -290,7 +309,7 @@ class DStarControllerTests(OccupancyControllerTests):
         self.assertEqual(self.node.update(100.6), 'occupancy_unavailable')
         sequence = self.node.execution.pending_stop_command_number
         self.node.receive_feedback(String(json.dumps(dict(
-            session='test', reset_sequence=0, sequence=sequence, stopped=True,
+            session='test', constant_chain_v1=True, reset_sequence=0, sequence=sequence, stopped=True,
             stamp_ms=100000, queued_segments=0, position=dict(x=4., y=4., z=3.)))))
         self.node.receive_grid(String(json.dumps(snapshot(2))))
         self.node.update(100.)

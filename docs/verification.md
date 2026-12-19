@@ -1,5 +1,168 @@
 # Verification and recorded results
 
+## Checkpoint 2 shared motion
+
+2026-12-19 · `feat/milestone2` base `aa31012` with checkpoint 1 and local
+checkpoint 2 edits. Evidence is under ignored `ROS1/build/shared-motion/`.
+The runtime hashes in `astar01/source-hashes.json` matched the working tree
+and the isolated Unity sources. The temporary Editor copy and driver were removed.
+
+**Queue diagnosis.** Matched each first increase in the earlier
+`ppo-check/ppo02/physical.jsonl` to sequence, issue time and navigation
+updates in `observations.jsonl`. Sequence 16 drained at altitude alignment
+before STOP. For the other 30, ROS reported `waiting_for_queue` before the
+next command. There were 28 gaps of 78–83 ms and two of 120 ms. The
+reported recent planning calls took about 0.9–1.5 ms. The old 25 Hz loop
+could skip a refill when another 60 ms piece exceeded the 5 cm budget.
+The logs show refill waits and late continuations, without isolating exact
+network and frame delays. No new PPO run was used to infer improvement.
+
+**Unity controls.** Unity 6000.6.0f1 compiled the copied project with existing
+obsolete API warnings and no compiler errors. `fixture01.log` contains
+`WAREHOUSE_SCENE_VALIDATED` and `WAREHOUSE_CONSTANT_MOTION_VALIDATED`, exit 0.
+The isolated loaded Play check exercised straight, oblique and diagonal travel
+at 2 m/s with a mid-frame turn, duplicate and missing packets, expiry, session,
+mixed movement rejection, starvation hold, STOP/restart, vertical motion,
+physical wall interception and reset. No ROS launcher ran during the fixture.
+
+**Loaded smoke.** `astar01` ran the saved scene with dashboard enabled and
+A* at 2 m/s. Recorder ARRIVED, Unity and verifier exit 0. The 4,256 samples
+covered 45.327 s loaded including 1.995 s of stationary acknowledged dwell.
+No contact, detachment, combined climb/translation, unconfirmed transition
+or starvation. Final goal error below 1 mm, empty queue, actual speed zero.
+Of 1,095 consecutive commands, STOPs were 1, 5 and 1095 (startup, altitude,
+goal). All 1,092 moves used 2 m/s, connected endpoints and ≤200 ms lifetime.
+All moving samples lay on their active commanded segment. Peak sampled
+remaining distance was 0.2144 m, maximum four pending pieces. From first to
+last moving sample the applied distance divided by elapsed simulation time
+was 1.996 m/s, including the altitude STOP. This is one throughput smoke.
+
+The 21 multi-axis sample intervals spanned 21 level turns on an axial route.
+Summed sample chords (`distance_m`) measured 86.047 m. Accumulated Unity
+displacements (`applied_distance_m`) measured 86.200 m, matching the
+commanded path. The updated analyzer was rerun on the saved trace after adding
+that field and the session/reset check. ROS reported stale course and grid
+after Unity exited, following ARRIVED. No further movement was issued.
+
+**Commands.** From the repository root, the host typecheck passed with zero
+diagnostics. Eleven changed Python files parsed. Noetic system NumPy was
+1.17.4. In the sourced Noetic environment from [PLAN](PLAN.md#verification-procedures)
+also prepend `$PWD/ROS1/build/ppo-deps:$PWD/ROS1/tools` to PYTHONPATH before
+entering the tests directory.
+
+```bash
+bash ROS1/scripts/run_typecheck.sh
+# In sourced Noetic, from ROS1/tests
+/usr/bin/python3 -m unittest -b test_clearance test_approved_trajectory test_trajectory_execution test_occupancy_controller test_ppo_planner test_warehouse_launch test_speed_profile
+/usr/bin/python3 -m unittest -b test_clearance test_occupancy_controller test_warehouse_trace test_speed_trial_analysis
+/usr/bin/python3 -m unittest -b test_warehouse_trace test_speed_trial_analysis
+```
+
+First run 134/135 passed. A D* Lite fixture expected a second batch before
+acknowledged progress. After correcting its setup and adding narrow-gap
+coverage, 83/83 passed. Final affected verifier checks passed 7/7 including
+a reset regression. All 143 distinct cases passed across the selections.
+
+For the isolated copy set `D="$PWD/ROS1/build/shared-motion"` and
+`EDITOR="$HOME/Unity/Hub/Editor/6000.6.0f1/Editor/Unity"`. Always choose
+fresh run directories. The temporary adaptation of `run_speed_trial.py`
+used the following entry points with the existing Catkin workspace and
+the observer in a separate sourced shell. It checked physical acceptance
+and recorder completion without the legacy ramp analyzer.
+
+```bash
+WAREHOUSE_VERIFY_OUTPUT="$D/fixture01" "$EDITOR" -batchmode -nographics -projectPath "$D/Unity" -executeMethod WarehouseVerification.ValidateMotion -logFile "$D/fixture01.log"
+# Sourced ROS launch and observer, then host Editor and analyzer
+roslaunch drone_sorting warehouse.launch algorithm:=astar speed:=2.0 dashboard:=true
+/usr/bin/python3 ROS1/tools/observe_speed_trial.py "$D/astar01/observations.jsonl"
+WAREHOUSE_VERIFY_OUTPUT="$D/astar01" "$EDITOR" -batchmode -nographics -projectPath "$D/Unity" -executeMethod WarehouseVerification.Begin -logFile "$D/astar01/unity.log"
+python3 ROS1/tools/verify_warehouse.py ROS1/build/shared-motion/astar01/physical.jsonl
+```
+
+No new full-course PPO, heuristic or D* Lite runs, retraining, camera checks,
+remote CI or comparative benchmark in this checkpoint.
+
+## Checkpoint 1 local baselines
+
+2026-12-19 · Linux Noetic Distrobox, Unity 6000.6.0f1 batch mode without graphics,
+dashboard enabled. Each attempt used its own graph and Play session on an
+isolated copy of the saved warehouse, loaded fixture and `speed:=0.4`.
+Source base `aa31012` plus PR #13 `a5af1d0` and local integration fixes.
+ROS and Unity model SHA-256 both equal
+`efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
+ONNX Runtime 1.9.0 on Noetic system Python with NumPy 1.17.4 loaded the
+39-feature input and single deterministic turn output.
+
+| Evidence directory under `ROS1/build/ppo-check/` | Loaded duration | Travel | Goal error | Executor starvation count |
+| --- | ---: | ---: | ---: | ---: |
+| astar01 | 239.450 s | 86.200 m | <1 mm | 0 |
+| heuristic01 | 269.595 s | 88.700 m | <1 mm | 0 |
+| dstar_lite01 | 239.200 s | 86.200 m | <1 mm | 0 |
+| ppo02 | 239.564 s | 94.150 m | 21.83 mm | 31 |
+
+All four final runs had matching source manifests (72 files checked against the
+working tree), validated scene references, recorder ARRIVED, Unity and verifier
+exit 0, no observed contact or detachment and a stopped empty queue at the goal.
+Duration includes stopped observation. The axial runs had no multi-axis samples.
+For PPO only, `verify_warehouse.py --steering` accepted level diagonals and
+found no climbing diagonals. All 3,916 observed steering commands stayed level.
+Unity increments `starvation_count` when the pending queue empties with
+`actualSpeed > 0.01` m/s. The 31 increments in `ppo02` do not establish
+31 planner failures or measure time spent waiting. See the checkpoint 2 timing analysis above.
+These single runs used different motion profiles and cannot establish a ranking.
+
+Preliminary `ppo01` passed before the queued-corner fix and is excluded above.
+A regression demonstrates that a clear straight chord can miss a blocked bend.
+The controller now checks the actual outstanding steering legs and sums their
+lengths for timing. Reproduce with the [physical recorder](operations.md)
+and fresh output folders. The Linux trials used a temporary adaptation of
+`run_speed_trial.py` at 0.4 m/s with the physical verifier only, no ramp analyzer.
+
+Noetic buffered unittest modules under `ROS1/tests` covered `test_ppo_planner`,
+`test_occupancy_controller`, `test_warehouse_launch`, `test_warehouse_trace`,
+`test_approved_trajectory` and `test_trajectory_execution` (117 passed).
+After the corner correction the affected PPO, controller and execution modules
+passed 96 tests including the added regression. Pyright passed with zero
+diagnostics, 13 Python files parsed, Catkin rebuilt and Unity compiled.
+Both new shell helpers passed Bash syntax checks. Windows Docker, training,
+camera smoke, GitHub Actions and higher PPO speeds were not exercised here.
+
+## PPO steering live runs — 2026-12-19
+
+The following evidence was reported by [PR #13](https://github.com/Dzzz83/DroneSortingProject/pull/13)
+at `a5af1d0` before local integration. Windows 11 host, ROS Noetic in Docker (`ROS1/docker`), Unity 6000.6.0f1 in batch mode, loaded
+fixture, default start and goal. One row per run; the last used the final code and image:
+
+| Run | Speed | Result | Time | Distance | Contacts | Goal error |
+|---|---|---|---|---|---|---|
+| A* (`ramped`) | 0.4 m/s | ARRIVED | 239.3 s | 86.2 m | 0 | 0.000 m |
+| PPO | 0.4 m/s | ARRIVED | 239.7 s | 94.2 m | 0 | 0.012 m |
+| PPO | 0.4 m/s | ARRIVED | 239.8 s | 94.2 m | 0 | 0.018 m |
+| PPO | 0.6 m/s | ARRIVED | 173.7 s | 94.5 m | 0 | 0.000 m |
+| PPO | 0.4 m/s | ARRIVED | 239.7 s | 94.2 m | 0 | 0.012 m |
+
+PPO traces were checked with `verify_warehouse.py --steering`. They fail the default
+one-axis rule by design. At 0.6 m/s Unity counted 343 moments with an empty movement
+queue (21 and 26 at 0.4 m/s, 0 for A*), so 0.4 m/s is the smoother setting.
+
+A first PPO attempt never moved. The policy had been trained for a 1.55 x 1.40 m
+box with 0.47 m above, measured in Edit mode without the rotor and fitting colliders added at
+Play. The live box is 1.58 x 1.58 m with 0.772 m above, so the planner refused it. The same
+policy was rechecked with the live box rather than retrained. The controller now keeps
+reporting the refusal instead of `geometry_unavailable`.
+
+Offline (`fly_course.py`, live box, 120 random trips from Warehouse A to B, seed 4,
+0.4 m/s, constant profile for all planners): PPO, A* and D* Lite arrived on 120, the
+heuristic on 97. On the 97 shared trips PPO averaged 248 s / 99.2 m, A* and D* Lite
+223 s / 86.8 m, the heuristic 239 s / 91.4 m. PPO also arrived on 120 of 120 at 0.3 and
+0.6 m/s. These trips use the one building layout the checkpoint was selected on; other
+layouts, moving obstacles and live repeatability beyond these runs are untested.
+
+341 Noetic tests passed in the container, and Pyright 1.1.414 reported 0 errors. `WarehouseVerification.Smoke` cannot pass
+on its own: the code that wrote its `camera.json` was removed in `fdbd21f`. With a placeholder file its
+protocol, attachment, release and reset checks passed, including the steering rules; no
+camera was checked.
+
 ## Latest manual planning comparison — 2026-12-14
 
 The user's manual A*, D* Lite and heuristic runs all logged ARRIVED. The

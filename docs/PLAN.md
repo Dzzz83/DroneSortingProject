@@ -1,725 +1,454 @@
-# Selectable occupancy navigation
+# Four warehouse avoidance algorithms and experiment evaluation
 
-## Manual planning measurements — documented 2026-12-14
+**Planned 2026-12-19 · 0 of 12 checkpoints accepted.** Checkpoints 1 and 2 are implemented locally.
+Review [shared motion evidence](verification.md#checkpoint-2-shared-motion) before checkpoint 3. This document replaces the completed
+three-planner plan. Earlier results are [historical evidence](#historical-baseline).
 
-The user's latest manual logs were analyzed and documented. D* Lite used 7.54%
-less total planning time than A* (715.588 versus 773.943 ms), with fewer calls
-and a 3.62% slower average call. Both logged ARRIVED. See
-[latest comparison](planning-comparison.md#latest-manual-comparison--2026-12-14).
-This is log evidence, without independent physical acceptance for those sessions;
-it does not establish repeatability. No new runs or implementation are active.
+## Goal and working agreement
 
-## Longer safe heuristic legs — 2026-12-14
+Compare A*, D* Lite, heuristic avoidance and a pretrained PPO steering policy on
+the same loaded A-to-B course. Give them the same observations, movement
+capabilities and safety limits. Explain results through measured planning cost,
+route quality, waiting and physical outcomes. Keep the live demonstration simple
+and give developers separate tools to investigate and compare runs.
 
-The user authorized this focused plan and its execution:
+**One checkpoint per request.** Each numbered checkbox below is the progress
+record. A checkpoint depends on the preceding checkpoint unless a narrower
+independent task is explicitly agreed.
 
-1. Extend forward legs within current observed loaded clearance, up to the
-   destination or 4 m (the runtime A*/D* Lite local-goal radius).
-2. Preserve short lateral bypass decisions so opening detection is retained.
-3. Reuse the shared acceleration/braking, fresh stopping-sweep approval and
-   stop-before-turn behavior without changing A* or D* Lite.
-4. Verify boundaries and safeguards with focused Noetic checks/typecheck, then
-   one loaded heuristic ROS/Unity trial with the dashboard and 2 m/s ceiling.
+1. Read [project context](project_context.md), [handoff](HANDOFF.md), this
+   checkpoint and its dependencies. Check Git status, current sources and the
+   latest recorded evidence. Stay on the current branch and preserve local work.
+2. Implement only the requested scope, including its tests and relevant documentation.
+   Follow AGENTS.md. Update README and the existing detailed docs as behavior
+   changes, and update the context map when ownership or entry points change.
+3. Run the applicable [verification procedures](#verification-procedures) and
+   checkpoint checks. Record the exact commands, revisions, results, evidence
+   locations and gaps in the handoff and [verification record](verification.md).
+   If a required check is blocked, leave the box open and identify what remains.
+4. **Stop for evaluation.** Report the observable result, limitations and what
+   the user should assess. Mark a checkpoint accepted only after its criteria
+   are met and the user accepts it. Resume only on request. No automatic PR
+   merge, branch switch, publication, training or follow-on experiment campaign.
 
-Complete: 107 focused tests passed; required Pyright has zero errors/warnings.
-One loaded physical/speed-profile trial passed on the current course, with a
-1.643 m/s peak. See [verification](verification.md#longer-safe-heuristic-legs--2026-12-14).
-This scope does not include changing the course, tuning other algorithms,
-running a new comparison campaign, or publishing.
+## Shared decisions
 
-## Right-side cargo and manual testing — previous scope, 2026-12-14
+- Use Unity's saved `TwoWarehouseDelivery` scene, static obstacles and actual
+  fixture-attached package. ROS (X, Y, Z) = Unity (X, Z, Y) in metres. ROS Z is up.
+  Arbitrary horizontal **travel direction** leaves the loaded box world-aligned.
+  Vertical movement stays separate.
+- Unity publishes the same ideal local occupancy for everyone. The baseline
+  window is 32 × 32 × 24 cells at 0.25 m, requested at 10 Hz. Planners choose
+  their own processing and memory. No planner receives the dashboard map,
+  evaluator ground truth, full-scene routes or training reward data at runtime.
+- ROS owns approval and the sole movement publisher. Unity owns execution,
+  physical collision observations and packages. Preserve the loaded rectangular
+  envelope plus 0.25 m margin, fresh evidence, command ordering and reset/STOP
+  contracts in [architecture](architecture.md). Replace the axial-only horizontal
+  rule and ramped default deliberately in checkpoint 2 on **both** sides.
+- One constant-speed controller serves two experiments. Compare at 0.6 m/s,
+  then request up to 2.0 m/s where validated. Stop when approved movement runs
+  out and resume when safe. No automatic speed reduction based on planner time.
+  A shared target does not guarantee equal achieved speeds.
+- Local dashboards and local PostgreSQL per teammate. Exchange selected
+  experiments as immutable JSON. Retain historical graphs and summaries.
+  Live diagnostics can show routes and occupancy without persisting them.
+- **Outside this plan** are dynamic obstacles, physics-based flight, autonomous
+  pickup/place, routine PPO retraining, remote hosting, cloud storage, raw
+  occupancy archives, complete trajectory or decision histories and simulation
+  playback. Preserve the retained camera, gripper and package interfaces.
 
-Existing forklift and palletised cargo groups were moved from the left side into
-the right corridor after the user's manual heuristic screenshot showed a long
-unobstructed bypass. The scene-only edit is complete; dashboard exports were
-updated afterward. No clearance or demo test ran on this final layout, by request.
-The user will test manually; do not start runs automatically. Keep normal route
-reuse, planner behavior, load and safety settings unchanged. No temporary blocker
-or controlled/replay benchmark is requested. See [verification](verification.md#right-side-cargo-relocation--2026-12-14)
-and [manual commands](operations.md#manual-dashboard-comparison).
+## Phase 1 — Navigation foundation
 
-## Staggered yard layout — completed 2026-12-14
+### 1. Integrate the pretrained PPO planner
 
-The user authorized rearranging existing obstacles into staggered groups, checking
-loaded clearance and scene references, and saving the scene without running demos.
-Three cargo groups moved; their sizes and colliders are unchanged. No new
-obstacles were needed. Dashboard maps match the revised scene. Edit-mode reference
-and loaded-sweep checks passed. See [verification](verification.md#staggered-yard-layout--2026-12-14).
-The agent did not run this layout in Play mode. The user later supplied a manual
-heuristic screenshot and requested the right-side edit above. Previous accepted
-trials apply to the original arrangement; the initial clearance checks do not
-validate the subsequent right-side edit.
+- [ ] Accepted after review of the four startup modes.
 
-## Planning-time comparison — completed 2026-12-14
+**2026-12-19 review gate.** All four loaded baselines passed on the integrated
+source. Review [checkpoint 1 evidence](verification.md#checkpoint-1-local-baselines)
+and the 31 PPO queue underruns before accepting. The user authorized checkpoint 2 after this baseline.
 
-The user authorized a simple comparison in the current warehouse: add complete
-planner-call measurements, verify them, run A* and D* Lite once each with the
-same scene/load/start/goal and `speed:=2.0 dashboard:=true`, then document results.
-This scope is complete. Each accepted run made 53 planning calls. A* used
-742.103 ms total; D* Lite used 735.257 ms (0.92% less). Both passed physical and
-speed acceptance. This pair does not establish a reliable performance ranking.
-See [planning comparison](planning-comparison.md) for exact results and checks.
-Further runs, obstacle changes and the older repeated campaign are not automatic
-next steps; no commit/push was included.
+**Baseline.** The planning checkout is `feat/milestone2` at `aa31012`.
+[PR #13](https://github.com/Dzzz83/DroneSortingProject/pull/13) was inspected
+locally at `a5af1d0` on `origin/claude/milestone2-ppo-demo`. Recheck the PR
+head, base, checks and diff before integration. Resolve conflicts against the
+current checkout, including the newer CI dependency fixes. Preserve user edits.
+Record the imported revision and model checksum. Review changes to Unity packages,
+settings, scene assets and their metadata before opening the project.
 
-## Next implementation — smooth movement up to 2 m/s, planned 2026-12-14
+**Build.** Integrate the PR's `mapping/ppo_planner.py`, ONNX model, launch/YAML
+selection, ROS controller, Unity subscriber and steering-aware verifier together.
+Keep A* as default and selection fixed at startup. Retain `Unity/Assets/PPO/`,
+`Training/ppo_avoidance/` and the PR's Docker helpers after inspection. Make
+ONNX Runtime optional for other modes. Verify the Noetic Python version, model
+input/output names and dimensions, CI imports and Unity ML-Agents compatibility.
+Fail clearly on absent/incompatible model, runtime or unsafe geometry. No fallback.
 
-**Status: implemented; one final physical and smoothness pass accepted per algorithm.**
-The user requested this plan for smoother loaded navigation with a 2 m/s ceiling,
-then one successful ROS/Unity run for each algorithm with the dashboard enabled.
-Reliability and smoothness take priority over reaching maximum speed. This
-scope is complete; the older matched comparison campaign remains deferred.
-The user subsequently instructed implementation, including the three acceptance runs.
+Preserve the initial PR distinction between constant PPO steering and existing
+ramped modes for this baseline only. Check the 16 local clearance inputs, goal,
+speed, previous turn, trail memory, turn sign conversion and trip reset. Document
+training-only physics queries and route-based rewards. The shipped policy used
+a smaller safety box. Always evaluate with the real current loaded envelope.
 
-### Goal and acceptance
+**Verify and stop.** Run PPO, controller, launch and warehouse trace tests,
+including missing dependencies, invalid inputs, stale observations and forbidden
+mixed movement. Compile Unity. Start each mode separately at 0.4 m/s using the
+manual procedure below, including `algorithm:=ppo` after integration. Inspect
+the physical trace with the matching verifier (PR's `--steering` for PPO only).
+Require successful loaded arrival for each baseline or record the blocker.
+Review PPO's route and any holds before changing movement.
 
-- Treat `speed` as a ceiling: accelerate gradually on clear straight legs, slow
-  before turns and arrival, and use lower speeds when route length or update
-  timing prevents reliable faster movement. Use one shared policy for all planners.
-- Keep default A* and default 0.4 m/s. The new acceptance runs explicitly select
-  `speed:=2.0 dashboard:=true`; no runtime algorithm switching or fallback.
-- Obtain one independently accepted real fixture-loaded A-to-B run each for A*,
-  heuristic and D* Lite. Require attachment throughout, zero observed contacts,
-  axial execution, and stopped arrival with an empty queue. Preserve the existing
-  0.025 m controller tolerance, 0.05 m verifier radius and two-second arrival dwell.
-- Verify actual speed changes and pauses alongside arrival. A pass alone does
-  not establish smoothness. Short legs may remain slow, particularly for heuristic
-  avoidance; reaching 2 m/s is not a pass requirement. One pass per mode does not
-  establish repeatability or an algorithm ranking.
+### 2. Share constant-speed movement and loaded clearance
 
-### Starting limits and implemented design
+- [ ] Accepted after movement and fault checks in ROS and Unity.
 
-Before this work the controller accepted at most 1 m/s, issued at most 0.024 m
-per nominal 25 Hz update, and allowed only 0.05 m outstanding. Command supply
-could not exceed 0.6 m/s before delays. Unity already accepted 2 m/s but used
-constant speed within each segment. Its eight-segment, 0.255 m total queue and
-about 0.25 m per-segment limits remain. The starting feedback interval was 50 ms;
-the completed profile now requests feedback every 10 ms. Lifetime remains 200 ms
-and planning shares the command loop. These starting limits explain the changes
-in the execution checkpoint below.
+**Starting evidence.** Use the [checkpoint 1 traces](verification.md#checkpoint-1-local-baselines).
+The PPO executor recorded 31 empty-queue events at 0.4 m/s. Correlate the
+counter increments with command and feedback timestamps before attributing them
+to planning, transport or scheduling. Include the observed count and cause, if
+established, in the checkpoint report.
 
-ROS chooses the target speed and authorizes movement. Unity's existing executor
-applies gradual normal acceleration/deceleration within approved movement.
-Profile commands explicitly carry duration, start/end speed and the launch
-ceiling. The legacy `speed` field carries the piece's maximum speed; ramped Unity
-execution uses the explicit profile fields. A lower end speed requests gradual
-normal slowing. ROS uses matching profile assumptions for stopping distance and
-execution time. Unity reports profile support and actual speed; missing support
-holds. Callers without an explicit profile retain constant-speed behavior.
-STOP/reset clears profile state.
+**Build.** Trace `control/motion_controller.py`, `approved_trajectory.py`,
+`trajectory_execution.py`, `path_approval.py`, `axial_motion.py`, `speed_profile.py`,
+`warehouse.launch`, Unity `ROS/DroneCommandSubscriber.cs`, feedback and trace
+verification. Remove ramping from the active warehouse workflow. Inspect other
+callers before retiring shared helpers. Preserve protocol compatibility or
+reject incompatible peers explicitly. Update the verifier to enforce the new
+contract rather than ignoring multi-axis failures.
 
-The accepted profile uses acceleration of 1 m/s² and normal deceleration of
-1.5 m/s², checked before acceptance runs. At 2 m/s, normal braking alone needs
-about 1.33 m, plus travel during feedback/transport delay. Choose speed from the
-remaining straight route and fresh swept-clear slowing distance. Emergency STOP,
-expiry, stale input, lost attachment or contact still cancel movement immediately;
-gradual slowing must never extend authorization or leave approved space.
+- Allow finite level segments at any angle for all four planners. Normalize by
+  Euclidean length so diagonals have the same speed. Follow connected segments
+  in order, including sharp turns without mandatory horizontal stops. Never
+  interpolate across an unapproved corner. Require confirmed STOP between
+  horizontal and vertical movement and on invalidation or loss of synchronization.
+- Reuse `mapping/clearance.py` and its voxel-plane crossing checks. Authorize
+  the complete loaded sweep from physical feedback through all outstanding
+  segments and the new piece using fresh local evidence. Reject unknown space,
+  stale data and corner clipping. Keep Unity's independent collision sweep.
+- Recalculate segment length, queue refill cadence and delivery reserve together.
+  The old 0.024 m piece at 25 Hz yields only 0.6 m/s with one piece per tick.
+  Demonstrate sustainable throughput without increasing the 0.25 m lead or
+  200 ms command lifetime. Keep plan/observation age checks, sequence, expiry,
+  session/reset, emergency STOP and acknowledged restart. On starvation hold
+  position, discard stale work and reanchor before resuming as required.
 
-Replace the fixed tiny step with segments sized for a short execution horizon
-under the speed profile. Steady 2 m/s at 25 Hz needs 0.08 m per update, plus timing
-headroom; this is not an unconditional fixed step. Slow starts need shorter steps.
-Compute queued execution time using each remaining segment's own speed/profile,
-not total distance divided by the newest speed. Slow queued segments can otherwise
-outlive authorization.
+**Verify and stop.** Exercise clearance, approved trajectory, execution, controller,
+launch and trace tests. Include narrow gaps, brief diagonal corner overlap,
+obstacles inside the enclosing box but outside the sweep, reversals, duplicate
+packets, queue loss, expiry and reset. Compile Unity and exercise controlled
+straight, diagonal, oblique, turning and blocked paths in an isolated fixture.
+Check measured speed, endpoints, no drift during holds and safe restart. Run a
+loaded smoke with the shared protocol. Review the actual trace before planner edits.
 
-Revise ROS's 0.05 m outstanding allowance within the existing 0.25 m command-lead
-ceiling. Retain independent Unity queue/length checks, plan/observation ages and
-200 ms expiry. At 2 m/s, 0.25 m covers only 125 ms. If measured refill delays
-cannot support that buffer, lower speed; do not extend safety limits to reach 2 m/s.
+## Phase 2 — Algorithm improvements
 
-### Ordered implementation and verification
+### 3. Upgrade A* and D* Lite
 
-1. **Measure timing and settle the movement budget.** Inspect occupancy ingestion,
-   planner calls, command gaps, feedback/transport delay and Unity frame timing
-   on this machine. Resolve the observed environment blocker first: agent-launched
-   Noetic failed in rootless Podman's `newuidmap`; a normal user terminal may be
-   needed. Check NumPy inside working Noetic rather than relying on the launcher's
-   generic dependency error. Inspect live ROS/Unity state before touching processes:
-   the user may have started a manual demo session. Derive the segment horizon,
-   queue budget and speed cap with headroom under the existing limits. Freeze
-   initial profile values and numeric speed-change/command-starvation acceptance
-   thresholds using these measurements before full acceptance runs. Report when
-   timing prevents 2 m/s instead of assuming hardware can sustain it.
+- [ ] Accepted after comparing raw and shortened routes for both planners.
 
-2. **Implement the shared speed profile and protocol.** Use ROS
-   `control/motion_controller.py`, `trajectory_execution.py`,
-   `approved_trajectory.py` and Unity `ROS/DroneCommandSubscriber.cs`; use a small
-   ROS-independent speed helper where it clarifies the calculation. Accept finite
-   positive launch ceilings up to 2 m/s. Keep speed a launch argument; validate
-   any new shared profile tuning once at startup using existing navigation config.
-   Wire profile identity/parameters and actual-speed feedback consistently across
-   ROS/Unity. Enforce gradual normal speed changes, approved endpoints, braking
-   room and execution deadlines. Keep matching STOP/empty confirmation before
-   turns/reversals, exact reanchoring, session/reset/order handling and physical
-   sweeps. Fresh clearance must cover both authorized motion and planned normal
-   slowing, not just a free endpoint. If clearance disappears, stop safely.
-   Test slow starts, short legs, mixed-speed queues, nearly expired commands,
-   feedback delays, arrival, reset, load/geometry changes and attachment loss.
-   Preserve D* Lite's rounded-feedback route regression. Check Unity acceleration,
-   frame stalls, collider sweeps and immediate emergency cancellation.
+**Build.** In `mapping/local_planner.py`, `dstar_lite.py`, `grid_geometry.py`
+and `local_goals.py`, share eight horizontal neighbours, cardinal cost 1,
+diagonal cost √2 in cell units and consistent octile distance. Update D* Lite
+keys, predecessor/successor updates and invalidation for all edges affected by
+a changed voxel under the loaded envelope. Preserve incremental reuse for a
+stable goal and reset on goal changes. Keep the existing local-goal radius.
 
-3. **Keep instructions arriving during planning.** Reuse a still valid straight
-   route with fresh authorization. If measured planning stalls exceed the safe
-   buffer, separate route computation using one bounded planner worker. Give it
-   immutable map/start/goal/assembly snapshots and exclusive ownership of the
-   stateful planner. Reject obsolete results after STOP, reanchor, reset, load or
-   destination changes. The controller remains the sole movement publisher and
-   installs results only after validation, with fresh local approval for each
-   segment. Expired plans still hold. Reduce speed promptly when refill timing
-   deteriorates, and recover it gradually after stable updates; avoid repeated
-   speed oscillation. Focused simulated delays must establish safe slowing/STOP,
-   rejection of stale results and no movement beyond authorization.
+Validate full sweeps for edges and exact start/goal connectors. Apply the same
+post-search shortcutting to both routes. From each retained waypoint select
+the farthest later waypoint reachable by a clear straight sweep, falling back
+to the next valid edge. Preserve endpoints and height transitions. Revalidate
+cached routes from the confirmed pose after rounding or stops. Keep raw and
+smoothed paths available for live inspection. Time smoothing separately.
+Memory may support search, but execution still requires fresh evidence.
 
-4. **Expose behavior and finish focused checks.** Record the ceiling, target and
-   actual speed, limiting reason, command gaps, planning time and queue/STOP state.
-   Inspect existing dashboard speed display before adding UI; preserve old status
-   compatibility and keep map geometry presentation-only. Use `readable-code`
-   during implementation and the same agent's single focused self-review. Use
-   `project-verification` for affected buffered Noetic tests, preserving ROS paths
-   and ROS `/usr/bin/python3` with verified NumPy. Reuse controller, trajectory,
-   approved-stream, launch and affected dashboard suites under `ROS1/tests/`.
-   Parse changed Python; run `bash ROS1/scripts/run_typecheck.sh`. Compile modified
-   C# in Unity 6000.6.0f1 and inspect compiler logs. Use `bash -n` for changed shell
-   and rebuild Catkin if launch/install wiring changes. Update README, architecture
-   and operations for the implemented profile/queue contract. Perform short
-   controlled acceleration/turn/STOP checks before the full course; extra full
-   low-speed baseline flights per algorithm are unnecessary.
+**Verify and stop.** Use local planner, D* Lite, local goal, clearance and
+controller tests. Compare raw costs against a small shortest-path reference
+on the same graph. Cover blocked diagonals, unreachable goals, changed costs,
+reused searches and rounded STOP feedback. Check every shortcut and require
+no path length increase. Inspect both loaded runs at 0.6 m/s and compare
+waypoints, distances and contacts. No assumed speedup or guaranteed continuous optimum.
 
-5. **Record one successful run per algorithm.** Use fresh graphs/Play sessions,
-   the saved `TwoWarehouseDelivery` scene and real fixture load, ROS start
-   `(34,50,3)` and goal `(34,119.5,2.8)` m. Keep existing timeouts. Use the same
-   frozen shared speed policy and enable the dashboard. Proposed commands,
-   supported only after implementation, run separately in this order:
+### 4. Upgrade rule-based avoidance
 
-   ```bash
-   bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
-   bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
-   bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
-   ```
+- [ ] Accepted after direct travel, bypass and recovery evaluation.
 
-   Adapt `WarehouseVerification.Begin` and `ROS1/tools/verify_warehouse.py` for
-   independent recording; inspect old fixed-path reproduction drivers before
-   reuse. Match dashboard and physical records to the same run. Put every attempt
-   in a new ignored folder under `ROS1/build/milestone2/`, including source/config/
-   scene hashes (also changed Unity scripts), physical trace, logs and speed/timing
-   summaries. Preserve failures; diagnose in-scope defects and rerun affected
-   checks before another attempt. A shared code/tuning change invalidating an
-   earlier pass requires that algorithm to run again, so all three final passes
-   cover the same implementation/profile. Do not weaken acceptance or alter the
-   course to obtain a pass.
+**Build.** Adapt `mapping/heuristic_planner.py` and its YAML tuning. Aim at the
+destination along the actual horizontal bearing. Bound clear advances by the
+destination, current loaded clearance and existing 4 m limit. When blocked,
+evaluate deterministic alternatives relative to the goal bearing. Preserve
+side latching, short opening probes, cross-track preference, tie handling and
+bounded recovery. Credit only genuine new physical progress. Keep the method
+rule-based without graph search or a hidden fallback.
 
-   Require recorder ARRIVED, analyzer accepted=true, no contacts/detachment and
-   stopped/empty dwell. Preserve axial command/STOP history; at higher speeds a
-   physical sample may span two axial legs. Investigate with command identities
-   or finer recording rather than removing the axial requirement. Measure physical
-   peak/cruise speed, speed changes, command-starvation pauses, distance, duration
-   and goal error, accounting for sample gaps and simulation versus wall time.
-   Apply the smoothness thresholds frozen in step 1 as well as arrival checks;
-   filtered dashboard speed alone is insufficient. Explain lower achieved speeds
-   honestly; neither an artificial route nor a forced 2 m/s peak is required.
+**Verify and stop.** Extend heuristic and controller tests for off-axis goals,
+one-sided openings, symmetric choices, dead ends, overshoot and repeated
+retracing. Require a safe bounded hold/failure in a trap and no corner clipping.
+Observe a loaded 0.6 m/s run through the staggered yard and inspect bypass
+choices, oscillation, recovery and arrival.
 
-6. **Record results and hand off.** Update verification.md with executed checks,
-   all attempts and remaining limits; update this section, HANDOFF and project
-   context. Stop only task-owned processes and remove disposable artifacts while
-   keeping evidence/reusable tests. Completion requires three accepted runs with
-   checked smoothness, not a comparative benchmark or autonomous pickup/place.
-   Report environment blockers or unmet criteria without marking work complete.
-   No commit/push is included in this plan.
+### 5. Validate PPO and speed limits across all four modes
 
-### Execution checkpoint — complete
+- [ ] Accepted with a recorded supported speed range and PPO decision.
 
-- Shared ramped execution, bounded queued-time accounting and normal braking are
-  implemented. Fixed profile version `linear_speed_v1` defines +1/-1.5 m/s²;
-  these are protocol constants rather than independently editable ROS/Unity tuning,
-  avoiding mismatched acceleration assumptions. The launch speed remains the ceiling.
-- Measurement justified caching dense occupancy memory and removing per-capture
-  Python cell allocations. A course-sized remembered-map read dropped from about
-  95 ms to under 1 microsecond in the focused reproduction. Prompt TCP delivery
-  and acknowledgement reduced measured feedback receive age to about 1 ms.
-  Planning remains synchronous; a planner worker was unnecessary for the accepted
-  preliminary A* trace. This does not establish a general planning latency bound.
-- The finalized queue uses pieces up to 20 ms, at most seven outstanding pieces,
-  24 cm lead and the unchanged 200 ms lifetime. A heuristic attempt exposed one
-  late frame near the old scheduling reserve; the final profile now reserves
-  80 ms for delivery/frame scheduling, leaving at most 120 ms queued work. The
-  controller refills at 50 Hz; feedback is requested at 100 Hz, frame limited.
-  Normal routes retain their braking endpoints through execution. Emergency
-  cancellation remains immediate, including a missing mid-leg continuation.
-- Full Noetic suite: 290 tests passed; required Pyright: zero errors/warnings.
-  Catkin rebuilt. Unity compiled and its final focused integration/sweep/STOP/
-  expiry/missing-continuation smoke passed. See verification.md for the final
-  acceptance results and exact check scope at completion.
-- astar01–09 did not meet the combined acceptance. astar10 passed physical and
-  smoothness analysis with zero underruns; a final fault-recovery guard was then
-  smoke-tested. astar11 also passed, but heuristic01 safely stopped once on expiry near the
-  goal, so its otherwise collision-free arrival was not accepted.
-  astar12 arrived but exposed a collapsed float32 ramp phase; the captured
-  regression now passes after removing microscopic phase transitions. The final
-  unchanged-source set is **astar13, heuristic02 and dstar01**, all accepted
-  under `ROS1/build/milestone2/speed-profile/`. They had no contacts, detachments,
-  underruns, executor rejections or profile violations, with stopped/empty arrival.
-  Durations were 122.358 / 310.600 / 122.187 s; peak executor speeds were
-  1.731 / 0.548 / 1.727 m/s. Source hashes matched after all three. See
-  [verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
-  for checks, failed attempts and speed-measurement limits. All task-owned
-  processes stopped; no commit/push or further comparison runs are included.
+**Build.** Check PPO decision timing against simulation time and actual movement.
+Keep its learned turn-rate behavior even though the executor allows immediate
+direction changes. Verify the final approach, stalls and trip resets. Use one
+speed setting and record requested versus achieved speed. Distinguish waiting
+for plans, fresh sensing, authorization and execution. Never extrapolate policy
+capability from controller throughput.
 
-## Next implementation — D* Lite, planned 2026-12-13
+**Verify and stop.** Test invalid speeds and delayed planners. Confirm that
+approved work drains safely, the drone holds and resumes without skipping
+checks. Start with all four at 0.6 m/s. In controlled trials increase toward
+2.0 m/s only after lower speeds pass. Check commanded and measured speeds,
+turns, waits, goal error, attachment and collisions. PPO trained at 0.3–0.6 m/s
+and its speed input saturates above that range. Label higher speeds experimental.
+Record failures and the highest verified common target. Limit comparisons to
+supported settings if necessary. Recommend retraining only if results justify
+it, with a separate decision before training. These trials establish readiness,
+not a statistical ranking.
 
-**Status: implemented; route-reanchor defect repaired; one physical rerun accepted.** D* Lite
-is the third startup selection. The user subsequently requested one physical run;
-it stalled on a rounded-feedback route-reuse defect. A later user-authorized repair
-and rerun passed as dstar02. See [verification](verification.md). No matched comparison
-campaign was resumed. The completed A*/heuristic work is preserved below as the
-previous scope; its two-value selection requirements describe that checkpoint.
-See [algorithm research](research/obstacle-avoidance-algorithm-selection.md) for
-the rationale and limits. No comparative speedup or navigation advantage over
-the other algorithms is established. The
-[recorded runtime comparison](verification.md#recorded-runtime-comparison--2026-12-14)
-summarizes existing accepted runs; matched repeatability/performance trials remain deferred.
+## Phase 3 — Evaluation infrastructure
 
-### Outcome and command
+### 6. Define and collect comparable metrics
 
-The implemented third command is:
+- [ ] Accepted after checking one run summary against independent observations.
+
+**Build.** Reuse controller planning totals, `dashboard/metrics.py`, `observer.py`,
+`telemetry.py`, `ROS1/tools/analyze_planning_trial.py` and the physical verifier.
+Define a versioned run record with UUID, session/reset, units, clock sources,
+coverage and terminal outcome. Keep collection outside the command path.
+Record scalar graph samples, aggregate metrics and important events. Keep
+detailed decisions and geometry transient for live diagnostics.
+
+| Question | Measurement rule |
+| --- | --- |
+| Did it succeed? | Count attempts, accepted arrivals, failures, timeouts and incomplete runs separately. Record contacts, detachment, goal error and failure reason. |
+| How far and fast? | Use physical positions and simulation timestamps from first loaded movement to confirmed stopped arrival. Report startup and verification dwell separately. Sum segment lengths, divide by elapsed time including waits, and report peak executor speed. |
+| What did planning cost? | Measure every completed planner call including preprocessing, search or inference and smoothing with a monotonic clock. Record count, total, mean, maximum and nested smoothing time without double counting. Separate model startup and shared validation. |
+| Why did it stop? | Record stationary intervals, stop count and mutually exclusive primary wait reasons. Include unknown causes. Keep planner computation time distinct from time actually blocked on planning. |
+| How direct was the path? | Divide start-to-goal distance by travelled length on successful nonzero trips. Sum absolute wrapped heading changes from movement vectors. Document sampling, noise cutoff and significant-turn threshold consistently. |
+| How close were obstacles? | Define the distance from the loaded physical box to obstacles, separate from the margin. Validate on known gaps. Label sampled estimates with their resolution. Report unavailable if unsupported, never infer clearance from zero contacts. |
+
+**Verify and stop.** Test known distances, turns across ±180°, zero duration,
+missing samples, duplicate events, resets, failures and partial observations.
+Cross-check a loaded run against controller totals, simulated time and independent
+Unity evidence. Inspect discrepancies and recording overhead. Agree on metric
+definitions before persisting them.
+
+### 7. Local PostgreSQL and selective team exchange
+
+- [ ] Accepted after local setup, outage recovery and cross-machine exchange.
+
+**Build.** Add a local Docker Compose PostgreSQL service with a named volume,
+local-only access, example configuration and versioned migrations. Keep credentials,
+database files, generated logs and bulk exports out of Git. Document clean setup,
+upgrade, backup, restore and shutdown without volume deletion. Use a separate
+test database for migration and destructive tests.
+
+Store runs, configuration, summaries, sampled scalar series, events and experiment
+groups linked by UUID. Include algorithm settings, scenario, scene/map hash,
+start/goal, load, speed, developer label, hardware, OS, ROS/Unity versions,
+source revision and dirty state, model checksum and metric schema version.
+Use an asynchronous observer with bounded buffering and local retry storage.
+A slow or absent database must never block ROS. Signal gaps, disk limits and
+failed writes. Retry idempotently after restart. Recording must work without
+a dashboard browser open.
+
+Export only selected experiments to versioned JSON, one file per UUID. Import
+transactionally, skip identical duplicates, reject malformed versions and flag
+same-ID/different-content conflicts without overwriting either record. Keep local
+notes and pins separate from immutable measurements. Never auto-publish exports.
+
+Proposed configurable retention defaults are 90 days for graph samples, 30 days
+for detailed diagnostic events and 3 days for abandoned startups. Preserve
+summaries, failure reasons, referenced metadata and pinned runs. Preview eligible
+records before enabling cleanup. Protect active runs and distinguish expired
+detail from missing measurements.
+
+**Verify and stop.** Test clean and repeat setup, rollback or restore after an
+interrupted migration, database loss mid-run, reconnect, duplicate imports and
+retention boundaries using disposable data. Export one run and import into a
+second independent installation. Compare all metrics and verify that navigation
+still completes with PostgreSQL offline. Document actual commands and disk usage.
+
+### 8. Automate repeatable benchmarks
+
+- [ ] Accepted after reviewing a small matched experiment and its reports.
+
+**Build.** Inspect `ROS1/tools/run_speed_trial.py`, `observe_speed_trial.py`,
+`analyze_speed_trial.py`, `verify_warehouse.py` and Unity's
+`Assets/Editor/WarehouseVerification.cs` before reuse. Replace ramp-specific
+assumptions for new trials while preserving historical interpretation.
+Provide a configurable runner with a dry run, explicit algorithm list, speed,
+repetitions, timeouts, experiment ID and fresh output per attempt. Use a fresh
+graph and Play session for each trial. Isolate owned processes, refuse conflicting
+sessions and preserve failures. Resume interrupted groups without duplicate runs.
+
+Freeze course, load, goal, settings, timing and recording conditions. Rotate
+algorithm order across repetitions. Separate 0.6 m/s results from higher target
+groups. Compare highest common targets separately from per-algorithm limits.
+Identify hardware differences and avoid pooled CPU rankings across machines.
+Report attempts, success denominators, failure reasons and sample sizes alongside
+successful-run means, medians and spread. Export JSON and CSV using checkpoint 6
+definitions. Distinguish synthetic checks from coupled ROS/Unity runs.
+
+**Verify and stop.** Exercise aggregation with known values, timeout, crash,
+missing evidence and zero successes. Dry-run the matrix, then run a bounded
+pilot of two attempts per planner at 0.6 m/s and a higher common target if
+validated. Compare the reports with individual records. Review exclusions,
+variance and bottlenecks before scheduling any larger campaign.
+
+## Phase 4 — Local dashboard
+
+### 9. Navigation and customer-facing Live Monitor
+
+- [ ] Accepted after live demonstration and connection-state review.
+
+**Build.** Extend the existing local `dashboard/server.py` and
+`ROS1/package/web/dashboard/` HTML, CSS and JavaScript. Keep the map, zoom,
+follow controls and observed trail. Give the map roughly three quarters of
+desktop width. Stack panels on small screens. Make Live Monitor the default.
+Add navigation for completed pages as they become usable.
+
+Show plain status, algorithm, elapsed time, speed, travelled distance, clearly
+labelled straight-line distance to goal, altitude and confirmed package state.
+Move raw coordinates, telemetry age and internal reasons to Diagnostics.
+Separate connection state from the last result. Preserve a clearly labelled
+completed summary on disconnect, clear stale live values and reset on a new run.
+Never imply package delivery from loaded arrival. The dashboard has no movement
+authority and works live without PostgreSQL.
+
+**Verify and stop.** Run affected dashboard server, observer and renderer checks.
+Inspect desktop, narrow screen and full screen at `http://localhost:10002`.
+Exercise waiting, moving, paused, stale, failed, arrived, disconnected and
+reconnected states. Confirm the map remains usable and the customer view has
+no contradictory current status.
+
+### 10. Run Analysis and History
+
+- [ ] Accepted after inspecting live and saved results without simulation replay.
+
+**Build.** Add local data access through the dashboard backend, with an offline
+history startup path independent of ROS and Unity. Keep database credentials
+out of browser code. Provide live and historical scalar graphs for speed,
+planning time, distance to goal, waits, turns and available clearance. Show
+units, missing intervals, event markers, configuration and data coverage.
+
+Provide searchable History with filters for planner, date, outcome, speed,
+course and software version. Open a run, annotate, pin, export or import selected
+results and confirm scoped deletions. Protect pinned runs. Show summary-only
+records when detail expires. Keep live monitoring usable during database outages.
+
+**Verify and stop.** Check filters, pagination, invalid imports, permission and
+deletion boundaries, empty results and partial series. Compare live graphs
+against the stored run. Stop ROS and Unity and inspect the same historical
+summary and graphs. Confirm a database outage has a clear recovery message.
+
+### 11. Algorithm Comparison
+
+- [ ] Accepted after reproducing a benchmark report in the dashboard.
+
+**Build.** Reuse checkpoint 8 aggregation for selected runs and experiment
+groups. Show side-by-side metrics, success counts, cost and distance charts,
+speed versus completion time and distributions when enough repeats exist.
+Include sample sizes, incomplete data and failure counts. Warn on mismatched
+course, start/goal, speed, load, versions or hardware. Keep incompatible groups
+separate by default. Permit deliberate labelled version comparisons. Do not
+offer historical trajectory overlays without stored trajectories.
+
+**Verify and stop.** Compare displayed values and exports with the pilot report.
+Check single runs, missing planners, different hardware, mixed speed targets,
+all failures and expired samples. Confirm filtering updates denominators and
+no unsupported ranking appears. Review readability for academic presentations.
+
+### 12. Live Diagnostics and final integration
+
+- [ ] Accepted after live diagnosis and end-to-end team workflow review.
+
+**Build.** Add optional read-only, rate-limited live diagnostics. Show current
+occupancy, remembered cells where applicable, loaded box, proposed and approved
+movement, rejection reasons, queue state, timing and data age. Separate observed
+facts from planner intentions. Do not feed display data back into planning.
+
+| Planner | Live inspection |
+| --- | --- |
+| A* | Expanded nodes, route cost, raw and shortened paths |
+| D* Lite | Changed edges, search reuse/reset, repair timing and both paths |
+| Heuristic | Goal bearing, chosen side, opening probes and recovery state |
+| PPO | 16 clearance inputs, policy output, turn direction and trail features |
+
+**Verify and stop.** Trigger a controlled rejection and check the displayed
+reason against ROS. Confirm live data resets between runs. Compare timing
+and dropped samples with diagnostics enabled and disabled. Exercise a complete
+loaded run per planner, summary persistence, team JSON exchange, history and
+comparison. Reuse valid prior checks where conditions match. Document setup,
+supported speed ranges, benchmark limitations, troubleshooting and remaining
+gaps. Review all five pages and the evidence with the user. End here.
+
+## Verification procedures
+
+These are instructions for future checkpoints. No new verification results
+are claimed by this plan. Use the smallest affected checks and follow
+[setup](setup-and-troubleshooting.md), [operations](operations.md) and AGENTS.md.
+
+- Paths such as `mapping/`, `control/` and `dashboard/` are relative to
+  `ROS1/package/python/drone_sorting/`. Unity runtime paths are relative to
+  `Unity/Assets/Scripts/`. Use source files rather than generated Catkin copies.
+- Run from the repository root. In the configured Noetic shell, use the
+  following example, substituting the affected test pattern for each checkpoint.
+  Require actual test discovery, expected cases and no failures.
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
-# Independent existing options remain available:
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=0.4 dashboard:=true
+source /opt/ros/noetic/setup.bash
+source ROS1/build/linux-camera-workspace/devel/setup.bash
+export PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/build/ROS-TCP-Endpoint/src:$PYTHONPATH"
+/usr/bin/python3 -c 'import numpy'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_clearance.py'
 ```
 
-Startup/controller checks passed; the first physical attempt failed, and the
-repaired rerun passed as recorded in verification. Keep `astar` as the default and preserve
-explicit `astar` and `heuristic` selections. Accept exactly those three values,
-read selection/tuning once at startup and reject invalid configuration before
-constructing command publishers. No runtime switching or automatic fallback.
-
-Success requires a genuine incremental D* Lite route planner, safe command-boundary
-integration and truthful status records. ROS remains the sole movement owner.
-Preserve occupancy/coordinates, rectangular loaded geometry and margin, fixed
-heading, axial legs, altitude alignment, STOP/reset/order/expiry and freshness
-limits described in [architecture](architecture.md). No Unity, scene, sensor,
-pickup/place or flight-dynamics changes are planned.
-
-### Design requirements and implementation
-
-**Retain local-goal selection.** `MotionController` currently constructs
-`LocalGoalPlanner(LocalPlanner(...), radius=4.0)`. The wrapper chooses reachable
-intermediate destinations using remembered observed space; `LocalPlanner` uses
-A* to construct paths to them. D* Lite will replace the inner route search and
-use the same radius, candidate scoring and revisit policy. This isolates route
-search changes. The wrapper's reachability search remains; do not call the whole
-mode search-free or claim D* Lite eliminates all repeated planning work.
-
-**Keep the existing planner result boundary.** Use
-`mapping/dstar_lite.py`, importable without ROS, with an adapter compatible with
-the wrapper's `plan(start, goal, now, evidence, clearance)` and geometry queries.
-Return existing `PlanResult` READY/HOLD/FAILED semantics and paths beginning at the
-actual supplied command frontier. Do not subclass A* to inherit its search, call
-its `plan`, or maintain a second command publisher. Extract only genuinely shared
-axial connector/path-merging helpers into `mapping/grid_geometry.py`;
-preserve connector ordering and float/boundary tolerances.
-
-**Use the same graph.** Search at the supplied fixed ROS altitude on the world
-0.25 m lattice, with four horizontal neighbors and metric edge cost 0.25 m.
-An edge exists only if the complete margin-expanded vehicle sweep is free under
-the supplied planning evidence. Unknown and occupied cells are blocked. Use a
-consistent Manhattan distance heuristic. Check exact start/goal connectors and
-merge straight legs as in A*; a free node alone does not establish a free edge.
-The controller continues handling vertical alignment outside the graph planner.
-
-**Implement actual incremental repair.** Maintain `g`, `rhs`, lexicographic queue
-keys and the moving-start key offset from D* Lite, with deterministic ties and
-safe removal of obsolete heap entries. Seed the local goal with `rhs=0`; repair
-until the current start meets the normal D* Lite consistency/priority condition.
-Reuse this state when the start moves and when edge costs increase or decrease.
-Extract a path only after repair completes, with finite costs, decreasing cost
-along selected edges and a cycle guard. No partially repaired route is READY.
-Use the [original algorithm](https://www.cs.cmu.edu/~motionplanning/papers/sbp_papers/integrated3/koenig_dstarlite_aaai02b.pdf)
-as the design reference, without adopting its optimistic unknown-cell policy.
-
-**Synchronize all accepted map changes.** First use the complete remembered
-`EvidenceGrid` already supplied by the controller: compare its free mask with the
-planner's retained mask, aligning world indices when bounds expand. This captures
-changes across every accepted snapshot since the previous planning call, even
-when several grid ingestions occurred between calls. Do not diff only the latest
-rolling window, which could miss earlier accepted changes outside that window.
-Re-evaluate affected nodes and incident edges using a conservative changed-voxel
-neighborhood expanded by the entire envelope and one edge length; recheck both
-directions. Include newly observed free regions and changes that reopen space.
-The snapshot diff is linear in retained volume and current clearance construction
-still costs work: measure that overhead before claiming computational savings.
-Do not add a map-delta transport/journal or optimize unrelated mapping in this task.
-
-**Separate route retirement from search reset.** Add explicit inner-planner
-`reset()` behavior rather than having `LocalGoalPlanner.reset()` assign the
-A*-specific `previous_path` field. A* reset clears its cached path; D* Lite reset
-clears search state. Preserve D* Lite state across routine turn STOPs, command
-reanchoring and stale-input holds, then synchronize evidence before reuse.
-Reset on local-goal change, mission destination change, session/reset, load or
-geometry change, or actual search-altitude change. Load changes with identical
-boxes must reset too. Keep the existing assembly-change STOP acknowledgement
-before replanning. Changes of rolling origin/bounds alone are not resets.
-
-**Bound work safely.** Use `dstar_lite.max_expansions: 4000` in
-`navigation.yaml`, validated as a positive integer (not bool) before publishers.
-Count search repairs across the entire outer planning call, including candidate
-retries; do not multiply the limit by the wrapper's eight candidates. On exhaustion,
-return HOLD with `dstar_search_limit`, preserve pending repair and the selected
-local goal, and resume on a later update after map/start synchronization. The
-wrapper must distinguish budget exhaustion from an unreachable candidate rather
-than discard the goal and restart repeatedly. A completely repaired no-path result
-may try another candidate within the remaining budget; if none works, HOLD with
-the existing no-reachable-goal behavior. Do not declare the final B goal globally
-unreachable from a partially observed map. Existing overall timeout remains.
-
-### Implementation sequence and focused verification — completed
-
-1. **Prepare the small shared boundary.** Inspect retained connector, local-goal,
-   clearance and controller tests. Extract the needed geometry helpers, give A*
-   an explicit reset and update the wrapper to use it. Add only the budget-hold
-   propagation needed by D* Lite. Keep A*/heuristic behavior unchanged. Verify
-   exact endpoint connectors, straight-leg merging, float32 altitude and wrapper
-   goal selection with affected existing tests.
-2. **Build D* Lite and its graph adapter.** Implement queue repair, map-mask diff,
-   loaded-edge invalidation, fixed-height connectors, resets and per-call budget.
-   Add `ROS1/tests/test_dstar_lite.py`. On small deterministic grids compare route
-   cost/reachability with a fresh Dijkstra/BFS oracle using the same legal graph,
-   rather than requiring A*'s exact tie-dependent path. Cover open space, detours,
-   blocked/reopened edges, unreachable/unknown goal, start=goal, shifted/growing
-   bounds, multiple intervening snapshots, obstacle changes near an envelope edge,
-   repeated unchanged input and movement within/across start cells. Verify reset
-   cases, bounded repair resumption and no READY route from inconsistent state.
-   Tests must show retained state and repair, not merely a cached final route;
-   patch the A* search to fail if invoked in D* mode. Distinguish graph optimality
-   from exact off-grid connector optimality or global unknown-map navigation.
-3. **Wire selection and command safety.** Add the explicit controller branch and
-   startup tuning validation. `warehouse.launch` and `run_warehouse.sh` already
-   forward `algorithm`; retain that launcher instead of adding another. Extend
-   `test_warehouse_launch.py` for all three selections, default A*, speed and optional
-   dashboard. Extend `test_occupancy_controller.py` for D* construction, invalid
-   tuning/value rejection, startup-fixed selection and no fallback. Cover budget
-   HOLD, fresh approval, invalid/stale input, STOP/reversal, reanchoring, load change
-   with unchanged boxes, changed boxes, reset, attachment loss and stopped arrival.
-   Safety checks must not depend on search caches being current.
-4. **Record behavior and check integration.** Retain existing status fields
-   `algorithm`, `tuning`, `planning_seconds` and `avoidance_mode=occupancy`. Add a
-   small optional `planner_stats` object for D* repair count, initialization/reset
-   reason, changed edges and synchronization/repair time. Existing planning duration
-   must continue covering the whole wrapper call, not just the inner queue. Update
-   observer recording only where needed, with absent-field compatibility tests;
-   no dashboard redesign. Use deterministic changed-map fixtures to record work
-   reuse without asserting brittle wall-clock speed thresholds. Report map diff,
-   clearance and local-goal overhead separately from repair where measured.
-5. **Document and complete implementation checks.** Once working, update README,
-   operations, architecture, context, handoff and this status with the real command,
-   tuning, reset behavior and observed checks. Use readable-code during coding and
-   the same agent's single focused self-review. Use project-verification for
-   affected tests in sourced Noetic with NumPy in `/usr/bin/python3`, preserving
-   ROS and package/tools/tests/endpoint PYTHONPATH, with unittest `-b`. Run required
-   `bash ROS1/scripts/run_typecheck.sh` and parse changed Python. Rebuild Catkin
-   for the installed module/config changes using the documented build helper;
-   inspect that helper before execution. Run `bash -n` only if shell changes.
-   Reuse unaffected results and rerun checks only when invalidated. No Unity
-   compile is required unless the implementation unexpectedly changes C#/assets.
-
-The steps above retain their implementation requirements. Steps 1–5 are complete
-for ROS integration. The map-diff implementation uses a conservative bounding box
-around changed voxels and rechecks cached sweeps intersecting it, rather than
-materializing every expanded dirty node. This preserves coverage but can do extra
-work. Search costs use integer steps to avoid floating consistency comparisons;
-production edge length remains 0.25 m. The fully certified direct axial connector
-is retained after repair to avoid unnecessary center detours, as in the A* mode.
-Exact checks and limitations are recorded in [verification](verification.md).
-No Unity/scene changes were made. The first authorized physical trial exposed
-a rounded-feedback route-reuse defect missed by the initial tests. The subsequent
-repair added that regression, passed all 67 affected tests and the required
-typecheck, then passed a fresh physical trial. Cached routes now require exact
-axial legs from the confirmed start; otherwise safe connectors are rebuilt.
-Search costs and the controller one-axis safeguard remain intact.
-
-### Physical acceptance and remaining uncertainty
-
-The first authorized ROS/Unity trial failed; the subsequent repair and fresh
-rerun passed as dstar02. See verification for results and preserved failure.
-Do not resume the older matched comparison campaign automatically.
-Implementation checks alone can establish the selection/search/command boundary,
-not end-to-end success. When authorized, use a fresh graph and saved scene, actual
-fixture attachment, the existing A-to-B start/goal/speed, a new evidence directory
-and the independent recorder/analyzer in [operations](operations.md). Require no
-contact or detachment and arrival within the physical tolerance with a confirmed
-empty stopped queue. Preserve failed attempts. Do not restart the older matched
-A*/heuristic campaign automatically or treat one D* pass as an efficiency result.
-
-The principal risk is modest benefit: local goals change, A* already reuses valid
-routes, and map diff/clearance/local-goal search remain. Efficiency is a hypothesis
-to measure, not an acceptance requirement invented after the fact. If search state
-cannot be safely reused, reset explicitly and record why; never bypass clearance.
-If integration fails, keep the new mode unadvertised until repaired; existing
-`algorithm:=astar` remains the operational alternative without automatic fallback.
-
-## Previous scope — A* and occupancy-based heuristic
-
-## Agreed direction — 2026-12-13
-
-This task recovered the historical rule-based heuristic, adapted it to ideal
-occupancy, and supports selecting either `astar` or `heuristic` **at the start of each run**.
-Keep the current mapping, loaded-clearance and execution architecture. Selection
-stays fixed until the ROS process exits; there is no in-flight switch or automatic
-fallback to the other algorithm.
-
-**Status: algorithm implementation complete for the current scope; further
-running, testing and comparison deferred by user on 2026-12-13.** Both startup
-selections work. One final-source heuristic run passed under
-`comparison-v2/heuristic01`; historical run04 is the A* baseline pass. These are
-separate runs, not a controlled performance comparison. The remaining matched
-trials and metric aggregation are optional deferred work, not a prerequisite for
-moving on. Do not resume them automatically. See [verification](verification.md)
-for executed checks and limitations.
-
-Cleanup and one loaded A-to-B A* run are complete locally. See
-[verification](verification.md) for measured results and limitations,
-[CLEANUP_PLAN](CLEANUP_PLAN.md) for the completed retirement scope, and
-[architecture](architecture.md) for implemented contracts. This task supersedes
-retirement of the heuristic decision logic only; old sensors, force flight,
-launchers and command publishers remain retired.
-
-## Goal and acceptance criteria
-
-Both algorithms must run in the actual `TwoWarehouseDelivery` scene using the
-same occupancy input, physically attached package, destination, geometry, speed
-and execution limits. ROS remains the sole planning/movement authority; Unity
-supplies observations and performs physical execution without selecting routes.
-
-The supported commands, from the repository root, are:
+- Parse changed Python and run `bash ROS1/scripts/run_typecheck.sh` from the
+  host root after Python changes. Require no new diagnostics. Use
+  `bash ROS1/scripts/setup_typecheck.sh` if needed. Run `bash -n` on changed
+  shell scripts and `node ROS1/tests/test_dashboard_render.mjs` for renderer
+  changes. Inspect scripts before running. Document new commands when added.
+- Compile changed C# in Unity 6000.6.0f1. Inspect compiler logs, serialized
+  references and the saved scene. Check both ends of changed ROS interfaces,
+  axes, clocks, package identity and sensor ordering.
+- For a coupled manual run use the configured Catkin workspace and one launcher
+  at a time, for example from the host root:
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=astar
-bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=0.6 dashboard:=true
 ```
 
-Omitting `algorithm` preserves A* as the default. Accept only these two exact
-values; reject unsupported values before publishing movement. Read selection
-once at startup, log it, and include it with effective tuning in run records.
-Editing a ROS parameter or YAML during a run must not change its algorithm.
-`dashboard:=true` and `speed:=0.4` remain independent options.
+  Substitute the checkpoint's algorithm and speed. Open
+  `Unity/Assets/Scenes/TwoWarehouseDelivery.unity` and press Play. Capture
+  independent physical evidence using the applicable recorder and verifier.
+  Stop Play and the task-owned launcher between attempts. Never interrupt a
+  teammate's session. Keep evidence in unique ignored run directories.
+- A physical pass requires same-run attachment throughout travel, no obstacle
+  contact, no unauthorized movement, arrival within the configured tolerance
+  and confirmed stationary dwell with an empty queue. Inspect course and
+  executor observations. A status message, synthetic acknowledgment or
+  dashboard trail alone cannot prove a pass. Keep failed attempts visible.
 
-Implementation requirements (implemented, with verification limits below):
+## Historical baseline
 
-- Both selections instantiate the intended planner through one launcher and one
-  movement controller. Heuristic execution neither invokes A* nor silently falls
-  back to it. Invalid selection/configuration fails clearly before motion.
-- The heuristic handles direct progress, a blocked forward leg, persistent lateral
-  bypass, a usable opening, blocked sides and bounded recovery using occupancy.
-  Unknown, stale or malformed observations never imply free space.
-- Both algorithms preserve fixed heading, axial movement, matching STOP before
-  turns/reversals, session/reset/order/expiry safeguards, and full loaded sweeps.
-- Each algorithm reaches B with actual attachment, no reported contact, and a
-  confirmed empty stopped queue in recorded ROS/Unity trials. A terminal status
-  alone is insufficient. Preserve unsuccessful trials and report their causes.
+The previous plan is available with `git show aa31012:docs/PLAN.md`. The
+[manual comparison](planning-comparison.md) and [verification record](verification.md)
+distinguish earlier layouts, the longer heuristic legs and physical acceptance.
+Do not pool those results with the new controller or revive deferred campaigns.
 
-Repeatability and performance evaluation are deferred. The original proposal
-was three fresh-start trials per algorithm under the conditions in step 4.
-That set is incomplete and establishes no comparative performance conclusion;
-the user explicitly set it aside without requesting further runs.
+<a id="next-implementation--d-lite-planned-2026-12-13"></a>
+### Earlier D* Lite integration
 
-## Existing components and recovery source
+The axial implementation and STOP reanchoring repair received a physical pass.
+Preserve the reanchoring regression when generalizing connectors in checkpoint 3.
 
-| Responsibility | Existing source / proposed change |
-| --- | --- |
-| Launch and forwarding | `ROS1/package/launch/warehouse.launch`, `ROS1/scripts/run_warehouse.sh`; add one launch argument, preserve forwarding |
-| Occupancy input and static memory | `mapping/occupancy.py`; reuse validated snapshots and memory policy |
-| A* route and local goals | `mapping/local_planner.py`, `mapping/local_goals.py`; preserve existing behavior behind a small adapter |
-| Rule-based avoidance | Recover rules from Git; propose `mapping/heuristic_planner.py` using occupancy directly |
-| Sole movement owner | `control/motion_controller.py`; select planner once, retain shared authorization/execution |
-| Clearance and protocol | `mapping/clearance.py`, `control/trajectory_execution.py`, `approved_trajectory.py`; shared by both algorithms |
-| Tuning | Proposed `ROS1/package/config/navigation.yaml`; separate `astar` and `heuristic` namespaces |
-| Run observation | `interfaces/run_observation.py`, `dashboard/observer.py`, `dashboard/metrics.py`; report algorithm separately from occupancy source |
-| Physical acceptance | `Unity/Assets/Editor/WarehouseVerification.cs`, `ROS1/tools/verify_warehouse.py`; retain independent observations |
+<a id="next-implementation--smooth-movement-up-to-2-ms-planned-2026-12-14"></a>
+### Earlier ramped movement
 
-ROS abbreviated module paths use `ROS1/package/python/drone_sorting/`.
-
-Recover selectively from commit `2de6c7267e0f9106ddd54b8d26e5643915e2e77d`
-on the backed-up `experiment/front-side-sensors` branch. Read its
-`control/heuristic_avoidance.py` and `ROS1/tests/test_heuristic_avoidance.py`
-with `git show`; do not switch branches or restore the old controller wholesale.
-
-The inspected heuristic uses FORWARD/LEFT/RIGHT/HOLD, a latched bypass direction,
-minimum opening width, divergence detection and a preference flip after insufficient
-measured progress. Its historical defaults include 2.5 m safe distance, 4 m opening
-width, 2.5 m divergence, 0.5 m progress credit and 30 s no-progress intervals.
-Those values are historical reference, not validated occupancy defaults. Its
-seven-distance input, `-1` clear convention, target-relative diagonal repulsion
-and command-position progress are unsuitable for direct restoration.
-
-## Shared architecture and algorithm boundary
-
-Flow: Unity occupancy → `OccupancyMap` → selected planner → shared fresh-sweep
-approval → `TrajectoryExecution` → Unity executor/physical feedback.
-
-Use a small common planner contract, such as `plan(start, destination, now,
-evidence) -> PlanResult` plus `reset()`. READY returns an axial path beginning at
-the supplied command frontier; HOLD/FAILED returns a reason without motion.
-Provide actual physical feedback and monotonic active-travel timing separately
-for stateful progress tracking. Queued endpoints must not count as measured progress.
-Both planners receive the same destination and observation access. A* may continue
-using remembered cells for search; heuristic history records its own decisions.
-Only fresh local evidence authorizes movement for either algorithm.
-
-`MotionController` currently constructs `LocalGoalPlanner(LocalPlanner(...))`
-and accesses `self.planner.planner.envelope`. Move envelope ownership to the shared
-controller/clearance boundary so either planner can be selected without imitating
-the A* object's nested structure. Keep arrival checks, float32 height normalization,
-vertical altitude-alignment leg, short segment generation and STOP reanchoring
-shared. Do not introduce a second ROS movement publisher or a plugin framework.
-
-Do not pass heuristic decisions through `LocalGoalPlanner`: it performs reachability
-search and invokes A*. The heuristic should choose its own bounded local axial
-leg toward the same final destination using its rules. Shared geometry/clearance
-queries are permitted; shared A* route selection is not a heuristic implementation.
-
-### Occupancy-based heuristic decisions
-
-- Use explicitly free **swept loaded corridors**, not rays or cell-centre distances,
-  to evaluate candidate forward and lateral movement. Derive usable lookahead from
-  current bounds minus actual envelope and margin. Treat space beyond that bound
-  as unknown, never as an unlimited clear reading.
-- Resolve horizontal progress onto one world axis at a time. Select the larger
-  remaining horizontal goal component, with deterministic Y-before-X ties. Define
-  right/left as the perpendicular horizontal axes relative to that chosen leg;
-  do not rotate the vehicle. Latch this reference during a bypass so a changing
-  goal bearing cannot flip its meaning on every update.
-- Prefer a safe forward leg; when blocked, choose the preferred safe lateral side,
-  otherwise the safe alternative. When both are free and a lateral leg reduces
-  existing cross-track error, prefer that goal-directed tangent; aligned ties
-  retain RIGHT. HOLD when neither side is authorized. Retain
-  the chosen bypass until an opening/divergence/recovery rule releases it.
-- Measure a usable opening along confirmed physical lateral displacement, requiring
-  continuing fresh forward clearance. A blocked/unknown forward corridor resets
-  opening accumulation. Select opening/step thresholds consistent with the loaded
-  envelope and the 8 m window; do not copy the old 4 m gap threshold blindly.
-- Credit new best physical goal-distance progress by a configured amount. Pause
-  recovery timing during stale-data, transport and STOP-handshake holds. Count
-  fresh, valid algorithm-blocked decisions toward recovery so a dead end cannot
-  HOLD forever. Flip preference on a bounded no-progress interval; cap recovery
-  attempts and terminate with an explicit trapped/no-progress reason before the
-  trial timeout. Repeated oscillation/retracing is not new progress.
-- Reset heuristic state on destination, session/reset, or load/geometry changes.
-  Clear the issued route on STOP reanchoring, but preserve bypass/recovery history
-  across routine turn STOPs; otherwise every axial turn would restart avoidance.
-  Assembly changes still require the existing confirmed STOP before replanning.
-
-### Configuration and safeguards
-
-`warehouse.launch` owns `algorithm` (default `astar`) and loads the proposed YAML.
-Use private ROS parameters for tuning. Keep `speed` in the launch arguments; do
-not duplicate it or algorithm selection in YAML. There is no live parameter polling. Validate the selected
-algorithm's finite positive distances, bounded step/lookahead, timing and recovery
-limits before movement. Include units and descriptions in the file. Freeze final
-heuristic numeric defaults after focused geometry tests, before physical trials.
-
-Preserve the 8 × 8 × 6 m grid, .25 m cells, requested 10 Hz, ROS
-`(X,Y,Z) = Unity (X,Z,Y)` metres, Z up, .25 m exposed-face margin and rectangular
-loaded geometry. Preserve .35 s plan age, .5 s observation/feedback age, 200 ms
-segment lifetime, 5 cm outstanding queue bound and 25 cm lead ceiling. Neither
-planner can relax these constraints to make progress. Cameras remain off during
-loaded trials. Nonconvex meshes retain the documented surface-only semantics;
-use existing physical colliders without changing the course to favor either mode.
-
-## Ordered implementation and verification
-
-### 1. Recover rules and establish the planner boundary — implemented
-
-Extract the useful historical decisions and regression scenarios; document any
-intentional adaptation to occupancy, world-axis legs and physical progress.
-Introduce the small shared contract/A* adapter and remove the controller's nested
-envelope dependency. Keep default A* behavior unchanged. Map planner HOLD to a
-safe stop and FAILED to a terminal failure with STOP and its recorded reason,
-rather than retrying a trapped result until the global timeout. Add reset and
-physical progress hooks only where the stateful heuristic requires them.
-
-**Verify:** retained A*/local-goal/clearance/controller tests, float32 arrival,
-axial connectors, STOP/expiry/reset and load-change regressions. Imports of the
-algorithm logic must not require ROS or Unity processes.
-
-### 2. Implement and test the occupancy heuristic — implemented
-
-Implement deterministic axial decisions, bypass latching, corridor queries,
-opening detection and bounded recovery. Adapt meaningful historical tests to
-explicit free/occupied/unknown grids and physical positions. Add focused cases
-for wall beyond one window, a corner, narrow passage, blocked sides, dead end,
-oscillation, moving window, subthreshold progress and interrupted observations.
-A trapped case may fail safely; do not claim the heuristic is a complete planner.
-
-**Verify:** all returned READY legs fit the declared envelope/observed region;
-unknown corridors cause HOLD; progress and opening width come from measured
-positions; routine STOP preserves bypass memory; destination/run/assembly changes
-reset it. Heuristic tests must detect accidental calls into A*.
-
-### 3. Wire launch-time selection, tuning and observation — implemented
-
-Add the launch argument and selected-planner construction. Load tuning once,
-validate it, and retain the existing launcher. Label navigation status and run
-metadata with `algorithm` and effective tuning while retaining `occupancy` as the
-observation source. Update dashboard consumers only as needed to display/record
-those distinct fields. Do not overload the existing `avoidance_mode=occupancy`
-field without inspecting its consumers and maintaining consistent meaning.
-
-**Verify:** omitted/explicit A*, explicit heuristic, invalid value, invalid tuning,
-independent speed/dashboard options, and unchanged selection after runtime parameter
-edits. Assert one endpoint and one movement publisher in both launch resolutions.
-Update README/operations/architecture/context/handoff with implemented commands;
-do not describe this plan's example commands as supported before they work.
-
-### 4. Run matched physical trials and record comparison — deferred
-
-**Not active work.** The user deferred further tests, runs and comparison. The
-procedure below is retained for a future explicit request; do not start it as
-automatic wrap-up. Two additional heuristic passes and three fresh A* trials
-would complete the originally proposed set.
-
-Use fresh ROS graphs and Unity Play sessions. Before trials, verify the loaded
-start and freeze YAML values and source revision/worktree identity. Run three
-attempts per algorithm without manual routes or steering, keeping failures.
-
-| Condition | Fixed baseline |
-| --- | --- |
-| Scene / load | Saved `TwoWarehouseDelivery`; real fixture-attached package |
-| Start / destination | ROS (34,50,3) → (34,119.5,2.8) m |
-| Transit / speed | 2.8 m horizontal transit; 0.4 m/s |
-| Arrival | Controller radius .025 m plus stopped/empty queue |
-| Physical acceptance | .05 m goal radius, stopped/empty for two seconds; no contact/detachment |
-| Timeout | Existing 600 s controller / 660 s independent verifier |
-
-Record selected algorithm, tuning, run identity, physical outcome, path length,
-time, contacts, attachment, holds/reasons, decision/planning time, occupancy age
-and update gaps. Measure comparable quantities for both; A* expansion counts are
-algorithm-specific. Report sampled envelope clearance if instrumented as sampled,
-not continuous minimum clearance. Existing run04 remains historical A* evidence,
-not a new paired trial or proof of heuristic success. Publish a concise comparison
-in verification.md with failures and measurement gaps visible.
-
-**Checks during implementation:** use readable-code and one focused self-review.
-Use project-verification for affected buffered unittest selections in sourced
-Noetic with ROS `/usr/bin/python3` and NumPy, and run
-`bash ROS1/scripts/run_typecheck.sh` after Python changes. Rebuild Catkin for
-launch/install changes; `bash -n` for changed shell. Compile in Unity 6000.6.0f1
-only if C#/serialized setup changes. ROS/Unity physical trials establish integration;
-unit fixtures alone do not. Reuse unaffected checks instead of rerunning retired
-sensor experiments.
-
-## Later mission work and boundaries
-
-The current completed scope covers algorithm selection and occupancy heuristic
-integration with one physical heuristic pass. Matched loaded-navigation evaluation
-is deferred by user instruction. It does not authorize restoring old obstacle sensors,
-force flight, runtime switching, dynamic-obstacle research, detector retraining,
-committing or pushing. Stay on `feat/milestone2` and preserve the uncommitted cleanup.
-
-After this task, integrate visual pickup and placement: navigate to a known
-pickup-area hover point; discover the unknown package position with the retained
-RGB-D/YOLO path; align, descend, grasp, confirm attachment and lift; carry to B;
-lower, release, confirm same-run detachment/settled containment and withdraw.
-Retain scoped intended package/support contacts, revalidate changed geometry, and
-keep a released package as an obstacle. Bounded detection/grasp failures must hold
-or fail safely. Fixture-loaded navigation never counts as autonomous pickup/delivery.
+The three earlier planners passed separate ramped trials with a 2 m/s ceiling.
+Those results establish the old baseline only. Checkpoint 2 changes the active
+movement contract and checkpoint 5 establishes the new measured speed range.

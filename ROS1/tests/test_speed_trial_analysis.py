@@ -20,8 +20,8 @@ class SpeedTrialAnalysisTests(unittest.TestCase):
             folder = Path(temporary)
             sample = dict(stamp=1., attached=True, contact=False,
                           position=dict(x=34., y=119.5, z=2.8),
-                          trajectory=json.dumps(dict(stopped=True, queued_segments=0, simulation_time=1.)))
-            folder.joinpath('physical.jsonl').write_text(json.dumps(sample) + '\n')
+                          trajectory=json.dumps(dict(stopped=True, stop_reason='requested_stop', queued_segments=0, simulation_time=1.)))
+            folder.joinpath('physical.jsonl').write_text(json.dumps(sample) + '\n' + json.dumps(dict(sample, stamp=3.)) + '\n')
             folder.joinpath('result.txt').write_text('ARRIVED')
             rows = [dict(kind='trajectory', data=status or self.status)]
             rows.extend(dict(kind='command', data=packet) for packet in

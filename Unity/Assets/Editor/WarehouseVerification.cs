@@ -10,8 +10,14 @@ using UnityEngine;
 public static class WarehouseVerification
 {
     const string Running="WarehouseVerification.Running";
-    static double next, arrivedSince;
-    static WarehouseVerification() => EditorApplication.update += Tick;
+    const string Pending="WarehouseVerification.Pending";
+    const double QuietSeconds=10;
+    static double next, arrivedSince, quietSince;
+    static WarehouseVerification()
+    {
+        EditorApplication.update += Tick;
+        if(SessionState.GetString(Pending,"")!="") WaitForCompiler();
+    }
 
     public static void ValidateScene()
     {
@@ -26,8 +32,41 @@ public static class WarehouseVerification
         Debug.Log("WAREHOUSE_SCENE_VALIDATED");
     }
 
-    public static void Begin() => BeginRun(false);
-    public static void Smoke() => BeginRun(true);
+    public static void Begin() => BeginWhenSettled("run");
+    public static void ValidateMotion() => BeginWhenSettled("motion");
+    public static void Smoke() => BeginWhenSettled("smoke");
+
+    // Packages can recompile just after startup, and a script reload during Play breaks the
+    // run. Wait, across reloads, until compiling has stopped before entering Play.
+    static void BeginWhenSettled(string kind)
+    {
+        SessionState.SetString(Pending,kind);
+        WaitForCompiler();
+    }
+
+    static void WaitForCompiler()
+    {
+        quietSince=EditorApplication.timeSinceStartup;
+        EditorApplication.update-=PlayWhenSettled;
+        EditorApplication.update+=PlayWhenSettled;
+    }
+
+    static void PlayWhenSettled()
+    {
+        if(EditorApplication.isCompiling || EditorApplication.isUpdating)
+            quietSince=EditorApplication.timeSinceStartup;
+        if(EditorApplication.timeSinceStartup-quietSince<QuietSeconds) return;
+        EditorApplication.update-=PlayWhenSettled;
+        bool smoke=SessionState.GetString(Pending,"")=="smoke";
+        SessionState.SetBool("WarehouseVerification.Motion", SessionState.GetString(Pending,"")=="motion");
+        SessionState.EraseString(Pending);
+        try { BeginRun(smoke); }
+        catch(Exception error)
+        {
+            Debug.LogException(error);
+            if(Application.isBatchMode) EditorApplication.Exit(1);
+        }
+    }
 
     /// <summary>Exercise the production cell query in an isolated, unsaved scene.</summary>
     public static void ValidateOccupancy()
@@ -143,6 +182,27 @@ public static class WarehouseVerification
             attached=course.drone.HasPackage,contact=course.CollisionObserved,
             trajectory=commands.TrajectoryStatusJson(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) })+"\n");
         var status=JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        if (SessionState.GetBool("WarehouseVerification.Motion", false))
+        {
+            if (!course.drone.HasPackage &&
+                EditorApplication.timeSinceStartup - SessionState.GetFloat("WarehouseVerification.Start", 0) < 30)
+                return;
+            SessionState.SetBool(Running, false);
+            try
+            {
+                if (!course.drone.HasPackage) throw new InvalidOperationException("Missing loaded fixture");
+                CheckProtocol(course, commands);
+                CheckConstantMotion(course, commands);
+                Debug.Log("WAREHOUSE_CONSTANT_MOTION_VALIDATED");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                EditorApplication.Exit(1);
+            }
+            return;
+        }
         if(SessionState.GetBool("WarehouseVerification.Smoke",false))
         {
             if(course.drone.HasPackage && File.Exists(Path.Combine(Output,"camera.json")))
@@ -189,12 +249,96 @@ public static class WarehouseVerification
     {
         public string session;
         public int reset_sequence,sequence;
-        public bool stop,restart;
+        public bool stop,restart,steering;
         public long issued_ms,expires_ms;
         public float speed=.4f;
         public string profile;
         public float duration, start_speed, end_speed, maximum_speed;
         public Vector3 start,end;
+    }
+
+    // Run only in a disposable Play session. The last test deliberately intersects a wall.
+    static void CheckConstantMotion(WarehouseCourse course, DroneCommandSubscriber commands)
+    {
+        const long now = 10000;
+        Vector3 Position() => DroneRosFrames.ToRosWorld(course.drone.transform.position);
+        var packet = new ProbeCommand { session = course.UnitySessionId, reset_sequence = course.ResetSequence,
+            speed = 2f, issued_ms = now, expires_ms = now + 200 };
+        void Send() => commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet), now);
+        void Stop()
+        {
+            packet.stop = true;
+            packet.sequence++;
+            Send();
+            packet.stop = false;
+            packet.restart = true;
+            packet.end = Position();
+        }
+        void Move(Vector3 delta)
+        {
+            packet.start = packet.end;
+            packet.end += delta;
+            packet.steering = delta.z == 0;
+            packet.sequence++;
+            Send();
+            packet.restart = false;
+        }
+        void Expect(Vector3 expected, bool stopped)
+        {
+            var state = JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now));
+            if (Vector3.Distance(Position(), expected) > .00002f || state.stopped != stopped ||
+                (stopped && state.queued_segments != 0))
+                throw new InvalidOperationException($"Motion mismatch at {packet.sequence}: {Position():F6} vs {expected:F6}");
+        }
+
+        Vector3 origin = Position();
+        Stop();
+        Move(new Vector3(.06f, 0, 0));
+        Send(); // Duplicate sequence cannot add another leg or cancel this one.
+        Move(new Vector3(.03f, .04f, 0));
+        Move(new Vector3(-.05f, .05f, 0));
+        commands.AdvanceTrajectory(.04f, now + 40);
+        Expect(origin + new Vector3(.072f, .016f, 0), false);
+        commands.AdvanceTrajectory(.03f, now + 70);
+        Expect(origin + new Vector3(.09f, .04f, 0) + new Vector3(-1,1,0).normalized * .03f, false);
+        commands.AdvanceTrajectory(.04f, now + 110);
+        Vector3 end = packet.end;
+        Expect(end, true);
+        Move(Vector3.right * .03f);
+        commands.AdvanceTrajectory(.03f, now + 140);
+        Expect(end, true);
+        Stop();
+        Move(Vector3.forward * .04f);
+        commands.AdvanceTrajectory(.03f, now + 170);
+        Expect(packet.end, true);
+        if (course.CollisionObserved || !course.drone.HasPackage)
+            throw new InvalidOperationException("Unexpected contact or load loss");
+
+        Stop();
+        Vector3 anchor = Position();
+        Move(Vector3.right * .03f);
+        packet.sequence++; // Missing connector.
+        Move(Vector3.right * .03f);
+        Expect(anchor, true);
+        Stop();
+        Move(Vector3.right * .03f);
+        Move(Vector3.forward * .03f);
+        Expect(anchor, true);
+
+        float right = 0;
+        foreach (var box in course.GetComponent<LocalOccupancyPublisher>().Geometry())
+            right = Mathf.Max(right, box.bounds[3]);
+        var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.transform.localScale = new Vector3(.01f, 5, 5);
+        wall.transform.position = course.drone.transform.position + Vector3.right * (right + .03f);
+        Stop();
+        Move(Vector3.right * .08f);
+        commands.AdvanceTrajectory(.05f, now + 190);
+        Expect(anchor, true);
+        if (!course.CollisionObserved || course.ContactName != wall.name)
+            throw new InvalidOperationException("Physical sweep failed to detect the wall");
+        course.ResetTrial();
+        Expect(DroneRosFrames.ToRosWorld(course.drone.transform.position), true);
     }
 
     /// <summary>Focused physical executor check in a fresh Play session, without ROS movement.</summary>
@@ -269,7 +413,42 @@ public static class WarehouseVerification
         if(course.drone.transform.position!=DroneRosFrames.FromRos(start) ||
             !JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now+201)).stopped)
             throw new InvalidOperationException("Expired segment moved the drone.");
+        CheckSteering(course,commands,now+201);
         commands.ResetForTrial();
+    }
+
+    /// <summary>Shared steering: level diagonals chain only with each other, never with axial moves.</summary>
+    static void CheckSteering(WarehouseCourse course,DroneCommandSubscriber commands,long now)
+    {
+        commands.ResetForTrial();
+        Vector3 start=DroneRosFrames.ToRosWorld(course.drone.transform.position);
+        var packet=new ProbeCommand { session=course.UnitySessionId,reset_sequence=course.ResetSequence,
+            sequence=1,stop=true };
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
+        packet.stop=false;packet.restart=true;packet.steering=true;packet.sequence=2;
+        packet.issued_ms=now;packet.expires_ms=now+100;
+        packet.start=start;packet.end=start+new Vector3(.007f,.007f,0);
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
+        if(JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now)).queued_segments!=1)
+            throw new InvalidOperationException("Level steering diagonal was rejected.");
+        packet.restart=false;packet.sequence=3;
+        packet.start=packet.end;packet.end=packet.start+new Vector3(.01f,-.002f,0);
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
+        if(JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now)).queued_segments!=2)
+            throw new InvalidOperationException("Steering continuation was rejected.");
+        packet.steering=false;packet.sequence=4;
+        packet.start=packet.end;packet.end=packet.start+new Vector3(.01f,0,0);
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
+        if(!JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now)).stopped)
+            throw new InvalidOperationException("Axial segment joined a steering chain without a stop.");
+        packet.sequence=5;packet.stop=true;
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
+        packet.sequence=6;packet.stop=false;packet.restart=true;packet.steering=true;
+        packet.start=DroneRosFrames.ToRosWorld(course.drone.transform.position);
+        packet.end=packet.start+new Vector3(.007f,.007f,.01f);
+        commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
+        if(!JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now)).stopped)
+            throw new InvalidOperationException("Climbing steering segment was admitted.");
     }
 
 }

@@ -28,6 +28,14 @@ class SweptClearanceTests(unittest.TestCase):
         end[leaving_axis] = below[leaving_axis] + .28
         return tuple(start), tuple(end)
 
+    def test_loaded_width_rejects_three_metre_gap_but_fits_an_extra_voxel(self):
+        for wall, fits in ((6, False), (7, True)):
+            evidence = dict(self.evidence)
+            for x in (-7, wall):
+                evidence[(x, 0, 0)] = 'occupied'
+            clearance = ObservedClearance(self.map, self.envelope, evidence)
+            self.assertEqual(clearance.sweep_free((.125, -2., 0.), (.125, 2., 0.)), fits)
+
     def test_grid_and_sparse_snapshots_certify_identical_volume_and_sweeps(self):
         self.evidence.pop((0,0,0))
         self.evidence[(1,1,1)] = 'occupied'

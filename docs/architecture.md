@@ -2,7 +2,7 @@
 
 ## Ownership and flow
 
-Unity collider occupancy → ROS occupancy map → startup-selected A*, heuristic or D* Lite planner → full-envelope
+Unity collider occupancy → ROS occupancy map → startup-selected A*, heuristic, D* Lite or PPO planner → full-envelope
 clearance → sole motion controller → expiring trajectory → Unity executor/feedback.
 The optional dashboard observes physical state and never supplies planner geometry.
 ROS coordinates are `(Unity x, Unity z, Unity y)` metres, with ROS Z up.
@@ -43,48 +43,42 @@ supports search; only the current snapshot authorizes immediate movement.
 ROS uses rectangular loaded geometry plus 0.25 m exposed-face margin, conservatively
 enclosed for the baseline planner. Grid A* and local-goal selection use observed
 space only; the alternative heuristic uses fresh loaded corridors, latched axial
-bypasses and bounded physical-progress recovery. Both feed the same clearance
+bypasses and bounded physical-progress recovery. All four feed the same clearance
 and trajectory owner; no route or survey waypoints come from Unity. The initial destination
 is ROS `(34,119.5,2.8)`; altitude alignment is its own axial leg.
 
 `MotionController` alone publishes `/drone/approved_trajectory` (`String` JSON).
 `TrajectoryExecution` owns matching STOP acknowledgement and restart. Commands
 carry session/reset, monotonic sequence, start/end, speed and UTC issue/expiry.
-Plan age is at most 0.35 s, observation age 0.5 s and lifetime 200 ms. The queued
-ROS frontier is bounded to 24 cm for ramped warehouse motion (5 cm for legacy
-constant-speed callers), below the 25 cm command-lead ceiling. Commands
-are short axial segments; direction/sign changes require a confirmed empty STOP.
-Unity validates order, connector, axis, expiry and physical collision before each
-applied displacement. Missing evidence, stale feedback, contact or missing required
-attachment holds. A reset ends the active trial. Kinematic stopping does not model
-motor momentum or establish force-flight braking performance.
+Plan age is at most 0.35 s, observation age 0.5 s and lifetime 200 ms. The warehouse
+launcher selects `motion_profile=constant`. ROS requires `constant_chain_v1`
+in Unity feedback. Legacy ramp parsing remains available to older clients.
+ROS marks every level piece `steering`. Its Euclidean length determines
+duration at the selected speed. Connected bends and reversals do not rotate
+the vehicle. Vertical legs are separate. A final altitude or destination
+piece carries `finish` so Unity can distinguish completion from starvation.
 
-The warehouse launcher selects `motion_profile=ramped`; speed is a ceiling up to
-2 m/s, with the existing 0.4 m/s default. `linear_speed_v1` commands add `duration`
-(seconds), `start_speed`, `end_speed` and `maximum_speed` (m/s). Each piece has
-constant acceleration, at most +1 m/s² or normal braking of -1.5 m/s². ROS normally
-uses pieces of at most 20 ms and fills a bounded queue at 50 Hz. Unity integrates
-each piece, checks speed continuity and geometry, and sweeps each applied movement.
-It never spends time from before packet reception executing that packet. Feedback
-is requested every 10 ms, limited by actual frames, and includes `supported_profile`,
-`actual_speed` and cumulative `starvation_count`. Missing profile support holds.
-Legacy callers without a profile retain constant-speed execution. The owned TCP
-endpoint disables small-packet batching and promptly acknowledges feedback on Linux;
-ROS movement/feedback connections also request TCP_NODELAY. This changes delivery
-timing, not message framing, registration behavior or authorization limits.
+At 50 Hz ROS tries up to four pieces per update, each at most 40 ms. At
+2 m/s three full pieces span 24 cm and 120 ms. ROS limits outstanding
+travel to 24 cm and eight pieces, reserving 80 ms for delivery and frame
+scheduling within the 200 ms lifetime. Unity independently caps the queue
+at 25 cm and eight pieces. Shorter approval windows can prevent refill.
+ROS subtracts queued count from the last received sequence to retire
+completed endpoints. Each new approval checks fresh local evidence from
+feedback through every unfinished and in-transit bend to the new endpoint.
+The path length includes all those legs. Cached routes grant no movement
+authority. PPO refreshes its heading on its decision clock.
 
-Queued time uses each piece's own acceleration and confirmed physical progress,
-with an 80 ms delivery/frame-scheduling allowance inside the unchanged 200 ms
-lifetime (legacy constant-speed callers retain their 50 ms allowance). Normal
-braking room is checked against fresh local occupancy. Delayed feedback over
-100 ms caps the next profile target at 1.2 m/s (or the lower launch ceiling), with
-bounded acceleration/deceleration. Short legs can remain slower. Emergency STOP,
-expiry and invalid input still cancel immediately rather than coasting.
+Unity checks sequence, session, connector, speed, direction and expiry.
+It sweeps each actual displacement separately even when a frame crosses a
+corner. It spends no time from before receipt executing a new piece.
+An empty unfinished queue increments `starvation_count` and stops immediately.
+Completion, starvation and invalidation require a matching empty STOP
+acknowledgement and restart from the applied position. Lost commands time
+out even if feedback keeps arriving. Stale evidence, missing required load
+or contact holds motion. A physical reset ends the trial. The endpoint and
+ROS movement/feedback connections still disable small-packet batching.
 
-A ramped route is retained through its legs instead of replacing its braking
-endpoint during periodic replanning. New pieces receive fresh sweep approval;
-remembered geometry alone never authorizes motion. Turns wait for physical queue
-drain and confirmed STOP. Blockage retires the route before another search.
 Retained occupancy memory is updated as an immutable dense snapshot during
 ingestion, avoiding a Python dictionary-to-array rebuild in the command loop.
 
@@ -117,10 +111,24 @@ containment. `/drone/navigation/status` reports ROS progress and run clocks.
 The optional dashboard uses physical telemetry and a separate presentation map.
 That static scene export never enters navigation.
 
-`algorithm:=astar|heuristic|dstar_lite` is fixed for each ROS process. Invalid values fail
+`algorithm:=astar|heuristic|dstar_lite|ppo` is fixed for each ROS process. Invalid values fail
 before command publisher construction. The controller owns the shared envelope;
 heuristic mode does not instantiate the A* local-goal wrapper. Navigation status
 records the selected algorithm and tuning separately from the occupancy source.
+
+`ppo` is reactive like `heuristic`: it reads only the fresh snapshot. It keeps
+its own heading and asks the ONNX policy for a turn every `decision_s`, using
+the free travel of the full loaded envelope in 16 directions (up to 2 m, inside
+the 8 x 8 x 6 m window), computed with the same volume rule that approves motion.
+It also feeds the policy a per-destination trip memory (directions already visited,
+lost progress), which `Training/ppo_avoidance/headless.sh check` compares with Unity.
+Training approximates these observations with Unity box casts and overlap checks.
+The arena uses navigable route distance for progress rewards. Neither that
+distance nor a route map enters live inference. The round 6 model used a smaller
+training box than the present fixture. Live checks use the measured loaded box.
+Unity training measures angles clockwise about +Y, so the bearing and turn change sign in ROS. Its level diagonal pieces
+are marked `steering`; Unity accepts them only as a level, constant-speed chain
+that switches to or from axial motion through a confirmed STOP.
 
 Planning status also reports cumulative `planning_metrics` for completed planner
 calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full

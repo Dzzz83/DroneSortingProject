@@ -30,8 +30,12 @@ class WarehouseLaunchTests(unittest.TestCase):
             self.assertEqual(observed.params[key].value, value.value)
 
     def test_algorithm_argument_selects_one_controller_with_shared_speed(self):
-        for algorithm in ('astar', 'heuristic', 'dstar_lite'):
+        for algorithm in ('astar', 'heuristic', 'dstar_lite', 'ppo'):
             result = self.resolve(['algorithm:=' + algorithm, 'speed:=0.3'])
             self.assertEqual(result.params['/motion_controller/algorithm'].value, algorithm)
+            self.assertEqual(result.params['/motion_controller/motion_profile'].value, 'constant')
+            if algorithm == 'ppo':
+                model = Path(result.params['/motion_controller/ppo/model'].value)
+                self.assertTrue(model.is_file())
             self.assertEqual(result.params['/motion_controller/speed'].value, .3)
             self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])

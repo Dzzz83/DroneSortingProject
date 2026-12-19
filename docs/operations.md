@@ -10,15 +10,16 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=astar
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
 # Or start a fresh run with incremental grid replanning:
 bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
+# PPO only, after the optional ONNX setup in README:
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.4
 ```
 
-Optional ROS arguments are `speed:=0.4` (ceiling up to 2 m/s) and `dashboard:=true`.
-For ramped motion use, for example,
-`bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true`.
-The drone accelerates and brakes normally within this ceiling; short legs and
-delayed feedback may keep it slower. Restart the graph/Play session to change it.
-Emergency stops remain immediate. See [verification](verification.md) for the
-status of acceptance runs; a supported ceiling is not a measured cruise speed.
+Optional ROS arguments are `speed:=0.4` (constant travel speed up to 2 m/s)
+and `dashboard:=true`. All modes use the same execution limits. Time spent
+waiting for safe commands reduces average speed. Stay within 0.3–0.6 m/s
+for the pretrained PPO policy. Restart ROS and Play to change settings.
+Use the updated Unity subscriber with the updated ROS controller.
+
 Open `TwoWarehouseDelivery` in Unity 6000.6.0f1 and press Play. Startup attaches the
 actual package by fixture setup before occupancy; no detector or surround-camera
 nodes run. Keep one endpoint and command publisher. Stop Play, then Ctrl+C in ROS.
@@ -81,11 +82,19 @@ The editor exits when the verifier ends. A failed attempt must remain a failure.
 python3 ROS1/tools/verify_warehouse.py ROS1/build/milestone2/my-run/physical.jsonl
 ```
 
-The analyzer exits zero only when its physical acceptance checks pass. Check
-attachment throughout, no contact, position near the B hover goal, a stopped
-executor and an empty queue. A time limit or ROS terminal flag alone is insufficient.
-Physical sample intervals may span two axial legs; inspect command/STOP identities
-when diagnosing a multi-axis sampled displacement.
+The same verifier accepts level turns for all modes. It rejects mixed altitude
+and horizontal travel, direction changes between vertical and level motion
+without an observed STOP, load loss, contact, goal error of 5 cm or more and
+less than 1.9 s of stationary empty-queue dwell after STOP acknowledgement.
+Check recorder completion, command identities and executor feedback alongside
+the sampled trace. Samples can miss events between frames.
+
+For a separate executor fixture use the same batch command with a fresh output
+directory, no ROS launcher and `-executeMethod WarehouseVerification.ValidateMotion`.
+This Play session injects commands and a temporary wall. Require exit 0 and
+`WAREHOUSE_CONSTANT_MOTION_VALIDATED` in the log. The older
+`run_speed_trial.py` and `analyze_speed_trial.py` assume ramped commands and
+cannot certify the shared constant-speed workflow.
 
 ## Later package perception
 
@@ -127,8 +136,7 @@ process lifetime and reset with a fresh ROS process, not on routine STOPs.
 Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
 mode uses occupancy corridors and bypass memory without A* fallback. See
-[the active plan](PLAN.md) for completed speed-ceiling acceptance and the older
-deferred comparison procedure. Additional trials await a new user task.
+[the active plan](PLAN.md) for checkpoint acceptance and experiment scope.
 
 Heuristic uses `heuristic.step_m: 0.25` for its forward clearance probe/extension
 increment and lateral bypass step. Clear forward legs now extend up to 4 m,
@@ -136,8 +144,8 @@ bounded by the destination and current observed loaded clearance. Extension stop
 at the first blocked or unknown candidate; it cannot jump across an obstacle to
 a free endpoint. Bypass travel stays short to preserve opening detection; forward
 travel after an opening or divergence exit can use the longer leg again.
-The shared controller still brakes to rest at each leg endpoint, confirms stopping
-before turns, and freshly checks the loaded movement and slowing sweep.
+The shared controller can connect successive level legs without a stop. Each
+new piece requires fresh clearance through the entire outstanding path.
 
 The controller accepts `step_m` from 0.025 to 0.5 m; this bounds the probe/bypass
 step, rather than the extended forward leg. Edit YAML before a fresh ROS/Unity

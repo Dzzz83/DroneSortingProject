@@ -2,13 +2,13 @@
 import json
 import math
 import threading
+from typing import Any, Dict
 import time
 from types import SimpleNamespace
 import rospy
 from std_msgs.msg import String, Bool
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
 from drone_sorting.control.axial_motion import axial_direction
-from drone_sorting.control.speed_profile import next_segment
 from drone_sorting.control.path_approval import PathApproval
 from drone_sorting.control.trajectory_execution import TrajectoryExecution
 from drone_sorting.interfaces.movement_request import MovementRequest
@@ -20,16 +20,18 @@ from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
+from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.dstar_lite import DStarLite
 
 class MotionController:
 
     def __init__(self):
         self.algorithm = rospy.get_param('~algorithm', 'astar')
-        if self.algorithm not in ('astar', 'heuristic', 'dstar_lite'):
-            raise ValueError('algorithm must be astar, heuristic or dstar_lite')
+        if self.algorithm not in ('astar', 'heuristic', 'dstar_lite', 'ppo'):
+            raise ValueError('algorithm must be astar, heuristic, dstar_lite or ppo')
         self.tuning = {}
         self.dstar_max_expansions = 4000
+        self.ppo_settings: dict = {}
         if self.algorithm == 'heuristic':
             defaults = dict(step_m=.25, opening_m=.5, divergence_m=2.5, recovery_s=30., maximum_recoveries=4)
             self.tuning = rospy.get_param('~heuristic', defaults)
@@ -51,6 +53,21 @@ class MotionController:
                     or self.tuning['max_expansions'] <= 0):
                 raise ValueError('Invalid D* Lite tuning: max_expansions must be a positive integer')
             self.dstar_max_expansions = int(self.tuning['max_expansions'])
+        if self.algorithm == 'ppo':
+            defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
+            self.tuning = rospy.get_param('~ppo', defaults)
+            if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
+                raise ValueError('Invalid PPO tuning keys')
+            if not isinstance(self.tuning['model'], str) or not self.tuning['model']:
+                raise ValueError('PPO needs a model path (ppo/model)')
+            for key in ('decision_s', 'segment_m', 'goal_radius_m', 'stall_s'):
+                value = self.tuning[key]
+                if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                    raise ValueError('Invalid PPO tuning: ' + key)
+            # The policy was trained at 10 Hz decisions; pieces stay inside Unity's .25 m limit.
+            if not .05 <= self.tuning['decision_s'] <= .3 or self.tuning['segment_m'] > .25:
+                raise ValueError('PPO decision period or segment length out of range')
+            self.ppo_settings = {key: self.tuning[key] for key in defaults}
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.map = OccupancyMap()
@@ -69,8 +86,8 @@ class MotionController:
         ):
             raise ValueError('Invalid navigation goal or speed')
         self.motion_profile = rospy.get_param('~motion_profile', 'constant')
-        if self.motion_profile not in ('constant', 'ramped'):
-            raise ValueError('Invalid motion profile')
+        if self.motion_profile != 'constant':
+            raise ValueError('Warehouse navigation requires constant motion')
         self.loaded_trial = read_bool('loaded_navigation', True)
         self.pending = None
         self.lock = threading.Lock()
@@ -149,14 +166,14 @@ class MotionController:
             self.live_update = now is None
             try:
                 reason = self._update(rospy.get_time() if now is None else now)
-                if self.motion_profile == 'ramped':
-                    issued = reason == 'MOVING'
-                    for _ in range(7):
-                        if reason != 'MOVING':
-                            break
-                        reason = self._update(rospy.get_time() if now is None else now)
-                    if issued and reason == 'waiting_for_queue':
+                # Refill across short corners without monopolizing the feedback lock.
+                for _ in range(3):
+                    if reason != 'MOVING':
+                        break
+                    reason = self._update(rospy.get_time() if now is None else now)
+                    if reason == 'waiting_for_queue':
                         reason = 'MOVING'
+                        break
                 if isinstance(self.planner, HeuristicPlanner) and reason not in (
                     'MOVING', 'waiting_for_queue', 'heuristic_sides_blocked'
                 ):
@@ -193,7 +210,7 @@ class MotionController:
             self.assembly = assembly
             self.route = ()
             self.last_plan = -math.inf
-            if isinstance(self.planner, HeuristicPlanner):
+            if isinstance(self.planner, (HeuristicPlanner, PpoPlanner)):
                 self.planner.reset()
             elif self.algorithm == 'dstar_lite' and self.planner is not None:
                 self.planner.reset('assembly_changed')
@@ -225,8 +242,8 @@ class MotionController:
         feedback = self.execution.status
         if feedback is None:
             return self.hold(now, 'feedback_unavailable')
-        if self.motion_profile == 'ramped' and feedback.get('supported_profile') != 'linear_speed_v1':
-            return self.hold(now, 'speed_profile_unavailable')
+        if feedback.get('constant_chain_v1') is not True:
+            return self.hold(now, 'constant_chain_unavailable')
         physical = tuple((feedback['position'][axis] for axis in 'xyz'))
         if self.terminal:
             return self.hold(now, self.terminal)
@@ -247,16 +264,14 @@ class MotionController:
             if request.requires_package and (not self.map.loaded):
                 return self.hold(now, 'required_package_missing')
             target = request.target
-        if (math.dist(physical, target) < 0.025 and math.dist(self.command, target) < 0.025
-                and (self.motion_profile == 'constant' or (
-                    self.execution.profile_speed < .001 and feedback.get('actual_speed', 0.) < .001))):
+        if (not self.execution.stream.in_motion and math.dist(physical, target) < .025
+                and math.dist(self.command, target) < .025):
             if feedback['stopped'] and feedback.get('queued_segments') == 0:
                 if self.loaded_trial:
                     self.terminal = 'ARRIVED'
                 return 'ARRIVED'
             return self.hold(now, 'stopping_at_goal')
         if self.geometry != self.map.boxes:
-            self.geometry = self.map.boxes
             boxes = self.map.boxes
             envelope = VehicleEnvelope(
                 max((max(abs(b[0]), abs(b[3])) for b in boxes)) + 0.25,
@@ -267,11 +282,15 @@ class MotionController:
             self.envelope = envelope
             if self.algorithm == 'heuristic':
                 self.planner = HeuristicPlanner(self.map, envelope, self.tuning)
+            elif self.algorithm == 'ppo':
+                self.planner = PpoPlanner(self.map, envelope, {**self.ppo_settings, 'speed': self.speed})
             elif self.algorithm == 'dstar_lite':
                 self.planner = LocalGoalPlanner(
                     DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
             else:
                 self.planner = LocalGoalPlanner(LocalPlanner(self.map, envelope, axial_only=True), radius=4.0)
+            # Only now: a planner that refuses this geometry keeps reporting why.
+            self.geometry = boxes
             self.route = ()
         if self.planner is None:
             return self.hold(now, 'geometry_unavailable')
@@ -282,11 +301,18 @@ class MotionController:
             goal = (self.command[0], self.command[1], target[2])
         if isinstance(self.planner, HeuristicPlanner):
             self.planner.observe(physical, target, time.monotonic())
-        # Finish a profiled leg before choosing a different route. Replacing
-        # its endpoint mid-ramp can remove the distance reserved for braking.
-        # Each issued piece still needs a fresh full stopping-sweep approval.
-        if not self.route or (self.motion_profile == 'constant' and now - self.last_plan >= 0.3):
-            memory = self.map.current if isinstance(self.planner, HeuristicPlanner) else self.map.memory()
+        if self.execution.chain_finished:
+            # The last altitude or destination piece must reach Unity before STOP.
+            if not self.sweep_clear(physical, self.command):
+                return self.hold(now, 'fresh_stopping_sweep_blocked')
+            return 'waiting_for_queue'
+        # Search routes stay intact until consumed or blocked. PPO updates its heading
+        # periodically. Every piece still receives a new local sweep authorization.
+        decision_due = (isinstance(self.planner, PpoPlanner)
+                        and now - self.last_plan >= self.ppo_settings['decision_s'])
+        if len(self.route) < 2 or decision_due:
+            reactive = isinstance(self.planner, (HeuristicPlanner, PpoPlanner))
+            memory = self.map.current if reactive else self.map.memory()
             if goal[:2] == self.command[:2] and goal[2] != self.command[2]:
                 route = (self.command, goal)
             else:
@@ -313,37 +339,20 @@ class MotionController:
             self.route = route
             self.last_plan = now
         route = self.route
-        while len(route) > 1 and (self.command == route[1] or (
-            len(route) == 2 and math.dist(self.command, route[1]) < 1e-05
-        )):
+        while len(route) > 1 and self.command == route[1]:
             route = route[1:]
         self.route = route
         if len(route) < 2:
-            if self.motion_profile == 'ramped' and (
-                feedback.get('remaining_distance', 0.) > 1e-7
-                or math.dist(physical, self.command) > .0002
-            ):
-                return 'waiting_for_queue'
             return self.hold(now, 'local_goal_reached')
         endpoint = route[1]
-        direction = axial_direction(self.command, endpoint)
-        if not direction:
-            return self.hold(now, 'non_axial_route')
-        if (self.motion_profile == 'ramped' and self.execution.direction not in (None, direction)):
-            if (feedback.get('remaining_distance', 0.) > 1e-7
-                    or math.dist(physical, self.command) > .0002):
-                return 'waiting_for_queue'
-            return self.hold(now, 'normal_turn_stop')
+        steering = endpoint[2] == self.command[2]
+        if not steering and axial_direction(self.command, endpoint) not in (-3, 3):
+            return self.hold(now, 'mixed_vertical_route')
         remaining = math.dist(self.command, endpoint)
-        profile = None
-        if self.motion_profile == 'ramped':
-            # Slow if command/feedback latency consumes the bounded lead budget.
-            age = max(0., now - feedback['stamp_ms'] / 1000.)
-            ceiling = min(self.speed, 1.2) if age > .10 else self.speed
-            profile = next_segment(remaining, self.execution.profile_speed, ceiling)
-            distance = profile.distance
-        else:
-            distance = min(0.024, self.speed * 0.08, remaining)
+        if not math.isfinite(remaining) or remaining <= 0:
+            return self.hold(now, 'invalid_segment')
+        # Three 40 ms pieces fit the execution budget, including at 2 m/s.
+        distance = min(self.speed * .04, remaining)
         next_point = tuple(
             a + (b - a) * distance / remaining for a, b in zip(self.command, endpoint)
         )
@@ -358,47 +367,41 @@ class MotionController:
             or (not 0 <= now - feedback['stamp_ms'] / 1000.0 <= 0.5)
         ):
             return self.hold(now, 'authorization_inputs_expired_during_planning')
-        current = self.map.current
-        if (
-            current is None
-            or self.map.stamp is None
-            or (self.map.reset_sequence is None)
-        ):
+        if self.map.stamp is None or self.map.reset_sequence is None:
             return self.hold(now, 'approval_unavailable')
-        view = SimpleNamespace(settings=self.map.settings, bounds=current.bounds)
-        clearance = ObservedClearance(view, self.envelope, current)
-        if not clearance.sweep_free(physical, next_point):
+        if not self.sweep_clear(physical, next_point):
             self.route = ()
             return self.hold(now, 'fresh_stopping_sweep_blocked')
-        if profile is not None:
-            braking_distance = max(profile.start_speed, profile.end_speed)**2 / 3.
-            check_distance = min(remaining, distance + braking_distance)
-            slowing_end = tuple(a + (b-a) * check_distance / remaining
-                                for a, b in zip(self.command, endpoint))
-            if not clearance.sweep_free(physical, slowing_end):
-                self.route = ()
-                return self.hold(now, 'normal_slowing_sweep_blocked')
-        # This freshly checked segment, not the remembered route, grants authority.
+        finish = next_point == goal
         try:
-            if profile is not None:
-                payload = self.execution.prepare_profile(
-                    self.command, physical, next_point, profile, self.speed, now,
-                    PathApproval(now, self.map.stamp, self.map.reset_sequence))
-            else:
-                payload = self.execution.prepare_movement(
-                    self.command, physical, next_point, self.speed, now,
-                    PathApproval(now, self.map.stamp, self.map.reset_sequence), axial=True,
-                )
+            payload = self.execution.prepare_movement(
+                self.command, physical, next_point, self.speed, now,
+                PathApproval(now, self.map.stamp, self.map.reset_sequence),
+                axial=not steering, steering=steering, finish=finish,
+            )
         except InsufficientTrajectoryTime:
             return 'waiting_for_queue'
         except ValueError:
             return self.hold(now, 'axis_change_or_stop_required')
         self.send(payload)
         self.command = next_point
+        if next_point == endpoint:
+            self.route = route[1:]
         return 'MOVING'
 
+    def sweep_clear(self, physical, next_point):
+        """Certify each unfinished leg, including in-transit bends, on the latest grid."""
+        current = self.map.current
+        if current is None:
+            return False
+        view = SimpleNamespace(settings=self.map.settings, bounds=current.bounds)
+        clearance = ObservedClearance(view, self.envelope, current)
+        path = self.execution.steering_path(physical, self.command)
+        path.append(next_point)
+        return all(clearance.sweep_free(a, b) for a, b in zip(path, path[1:]))
+
     def run(self):
-        rate = rospy.Rate(50 if self.motion_profile == 'ramped' else 25)
+        rate = rospy.Rate(50)
         previous = None
         while not rospy.is_shutdown():
             reason = self.update()
@@ -412,7 +415,7 @@ class MotionController:
             status = dict(
                 state=stage, reason=reason, stamp=stamp, algorithm=self.algorithm, tuning=self.tuning,
                 speed_ceiling=self.speed, motion_profile=self.motion_profile,
-                target_speed=self.execution.profile_speed,
+                target_speed=self.speed if self.execution.stream.in_motion else 0.,
                 planning_seconds=self.planning_seconds, occupancy_stamp=self.map.stamp,
                 planning_metrics=dict(
                     calls=self.planning_calls, total_seconds=self.planning_total_seconds,

@@ -1,42 +1,19 @@
 # Project context
 
-Start with [HANDOFF](HANDOFF.md), [PLAN](PLAN.md) and [CLEANUP_PLAN](CLEANUP_PLAN.md).
-Source defines behavior; [verification](verification.md) defines measured results.
-The [latest manual comparison](planning-comparison.md#latest-manual-comparison--2026-12-14)
-found D* Lite used 7.54% less total planning time than A* (715.588/773.943 ms),
-with fewer calls but a slower average call. Both logged ARRIVED; this is manual
-log evidence without independent physical acceptance or a repeatability claim.
-The yard now uses three staggered cargo groups plus unused forklift/pallet cargo
-relocated to the right corridor. Dashboard maps match this final layout. Only
-the first staggered arrangement received Edit-mode loaded-clearance checks;
-the later right-side edit initially awaited manual testing. The subsequent
-[longer-leg heuristic trial](verification.md#longer-safe-heuristic-legs--2026-12-14)
-passed on this final layout (167.494 s, 1.643 m/s peak, no contacts/detachment).
-See [current layout status](verification.md#right-side-cargo-relocation--2026-12-14).
-The earlier physical and timing results below refer to the original layout.
-The [initial planning-time comparison](planning-comparison.md#initial-accepted-results--2026-12-14) used the current
-warehouse before these scene edits and matching runtime sources: both algorithms made 53 calls; A* used
-742.1 ms total and D* Lite 735.3 ms. Both physical runs passed. The 0.92% difference
-does not establish a reliable speed advantage; no further comparison is active.
-Separate loaded A-to-B runs passed with A* and heuristic. Cleanup and algorithm
-integration are complete locally. D* Lite startup integration and ROS checks are
-complete. After repairing rounded STOP-feedback route reuse, one D* Lite ROS/Unity
-trial passed; repeatability and comparative efficiency remain unproven. See
-[verification](verification.md#recorded-runtime-comparison--2026-12-14) for the
-recorded three-algorithm times and their comparison limits.
-The supported runtime is one loaded warehouse navigation workflow, with optional
-physical dashboard. Force flight and obstacle-sensor studies are retired.
+Start with [HANDOFF](HANDOFF.md) and [PLAN](PLAN.md). The supported scene
+is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The drone starts with a
+fixture-attached package and navigates the static staggered yard from A to B.
+The dashboard is optional. See [operations](operations.md) for launch commands.
 
-[Obstacle avoidance algorithm research](research/obstacle-avoidance-algorithm-selection.md)
-compares candidates. [The D* Lite implementation plan](PLAN.md#next-implementation--d-lite-planned-2026-12-13)
-records D* Lite as the third startup mode, with one accepted physical run after repair.
-The [next speed plan](PLAN.md#next-implementation--smooth-movement-up-to-2-ms-planned-2026-12-14)
-covers smooth travel up to a 2 m/s ceiling and one accepted run per algorithm
-with the dashboard. All three final physical/smoothness runs passed on the same
-runtime source. See [verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
-for results and the lower speeds imposed by short planner legs.
-Heuristic forward legs now extend up to 4 m within observed loaded clearance;
-lateral bypasses retain short decisions. See the longer-leg verification above.
+[Checkpoint 1](verification.md#checkpoint-1-local-baselines) added PPO as a
+fourth startup mode. All four passed loaded baseline trials at 0.4 m/s.
+[Checkpoint 2](PLAN.md#2-share-constant-speed-movement-and-loaded-clearance)
+shares constant-speed steering across all modes. Only PPO currently generates
+diagonals. See [motion verification](verification.md#checkpoint-2-shared-motion).
+
+See [verification](verification.md) for course revisions and earlier results,
+[planning comparison](planning-comparison.md) for timing limits and
+[cleanup history](CLEANUP_PLAN.md) for retired sensing and force-flight workflows.
 
 ## Entry points and ownership
 
@@ -48,8 +25,10 @@ lateral bypasses retain short decisions. See the longer-leg verification above.
 | Clearance/search/goals | `mapping/clearance.py`, `local_planner.py`, `local_goals.py` |
 | Incremental grid route search | `mapping/dstar_lite.py`; shared connectors in `mapping/grid_geometry.py`, same local-goal wrapper as A* |
 | Occupancy heuristic | `mapping/heuristic_planner.py`; axial corridor/bypass decisions without A* |
+| Experimental PPO | `mapping/ppo_planner.py`, `ROS1/package/models/ppo_avoidance.onnx`, [setup](../README.md#setup-and-commands) |
+| PPO training and evaluation | `Unity/Assets/PPO/`, `Training/ppo_avoidance/`, optional Windows ROS container in `ROS1/docker/` |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py` |
-| Speed ramps | `control/speed_profile.py`; exact short acceleration/cruise/braking pieces, executed by Unity |
+| Legacy ramps | `control/speed_profile.py` and Unity profile decoding, unused by warehouse.launch |
 | Trajectory protocol | `control/approved_trajectory.py`, `trajectory_execution.py`, `path_approval.py`, `axial_motion.py` |
 | Unity occupancy/fixture | `Unity/Assets/Scripts/Sensors/LocalOccupancyPublisher.cs` |
 | Unity startup/geometry | `Warehouse/WarehouseSetup.cs`, `VehicleGeometry.cs` |
@@ -69,8 +48,10 @@ paths use `Unity/Assets/Scripts/`. Scene: `Unity/Assets/Scenes/TwoWarehouseDeliv
 
 - ROS owns mapping, planning, mission requests and the sole movement publisher.
   Unity owns ideal local collider observations, physical execution and packages.
-- ROS `(X,Y,Z) = Unity (X,Z,Y)` metres; ROS Z is up. Fixed heading and axial legs
-  are enforced; turn/reversal requires confirmed stopping.
+- ROS `(X,Y,Z) = Unity (X,Z,Y)` metres; ROS Z is up. Vehicle orientation stays
+  fixed. All modes share level constant-speed steering, including reversals.
+  Vertical movement, queue starvation and invalidation require confirmed STOP
+  and restart from feedback. Unity advertises `constant_chain_v1`.
 - Ideal grid: 32 × 32 × 24 at .25 m, snapped world origin, requested 10 Hz.
   Explicit occupancy includes behind walls. Memory aids search; only fresh local
   free evidence authorizes the entire loaded stopping sweep. See [architecture](architecture.md).

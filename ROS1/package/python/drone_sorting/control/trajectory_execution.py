@@ -26,8 +26,12 @@ class TrajectoryReadiness:
 
 class TrajectoryExecution:
     STATUS_TIMEOUT = 0.5
+    STEERING = "steering"  # direction marker for a level chain
     STOP_RETRY_INTERVAL = 0.25
     TRANSPORT_ALLOWANCE = 0.05
+    CHAIN_ALLOWANCE = 0.08
+    MAX_LEAD = 0.24
+    MAX_PIECES = 8
     # Short ramps can wait for receipt and another rendered frame before they
     # start. Reserve 80 ms inside the same 200 ms expiry rather than extending it.
     PROFILE_TRANSPORT_ALLOWANCE = 0.08
@@ -43,6 +47,8 @@ class TrajectoryExecution:
         self.status_received_time = None
         self.needs_confirmed_stop = True
         self.profile_queue = []
+        self.steering_queue = []
+        self.chain_finished = False
         self.profile_speed = 0.0
         self._clear_stop_tracking()
 
@@ -93,6 +99,7 @@ class TrajectoryExecution:
             self.last_stop_sent_time = None
             self.needs_confirmed_stop = True
             self.profile_queue = []
+            self.steering_queue = []
             self.profile_speed = 0.0
         sent_time = self.last_stop_sent_time
         if (sent_time is None or now < sent_time
@@ -124,6 +131,7 @@ class TrajectoryExecution:
                 position = status["position"]
                 self._clear_stop_tracking()
                 self.direction = None
+                self.chain_finished = False
                 self.needs_confirmed_stop = False
                 return TrajectoryReadiness(
                     stop_message=stop_message,
@@ -131,18 +139,42 @@ class TrajectoryExecution:
                 )
             retry = self.request_stop(course_run_number, now)
             return TrajectoryReadiness(stop_message=stop_message or retry)
+        if self.steering_queue:
+            self._retire_completed()
+            # Even a lost restart must eventually trigger a fresh STOP.
+            if self.steering_queue and now >= self.steering_queue[0][2]:
+                return TrajectoryReadiness(stop_message=self.request_stop(course_run_number, now))
         if (self.stream.in_motion and status["stopped"]
                 and self.first_movement_command_number is not None
                 and status["sequence"] >= self.first_movement_command_number):
             return TrajectoryReadiness(stop_message=self.request_stop(course_run_number, now))
         return TrajectoryReadiness(is_ready=True)
 
+    def _retire_completed(self):
+        """Keep accepted but unfinished corners and pieces still in transit.
+
+        Unity reports the last received sequence and the count of unfinished
+        segments including the active piece. Sequences are contiguous after STOP.
+        """
+        if self.status is not None:
+            count = self.status.get('queued_segments')
+            if type(count) is not int or not 0 <= count <= self.MAX_PIECES:
+                raise ValueError('invalid steering queue count')
+            completed = self.status['sequence'] - count
+            self.steering_queue = [piece for piece in self.steering_queue if piece[0] > completed]
+
+    def steering_path(self, physical, command):
+        self._retire_completed()
+        points = [physical] + [end for _, end, _ in self.steering_queue]
+        if points[-1] != command:
+            points.append(command)
+        return points
+
     def prepare_movement(self, command_position, reported_position, approved_position,
-                         speed, now, approval: PathApproval, *, axial=False):
+                         speed, now, approval: PathApproval, *, axial=False, steering=False, finish=False):
         """Build one message without extending its plan or observation deadline.
 
-        The straight-line outstanding distance estimates execution time, as in
-        the existing controller. Unity independently bounds its complete queue.
+        Steering time includes all unfinished bends. Axial chains are straight.
         InsufficientTrajectoryTime leaves queued motion intact; other ValueErrors
         require the controller to request STOP.
         """
@@ -152,19 +184,42 @@ class TrajectoryExecution:
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("trajectory speed must be finite and positive")
         direction = axial_direction(command_position, approved_position) if axial else None
+        if axial and steering:
+            raise ValueError("a segment is either axial or steering")
         if axial and (not direction or self.direction not in (None, direction)
                       or self.needs_confirmed_stop):
             raise ValueError("axial motion requires a confirmed stop before a new direction")
+        if steering:
+            # Steering: level segments in any horizontal direction, chained
+            # without stops, but never mixed with an axial chain.
+            if (command_position[2] != approved_position[2]
+                    or self.direction not in (None, self.STEERING) or self.needs_confirmed_stop):
+                raise ValueError("steering requires level motion and a confirmed stop after axial motion")
+            direction = self.STEERING
+        allowance = self.TRANSPORT_ALLOWANCE
         queued_distance = math.dist(reported_position, command_position)
-        segment_distance = math.dist(approved_position, command_position)
-        if axial and queued_distance + segment_distance > .05:
+        if axial or steering:
+            if self.chain_finished:
+                raise ValueError("final piece requires a confirmed stop")
+            path = self.steering_path(reported_position, command_position)
+            queued_distance = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+            allowance = self.CHAIN_ALLOWANCE
+            if len(self.steering_queue) >= self.MAX_PIECES:
+                raise InsufficientTrajectoryTime("wait for an open queue slot")
+        distance = queued_distance + math.dist(approved_position, command_position)
+        if distance > self.MAX_LEAD + 1e-9:
             raise InsufficientTrajectoryTime("wait for confirmed motion before extending the queue")
-        required_execution_time = (queued_distance + segment_distance) / speed + self.TRANSPORT_ALLOWANCE
+        required_execution_time = distance / speed + allowance
         message = self.stream.move(
             command_position, approved_position, approval.course_run_number, speed, now,
             {"stamp": approval.plan_time, "observation_stamp": approval.observation_time},
-            minimum_ttl=required_execution_time,
+            minimum_ttl=required_execution_time, steering=steering, finish=finish,
         )
+        if axial or steering:
+            deadline = min(now + self.stream.MAX_TTL, approval.plan_time + self.stream.PLAN_AGE,
+                           approval.observation_time + self.stream.OBSERVATION_AGE)
+            self.steering_queue.append((self.stream.sequence, approved_position, deadline))
+            self.chain_finished = finish
         self.direction = direction
         if self.first_movement_command_number is None:
             self.first_movement_command_number = self.stream.sequence
