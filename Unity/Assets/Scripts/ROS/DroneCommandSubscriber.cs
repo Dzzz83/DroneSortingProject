@@ -5,12 +5,15 @@ using RosMessageTypes.Std;
 using Unity.Robotics.ROSTCPConnector;
 using UnityEngine;
 
-/// <summary>Sole kinematic executor for ordered, expiring ROS-approved axial segments.</summary>
+/// <summary>Sole kinematic executor for ordered, expiring ROS-approved axial segments.
+/// Segments flagged "steering" (the PPO planner) may run level in any horizontal
+/// direction; a steering chain and an axial chain never join without a confirmed stop.</summary>
 public class DroneCommandSubscriber : MonoBehaviour
 {
     const int MaximumQueuedSegments = 8;
     const float MaximumQueuedDistance = .255f;
     const float MatchTolerance = .0002f;
+    const int SteeringChain = 100; // chainDirection marker; axial directions are +-1..3
     readonly Queue<Segment> pending = new Queue<Segment>();
     ROSConnection ros;
     WarehouseCourse course;
@@ -46,7 +49,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     class ApprovedCommand
     {
         public int reset_sequence, sequence;
-        public bool stop, restart;
+        public bool stop, restart, steering;
         public long issued_ms, expires_ms;
         public string session;
         public float speed;
@@ -87,6 +90,15 @@ public class DroneCommandSubscriber : MonoBehaviour
         return direction;
     }
 
+    /// <summary>Level, constant-speed segments only; Unity Y is vertical.</summary>
+    static int SteeringDirection(Vector3 start, Vector3 end, string profile)
+    {
+        if (!string.IsNullOrEmpty(profile) || start.y != end.y) return 0;
+        Vector3 delta = end - start;
+        delta.y = 0f;
+        return delta.sqrMagnitude > 0f ? SteeringChain : 0;
+    }
+
     void ReceiveApprovedTrajectory(StringMsg message) => ApplyApprovedTrajectory(message.data, NowMs());
 
     public void ApplyApprovedTrajectory(string json, long now)
@@ -120,7 +132,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             StopTrajectory("invalid_segment");
             return;
         }
-        int direction = AxialDirection(end - start);
+        int direction = packet.steering ? SteeringDirection(start, end, packet.profile) : AxialDirection(end - start);
         Vector3 anchor = packet.restart ? transform.position : queuedEnd;
         if (direction == 0 || !anchor.Equals(start) ||
             (packet.restart ? !explicitStop : direction != chainDirection))

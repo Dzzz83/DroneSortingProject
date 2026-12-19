@@ -46,7 +46,7 @@ class ApprovedTrajectoryStream:
         return json.dumps({"reset_sequence": reset_sequence, "sequence": self.sequence,
                            "stop": True}, separators=(",", ":"))
 
-    def move(self, start, end, reset_sequence, speed, now, status, minimum_ttl=0.0):
+    def move(self, start, end, reset_sequence, speed, now, status, minimum_ttl=0.0, steering=False):
         """Serialize exactly one previously approved segment; never skip corners."""
         self._check_epoch(reset_sequence)
         if not isinstance(status, dict):
@@ -60,7 +60,8 @@ class ApprovedTrajectoryStream:
         except (KeyError, TypeError, OverflowError) as error:
             raise ValueError("invalid motion approval") from error
         deadline = min(plan_stamp + self.PLAN_AGE, observation_stamp + self.OBSERVATION_AGE)
-        return self._encode_movement(start, end, reset_sequence, speed, now, deadline, minimum_ttl)
+        return self._encode_movement(start, end, reset_sequence, speed, now, deadline, minimum_ttl,
+                                     steering)
 
     def position(self, start, end, reset_sequence, speed, now, request_issued_time, minimum_ttl=0.0):
         """Precise positioning authorized by a fresh mission request, not a depth path."""
@@ -69,7 +70,8 @@ class ApprovedTrajectoryStream:
         return self._encode_movement(
             start, end, reset_sequence, speed, now, request_issued_time + 0.5, minimum_ttl)
 
-    def _encode_movement(self, start, end, reset_sequence, speed, now, deadline, minimum_ttl):
+    def _encode_movement(self, start, end, reset_sequence, speed, now, deadline, minimum_ttl,
+                         steering=False):
         self._check_epoch(reset_sequence)
         try:
             numbers = (*start, *end, speed, now, deadline, minimum_ttl)
@@ -93,6 +95,12 @@ class ApprovedTrajectoryStream:
                   "issued_ms": issued_ms, "expires_ms": expiry_ms,
                   "speed": speed,
                   "start": dict(zip("xyz", start)), "end": dict(zip("xyz", end))}
+        if steering:
+            # Unity accepts a level segment in any horizontal direction only when
+            # flagged; the chain still needs a confirmed stop to switch to axial.
+            if start[2] != end[2]:
+                raise ValueError("steering segments must stay level")
+            packet["steering"] = True
         self.in_motion = True
         self.need_restart = False
         return json.dumps(packet, separators=(",", ":"))

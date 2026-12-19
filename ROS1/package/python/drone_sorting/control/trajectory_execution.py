@@ -26,6 +26,7 @@ class TrajectoryReadiness:
 
 class TrajectoryExecution:
     STATUS_TIMEOUT = 0.5
+    STEERING = "steering"  # direction marker for a PPO steering chain
     STOP_RETRY_INTERVAL = 0.25
     TRANSPORT_ALLOWANCE = 0.05
     # Short ramps can wait for receipt and another rendered frame before they
@@ -138,7 +139,7 @@ class TrajectoryExecution:
         return TrajectoryReadiness(is_ready=True)
 
     def prepare_movement(self, command_position, reported_position, approved_position,
-                         speed, now, approval: PathApproval, *, axial=False):
+                         speed, now, approval: PathApproval, *, axial=False, steering=False):
         """Build one message without extending its plan or observation deadline.
 
         The straight-line outstanding distance estimates execution time, as in
@@ -152,18 +153,27 @@ class TrajectoryExecution:
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("trajectory speed must be finite and positive")
         direction = axial_direction(command_position, approved_position) if axial else None
+        if axial and steering:
+            raise ValueError("a segment is either axial or steering")
         if axial and (not direction or self.direction not in (None, direction)
                       or self.needs_confirmed_stop):
             raise ValueError("axial motion requires a confirmed stop before a new direction")
+        if steering:
+            # PPO steering: level segments in any horizontal direction, chained
+            # without stops, but never mixed with an axial chain.
+            if (command_position[2] != approved_position[2]
+                    or self.direction not in (None, self.STEERING) or self.needs_confirmed_stop):
+                raise ValueError("steering requires level motion and a confirmed stop after axial motion")
+            direction = self.STEERING
         queued_distance = math.dist(reported_position, command_position)
         segment_distance = math.dist(approved_position, command_position)
-        if axial and queued_distance + segment_distance > .05:
+        if (axial or steering) and queued_distance + segment_distance > .05:
             raise InsufficientTrajectoryTime("wait for confirmed motion before extending the queue")
         required_execution_time = (queued_distance + segment_distance) / speed + self.TRANSPORT_ALLOWANCE
         message = self.stream.move(
             command_position, approved_position, approval.course_run_number, speed, now,
             {"stamp": approval.plan_time, "observation_stamp": approval.observation_time},
-            minimum_ttl=required_execution_time,
+            minimum_ttl=required_execution_time, steering=steering,
         )
         self.direction = direction
         if self.first_movement_command_number is None:

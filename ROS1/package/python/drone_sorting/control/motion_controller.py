@@ -2,6 +2,7 @@
 import json
 import math
 import threading
+from typing import Any, Dict
 import time
 from types import SimpleNamespace
 import rospy
@@ -20,16 +21,18 @@ from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
+from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.dstar_lite import DStarLite
 
 class MotionController:
 
     def __init__(self):
         self.algorithm = rospy.get_param('~algorithm', 'astar')
-        if self.algorithm not in ('astar', 'heuristic', 'dstar_lite'):
-            raise ValueError('algorithm must be astar, heuristic or dstar_lite')
+        if self.algorithm not in ('astar', 'heuristic', 'dstar_lite', 'ppo'):
+            raise ValueError('algorithm must be astar, heuristic, dstar_lite or ppo')
         self.tuning = {}
         self.dstar_max_expansions = 4000
+        self.ppo_settings: dict = {}
         if self.algorithm == 'heuristic':
             defaults = dict(step_m=.25, opening_m=.5, divergence_m=2.5, recovery_s=30., maximum_recoveries=4)
             self.tuning = rospy.get_param('~heuristic', defaults)
@@ -51,6 +54,21 @@ class MotionController:
                     or self.tuning['max_expansions'] <= 0):
                 raise ValueError('Invalid D* Lite tuning: max_expansions must be a positive integer')
             self.dstar_max_expansions = int(self.tuning['max_expansions'])
+        if self.algorithm == 'ppo':
+            defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
+            self.tuning = rospy.get_param('~ppo', defaults)
+            if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
+                raise ValueError('Invalid PPO tuning keys')
+            if not isinstance(self.tuning['model'], str) or not self.tuning['model']:
+                raise ValueError('PPO needs a model path (ppo/model)')
+            for key in ('decision_s', 'segment_m', 'goal_radius_m', 'stall_s'):
+                value = self.tuning[key]
+                if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                    raise ValueError('Invalid PPO tuning: ' + key)
+            # The policy was trained at 10 Hz decisions; pieces stay inside Unity's .25 m limit.
+            if not .05 <= self.tuning['decision_s'] <= .3 or self.tuning['segment_m'] > .25:
+                raise ValueError('PPO decision period or segment length out of range')
+            self.ppo_settings = {key: self.tuning[key] for key in defaults}
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.map = OccupancyMap()
@@ -71,6 +89,8 @@ class MotionController:
         self.motion_profile = rospy.get_param('~motion_profile', 'constant')
         if self.motion_profile not in ('constant', 'ramped'):
             raise ValueError('Invalid motion profile')
+        if self.algorithm == 'ppo' and self.motion_profile != 'constant':
+            raise ValueError('PPO steering supports only the constant motion profile')
         self.loaded_trial = read_bool('loaded_navigation', True)
         self.pending = None
         self.lock = threading.Lock()
@@ -193,7 +213,7 @@ class MotionController:
             self.assembly = assembly
             self.route = ()
             self.last_plan = -math.inf
-            if isinstance(self.planner, HeuristicPlanner):
+            if isinstance(self.planner, (HeuristicPlanner, PpoPlanner)):
                 self.planner.reset()
             elif self.algorithm == 'dstar_lite' and self.planner is not None:
                 self.planner.reset('assembly_changed')
@@ -256,7 +276,6 @@ class MotionController:
                 return 'ARRIVED'
             return self.hold(now, 'stopping_at_goal')
         if self.geometry != self.map.boxes:
-            self.geometry = self.map.boxes
             boxes = self.map.boxes
             envelope = VehicleEnvelope(
                 max((max(abs(b[0]), abs(b[3])) for b in boxes)) + 0.25,
@@ -267,11 +286,15 @@ class MotionController:
             self.envelope = envelope
             if self.algorithm == 'heuristic':
                 self.planner = HeuristicPlanner(self.map, envelope, self.tuning)
+            elif self.algorithm == 'ppo':
+                self.planner = PpoPlanner(self.map, envelope, {**self.ppo_settings, 'speed': self.speed})
             elif self.algorithm == 'dstar_lite':
                 self.planner = LocalGoalPlanner(
                     DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
             else:
                 self.planner = LocalGoalPlanner(LocalPlanner(self.map, envelope, axial_only=True), radius=4.0)
+            # Only now: a planner that refuses this geometry keeps reporting why.
+            self.geometry = boxes
             self.route = ()
         if self.planner is None:
             return self.hold(now, 'geometry_unavailable')
@@ -285,8 +308,10 @@ class MotionController:
         # Finish a profiled leg before choosing a different route. Replacing
         # its endpoint mid-ramp can remove the distance reserved for braking.
         # Each issued piece still needs a fresh full stopping-sweep approval.
-        if not self.route or (self.motion_profile == 'constant' and now - self.last_plan >= 0.3):
-            memory = self.map.current if isinstance(self.planner, HeuristicPlanner) else self.map.memory()
+        replan_after = self.ppo_settings['decision_s'] if isinstance(self.planner, PpoPlanner) else 0.3
+        if not self.route or (self.motion_profile == 'constant' and now - self.last_plan >= replan_after):
+            reactive = isinstance(self.planner, (HeuristicPlanner, PpoPlanner))
+            memory = self.map.current if reactive else self.map.memory()
             if goal[:2] == self.command[:2] and goal[2] != self.command[2]:
                 route = (self.command, goal)
             else:
@@ -326,8 +351,11 @@ class MotionController:
                 return 'waiting_for_queue'
             return self.hold(now, 'local_goal_reached')
         endpoint = route[1]
+        # PPO steers level pieces in any horizontal direction; vertical legs stay axial.
+        steering = (isinstance(self.planner, PpoPlanner) and endpoint[2] == self.command[2]
+                    and endpoint[:2] != self.command[:2])
         direction = axial_direction(self.command, endpoint)
-        if not direction:
+        if not direction and not steering:
             return self.hold(now, 'non_axial_route')
         if (self.motion_profile == 'ramped' and self.execution.direction not in (None, direction)):
             if (feedback.get('remaining_distance', 0.) > 1e-7
@@ -387,7 +415,8 @@ class MotionController:
             else:
                 payload = self.execution.prepare_movement(
                     self.command, physical, next_point, self.speed, now,
-                    PathApproval(now, self.map.stamp, self.map.reset_sequence), axial=True,
+                    PathApproval(now, self.map.stamp, self.map.reset_sequence),
+                    axial=not steering, steering=steering,
                 )
         except InsufficientTrajectoryTime:
             return 'waiting_for_queue'

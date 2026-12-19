@@ -81,7 +81,8 @@ The editor exits when the verifier ends. A failed attempt must remain a failure.
 python3 ROS1/tools/verify_warehouse.py ROS1/build/milestone2/my-run/physical.jsonl
 ```
 
-The analyzer exits zero only when its physical acceptance checks pass. Check
+For `algorithm:=ppo` add `--steering`, which allows level diagonals; diagonals that
+climb or sink still fail. The analyzer exits zero only when its physical acceptance checks pass. Check
 attachment throughout, no contact, position near the B hover goal, a stopped
 executor and an empty queue. A time limit or ROS terminal flag alone is insufficient.
 Physical sample intervals may span two axial legs; inspect command/STOP identities
