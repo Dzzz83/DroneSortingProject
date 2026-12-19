@@ -12,7 +12,17 @@ jobs:
       - name: Install development prerequisites
         run: |
           apt-get update
-          apt-get install -y python3.8-venv python3-numpy ros-noetic-message-filters ros-noetic-geometry-msgs ros-noetic-sensor-msgs
+          apt-get install -y \
+            git python3.8-venv python3-numpy python3-aiohttp \
+            ros-noetic-message-filters ros-noetic-geometry-msgs ros-noetic-sensor-msgs
+      - name: Check out ROS-TCP-Endpoint for Pyright
+        uses: actions/checkout@v4
+        with:
+          repository: Unity-Technologies/ROS-TCP-Endpoint
+          # Match ENDPOINT_REVISION in ROS1/scripts/internal/config.sh.
+          ref: 993d366b8900bf9f3d2da444fde64c0379b4dc7c
+          path: ROS1/build/ROS-TCP-Endpoint
+          persist-credentials: false
       - name: Install pinned type-check tooling
         run: bash ROS1/scripts/setup_typecheck.sh
       - name: Check ROS package and node entry points
