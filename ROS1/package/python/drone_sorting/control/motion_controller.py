@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import rospy
 from std_msgs.msg import String, Bool
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
+from drone_sorting.control.diagnostics import Diagnostics
 from drone_sorting.control.axial_motion import axial_direction
 from drone_sorting.control.path_approval import PathApproval
 from drone_sorting.control.trajectory_execution import TrajectoryExecution
@@ -112,6 +113,7 @@ class MotionController:
         self.started = time.monotonic()
         self.terminal = None
         self.publisher = rospy.Publisher(ros_topics.APPROVED_TRAJECTORY, String, queue_size=8, tcp_nodelay=True)
+        self.diagnostics = Diagnostics() if read_bool('diagnostics', False) else None
         self.status = rospy.Publisher(ros_topics.NAVIGATION_STATUS, String, queue_size=1)
         self.camera = rospy.Publisher(ros_topics.PACKAGE_CAMERA_ENABLED, Bool, queue_size=1, latch=True)
         self.camera.publish(Bool(not self.loaded_trial))
@@ -473,4 +475,6 @@ class MotionController:
             if self.planner_stats is not None:
                 status['planner_stats'] = self.planner_stats
             self.status.publish(String(json.dumps(status)))
+            if self.diagnostics:
+                self.diagnostics.publish(self, stamp, reason)
             rate.sleep()

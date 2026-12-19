@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 from std_msgs.msg import String
 from test_occupancy import snapshot
 from drone_sorting.control.motion_controller import MotionController
+from drone_sorting.control.diagnostics import Diagnostics
 from drone_sorting.mapping.local_planner import VehicleEnvelope
 from drone_sorting.mapping.local_planner import PlanResult
 from drone_sorting.interfaces.movement_request import MovementRequest
@@ -34,6 +35,26 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertEqual(packet['start']['z'], packet['end']['z'])
         self.assertGreater(packet['end']['y'], packet['start']['y'])
         self.assertLessEqual(packet['expires_ms'] - packet['issued_ms'], 200)
+
+    def test_diagnostics_report_a_rejected_sweep_without_authorizing_motion(self):
+        self.node.publisher.reset_mock()
+        with patch.object(self.node, 'sweep_clear', return_value=False):
+            reason = self.node.update(100.)
+        self.assertEqual(reason, 'fresh_stopping_sweep_blocked')
+        issued = self.node.publisher.publish.call_args_list.copy()
+        for call in issued:
+            self.assertTrue(json.loads(call.args[0].data)['stop'])
+        with patch('rospy.Publisher') as publisher:
+            feed = Diagnostics()
+            feed.publish(self.node, 100., reason)
+            feed.publish(self.node, 100.1, 'MOVING')
+            publisher.return_value.publish.assert_called_once()
+            payload = json.loads(publisher.return_value.publish.call_args.args[0].data)
+        self.assertEqual(payload['reason'], reason)
+        self.assertEqual(payload['session'], 'test')
+        self.assertEqual(payload['proposed'], [])
+        self.assertEqual(len(payload['current']['cells']), 32)
+        self.assertEqual(issued, self.node.publisher.publish.call_args_list)
 
     def test_grid_route_stats_match_the_issued_diagonal(self):
         if self.algorithm == 'heuristic':

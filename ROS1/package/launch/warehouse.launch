@@ -1,4 +1,5 @@
 <launch>
+    <arg name="diagnostics" default="false" />
     <arg name="dashboard" default="false" />
     <arg name="algorithm" default="astar" />
     <arg name="speed" default="0.4" />
@@ -6,6 +7,7 @@
     <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
     <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">
         <rosparam command="load" file="$(find drone_sorting)/config/navigation.yaml" />
+        <param name="diagnostics" value="$(arg diagnostics)" />
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
         <param name="motion_profile" value="constant" />

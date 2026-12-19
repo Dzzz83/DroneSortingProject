@@ -1,8 +1,10 @@
 # Four warehouse avoidance algorithms and experiment evaluation
 
-**Planned 2026-12-19 · 0 of 12 checkpoints accepted.** Checkpoints 1–6 are implemented locally.
-Review [run metrics](verification.md#checkpoint-6-run-metrics) before checkpoint 7. This document replaces the completed
-three-planner plan. Earlier results are [historical evidence](#historical-baseline).
+**Planned 2026-12-19 · 0 of 12 checkpoints accepted.** Checkpoints 1–12 are implemented locally.
+See [dashboard integration](verification.md#checkpoints-10-to-12-dashboard-integration)
+for tested outcomes, remaining limitations and evaluation evidence.
+See the [handoff](HANDOFF.md) for workspace state and [historical evidence](#historical-baseline)
+for the earlier three-planner plan.
 
 ## Goal and working agreement
 
@@ -12,7 +14,7 @@ capabilities and safety limits. Explain results through measured planning cost,
 route quality, waiting and physical outcomes. Keep the live demonstration simple
 and give developers separate tools to investigate and compare runs.
 
-**One checkpoint per request.** Each numbered checkbox below is the progress
+**Continue through the plan unless the user requests a pause.** Each numbered checkbox below is the progress
 record. A checkpoint depends on the preceding checkpoint unless a narrower
 independent task is explicitly agreed.
 
@@ -26,9 +28,9 @@ independent task is explicitly agreed.
    checkpoint checks. Record the exact commands, revisions, results, evidence
    locations and gaps in the handoff and [verification record](verification.md).
    If a required check is blocked, leave the box open and identify what remains.
-4. **Stop for evaluation.** Report the observable result, limitations and what
-   the user should assess. Mark a checkpoint accepted only after its criteria
-   are met and the user accepts it. Resume only on request. No automatic PR
+4. Report the observable result, limitations and what the user should assess.
+   Mark a checkpoint accepted only after its criteria are met and the user
+   accepts it. Implementation can continue during review. No automatic PR
    merge, branch switch, publication, training or follow-on experiment campaign.
 
 ## Shared decisions
@@ -90,7 +92,7 @@ speed, previous turn, trail memory, turn sign conversion and trip reset. Documen
 training-only physics queries and route-based rewards. The shipped policy used
 a smaller safety box. Always evaluate with the real current loaded envelope.
 
-**Verify and stop.** Run PPO, controller, launch and warehouse trace tests,
+**Verify.** Run PPO, controller, launch and warehouse trace tests,
 including missing dependencies, invalid inputs, stale observations and forbidden
 mixed movement. Compile Unity. Start each mode separately at 0.4 m/s using the
 manual procedure below, including `algorithm:=ppo` after integration. Inspect
@@ -132,7 +134,7 @@ contract rather than ignoring multi-axis failures.
   session/reset, emergency STOP and acknowledged restart. On starvation hold
   position, discard stale work and reanchor before resuming as required.
 
-**Verify and stop.** Exercise clearance, approved trajectory, execution, controller,
+**Verify.** Exercise clearance, approved trajectory, execution, controller,
 launch and trace tests. Include narrow gaps, brief diagonal corner overlap,
 obstacles inside the enclosing box but outside the sweep, reversals, duplicate
 packets, queue loss, expiry and reset. Compile Unity and exercise controlled
@@ -161,7 +163,7 @@ cached routes from the confirmed pose after rounding or stops. Keep raw and
 smoothed paths available for live inspection. Time smoothing separately.
 Memory may support search, but execution still requires fresh evidence.
 
-**Verify and stop.** Use local planner, D* Lite, local goal, clearance and
+**Verify.** Use local planner, D* Lite, local goal, clearance and
 controller tests. Compare raw costs against a small shortest-path reference
 on the same graph. Cover blocked diagonals, unreachable goals, changed costs,
 reused searches and rounded STOP feedback. Check every shortcut and require
@@ -180,7 +182,7 @@ side latching, short opening probes, cross-track preference, tie handling and
 bounded recovery. Credit only genuine new physical progress. Keep the method
 rule-based without graph search or a hidden fallback.
 
-**Verify and stop.** Extend heuristic and controller tests for off-axis goals,
+**Verify.** Extend heuristic and controller tests for off-axis goals,
 one-sided openings, symmetric choices, dead ends, overshoot and repeated
 retracing. Require a safe bounded hold/failure in a trap and no corner clipping.
 Observe a loaded 0.6 m/s run through the staggered yard and inspect bypass
@@ -197,7 +199,7 @@ speed setting and record requested versus achieved speed. Distinguish waiting
 for plans, fresh sensing, authorization and execution. Never extrapolate policy
 capability from controller throughput.
 
-**Verify and stop.** Test invalid speeds and delayed planners. Confirm that
+**Verify.** Test invalid speeds and delayed planners. Confirm that
 approved work drains safely, the drone holds and resumes without skipping
 checks. Start with all four at 0.6 m/s. In controlled trials increase toward
 2.0 m/s only after lower speeds pass. Check commanded and measured speeds,
@@ -230,7 +232,7 @@ detailed decisions and geometry transient for live diagnostics.
 | How direct was the path? | Divide start-to-goal distance by travelled length on successful nonzero trips. Sum absolute wrapped heading changes from movement vectors. Document sampling, noise cutoff and significant-turn threshold consistently. |
 | How close were obstacles? | Define the distance from the loaded physical box to obstacles, separate from the margin. Validate on known gaps. Label sampled estimates with their resolution. Report unavailable if unsupported, never infer clearance from zero contacts. |
 
-**Verify and stop.** Test known distances, turns across ±180°, zero duration,
+**Verify.** Test known distances, turns across ±180°, zero duration,
 missing samples, duplicate events, resets, failures and partial observations.
 Cross-check a loaded run against controller totals, simulated time and independent
 Unity evidence. Inspect discrepancies and recording overhead. Agree on metric
@@ -266,7 +268,7 @@ summaries, failure reasons, referenced metadata and pinned runs. Preview eligibl
 records before enabling cleanup. Protect active runs and distinguish expired
 detail from missing measurements.
 
-**Verify and stop.** Test clean and repeat setup, rollback or restore after an
+**Verify.** Test clean and repeat setup, rollback or restore after an
 interrupted migration, database loss mid-run, reconnect, duplicate imports and
 retention boundaries using disposable data. Export one run and import into a
 second independent installation. Compare all metrics and verify that navigation
@@ -293,7 +295,7 @@ Report attempts, success denominators, failure reasons and sample sizes alongsid
 successful-run means, medians and spread. Export JSON and CSV using checkpoint 6
 definitions. Distinguish synthetic checks from coupled ROS/Unity runs.
 
-**Verify and stop.** Exercise aggregation with known values, timeout, crash,
+**Verify.** Exercise aggregation with known values, timeout, crash,
 missing evidence and zero successes. Dry-run the matrix, then run a bounded
 pilot of two attempts per planner at 0.6 m/s and a higher common target if
 validated. Compare the reports with individual records. Review exclusions,
@@ -319,7 +321,7 @@ completed summary on disconnect, clear stale live values and reset on a new run.
 Never imply package delivery from loaded arrival. The dashboard has no movement
 authority and works live without PostgreSQL.
 
-**Verify and stop.** Run affected dashboard server, observer and renderer checks.
+**Verify.** Run affected dashboard server, observer and renderer checks.
 Inspect desktop, narrow screen and full screen at `http://localhost:10002`.
 Exercise waiting, moving, paused, stale, failed, arrived, disconnected and
 reconnected states. Confirm the map remains usable and the customer view has
@@ -340,7 +342,7 @@ course and software version. Open a run, annotate, pin, export or import selecte
 results and confirm scoped deletions. Protect pinned runs. Show summary-only
 records when detail expires. Keep live monitoring usable during database outages.
 
-**Verify and stop.** Check filters, pagination, invalid imports, permission and
+**Verify.** Check filters, pagination, invalid imports, permission and
 deletion boundaries, empty results and partial series. Compare live graphs
 against the stored run. Stop ROS and Unity and inspect the same historical
 summary and graphs. Confirm a database outage has a clear recovery message.
@@ -357,7 +359,7 @@ course, start/goal, speed, load, versions or hardware. Keep incompatible groups
 separate by default. Permit deliberate labelled version comparisons. Do not
 offer historical trajectory overlays without stored trajectories.
 
-**Verify and stop.** Compare displayed values and exports with the pilot report.
+**Verify.** Compare displayed values and exports with the pilot report.
 Check single runs, missing planners, different hardware, mixed speed targets,
 all failures and expired samples. Confirm filtering updates denominators and
 no unsupported ranking appears. Review readability for academic presentations.
@@ -378,7 +380,7 @@ facts from planner intentions. Do not feed display data back into planning.
 | Heuristic | Goal bearing, chosen side, opening probes and recovery state |
 | PPO | 16 clearance inputs, policy output, turn direction and trail features |
 
-**Verify and stop.** Trigger a controlled rejection and check the displayed
+**Verify.** Trigger a controlled rejection and check the displayed
 reason against ROS. Confirm live data resets between runs. Compare timing
 and dropped samples with diagnostics enabled and disabled. Exercise a complete
 loaded run per planner, summary persistence, team JSON exchange, history and

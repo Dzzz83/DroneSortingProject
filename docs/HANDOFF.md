@@ -2,25 +2,77 @@
 
 ## Resume here — 2026-12-20
 
-Work paused after checkpoint 6 for a chat switch. The user will provide the
-next task. Work one checkpoint at a time and leave acceptance boxes for
-explicit user review. Do not commit, push or train unless asked.
+**Reached the end of the 12-checkpoint plan.** All acceptance boxes
+remain open for the user. The user lifted the per-checkpoint pause.
+No further campaign, training, publication, commit or branch switch is
+authorized by this work.
 
-The commit `checkpoint 5 and 6 implemented` follows checkpoint 4 (`baa8fbf`)
-on `feat/milestone2`. It includes the run analyzer and regression tests.
-Trial evidence under `ROS1/build/` remains local to this checkout.
+Start with `git status -sb`, `AGENTS.md`, [project context](project_context.md)
+and the [working agreement](PLAN.md#goal-and-working-agreement). Stay on
+`feat/milestone2`. HEAD `90ba2fd` contains checkpoints 5 and 6. Checkpoints
+7–12 are **uncommitted in this checkout**, including untracked history tools,
+migrations, benchmark scripts and tests. Preserve tracked and untracked work.
+Only `docs/DESIGN.md` and `docs/.impeccable/design-full.md` were staged for
+the Impeccable repair. Keep that staging separate.
 
-If asked to continue the plan, review the [metric definitions](operations.md#run-record-version-1)
-and [run evidence](verification.md#checkpoint-6-run-metrics) before
-[checkpoint 7](PLAN.md#7-local-postgresql-and-selective-team-exchange).
-The team chose local PostgreSQL per machine with selected immutable JSON
-exchange by UUID. Keep database files out of Git. The current reducer needs
-closed traces. Browser-independent asynchronous recording, retry during
-outages, migrations, retention and import/export are still pending.
+**Review checkpoints 10–12** using the [verification record](verification.md#checkpoints-10-to-12-dashboard-integration)
+and screenshots under ignored `ROS1/build/integration-check/`. Preserve
+the five trial folders and their local source snapshots. The trials are
+individual integration checks. They do not replace the frozen pilot.
+
+- [Live Monitor, Run Analysis and Diagnostics](operations.md#live-analysis-and-diagnostics)
+  use the ROS process on port 10002. To see planner inspection enable
+  `dashboard:=true diagnostics:=true`. No new Unity subscriptions or
+  movement commands were introduced.
+- [History, saved analysis and Comparison](operations.md#offline-dashboard)
+  use `ROS1/tools/dashboard_history.py` on host port 10003. The ignored
+  history environment includes aiohttp and psycopg. Start PostgreSQL,
+  migrate, and import selected records to review them. The disposable
+  verification database is separate from any teammate's service.
+- History v1 records physical outcomes. Benchmark reports include speed
+  acceptance. Keep these verdicts separate. The new D* Lite run arrived
+  at 0.6 m/s with one starvation at 9.819 Unity seconds. Its speed check
+  failed. The cause is unresolved. The pilot's two earlier passes at that
+  target do not establish reliability. Inspect the recorded timing before
+  drawing conclusions or planning further experiments.
+- Live curves use wall time. Saved motion samples use Unity time. Version
+  1 contains aggregate turns and no exact physical clearance. The optional
+  PPO display measures forward travel limits. See [definitions](operations.md#run-record-version-1).
+  Keep the original exchange fixture under `ROS1/build/history-check/export/`.
+
+[Checkpoint 9](verification.md#checkpoint-9-live-monitor) evidence is in
+`ROS1/build/monitor-check/`. Keep the interrupted `astar01` and the passing
+`astar02` at 1.2 m/s. The second Firefox viewer's connection failure remains
+unexplained. The final arrival speed display fix was tested with synthetic
+data after the physical run.
+
+Checkpoint 8 ran 16 coupled attempts. See [pilot commands, results and limits](verification.md#checkpoint-8-benchmark-pilot)
+and [runner usage](operations.md#repeatable-benchmarks). Keep ignored
+`ROS1/build/benchmark-check/pilot/` with the attempts and reports.
+All arrived physically. The second D* Lite trial at 1.2 m/s had two
+starvations and an invalid chain. It failed speed acceptance. All eight
+0.6 m/s attempts passed. Review the exclusion and heuristic variance
+before any larger campaign.
+
+For checkpoint 7 see [local history](operations.md#local-experiment-history)
+and [commands and evidence](verification.md#checkpoint-7-local-history).
+The loaded A* trial passed through a PostgreSQL outage. Retry, exchange
+between two separate local installations, backup restore and retention
+checks passed. A second physical machine remains unverified. Keep
+`ROS1/build/history-check/astar01` and `export/` local. The test databases
+and temporary Unity copy were removed. No permanent service was started.
+
 Preserve the [movement contracts](architecture.md#planning-and-movement).
 Dynamic obstacles and simulation replay are outside the current plan.
 
 ## Workspace
+
+- Impeccable Doctor returned zero findings after the local repair. The user
+  chose manual checks and code-first builds. The ignored local config and
+  refreshed metadata stay in `.impeccable/`. The [compact guide](DESIGN.md)
+  links to the [full original](.impeccable/design-full.md) in Git. The original
+  predates Live Monitor. For current layout and behavior use [PRODUCT.md](PRODUCT.md),
+  the dashboard sources and [checkpoint 9 evidence](verification.md#checkpoint-9-live-monitor).
 
 - Stay on `feat/milestone2`. Start with `git status -sb`. The checkpoint 2
   commit includes the plan and both checkpoints on top of `aa31012`.
@@ -74,7 +126,7 @@ with `git show aa31012:docs/HANDOFF.md`.
 - Inspect `planner_stats` on `/drone/navigation/status` by call number.
   It contains raw and smoothed ROS paths plus smoothing time included in
   overall planner time. Dashboard diagnostics accept both grid modes.
-  No layout changes. See [operations](operations.md#runtime-output).
+  See [operations](operations.md#runtime-output).
 - See [commands and results](verification.md#checkpoint-3-grid-planners).
   Keep ignored `ROS1/build/grid-check/{astar01,dstar_lite01}`. Both loaded
   runs passed at 0.6 m/s, with 82.466 and 82.493 m applied respectively,
@@ -113,7 +165,7 @@ with `git show aa31012:docs/HANDOFF.md`.
 ## Run metrics
 
 - Review the [version 1 definitions](operations.md#run-record-version-1)
-  before persistence. Keep `ROS1/build/metrics-check/astar01` as evidence.
+  before working with saved runs. Keep `ROS1/build/metrics-check/astar01` as evidence.
   A* passed at 0.6 m/s. Flight time (137.640 s) and sampled distance
   (82.481 m) matched independent Unity evidence. The 81 controller and six
   metric tests passed and Pyright reported zero diagnostics. See the
@@ -121,5 +173,5 @@ with `git show aa31012:docs/HANDOFF.md`.
 - `run_speed_trial.py` assigns a UUID. `analyze_run.py` builds the scalar
   record after shutdown. Earlier trials lack the UUID and course stream.
   Keep raw trial traces and source snapshots local and separate from any
-  future team exchange. No database yet. Exact obstacle separation and
+  team exchange. See checkpoint 7 above for storage. Exact obstacle separation and
   actual time blocked by planning are unknown.

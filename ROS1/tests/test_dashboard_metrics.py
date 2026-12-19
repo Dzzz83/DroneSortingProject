@@ -21,6 +21,32 @@ class DashboardMetricsTests(unittest.TestCase):
         self.now=0.
         self.metrics=FlightMetrics({},clock=lambda:self.now,utc_clock=lambda:100.+self.now)
 
+    def test_inspection_expiry_session_reset_and_last_hold(self):
+        self.metrics.accept(sample())
+        data = dict(session='session', reset_sequence=0, stamp=100.)
+        with self.assertRaises(ValueError):
+            self.metrics.accept_inspection(dict(data, ppo=dict(clearance_m=[0.])))
+        self.metrics.accept_inspection(dict(data, ppo=dict(clearance_m=[1.25] * 16)))
+        self.assertEqual(self.metrics.snapshot()['ppo_forward_m'], 1.25)
+        self.metrics.accept_inspection(dict(data, session='other'))
+        self.metrics.accept_inspection(dict(data, reset_sequence=1))
+        self.metrics.accept_diagnostic(dict(data, reason='fresh_stopping_sweep_blocked',
+                                            state='NAVIGATING'))
+        self.metrics.accept_diagnostic(dict(data, reason='MOVING', state='NAVIGATING',
+                                            planning_metrics=dict(total_seconds=.25), speed_ceiling=.6))
+        self.assertEqual(self.metrics.snapshot()['diagnostic']['planning_total_s'], .25)
+        current = self.metrics.latest_inspection()
+        self.assertEqual(current['last_hold']['reason'], 'fresh_stopping_sweep_blocked')
+        self.assertEqual((current['session'], current['reset_sequence']), ('session', 0))
+        self.now = 1.6
+        self.assertIsNone(self.metrics.latest_inspection())
+        self.assertIsNone(self.metrics.snapshot()['ppo_forward_m'])
+        self.metrics.accept_inspection(dict(data, stamp=101.6))
+        self.metrics.accept(sample(1, 1.6, reset=1))
+        self.assertIsNone(self.metrics.latest_inspection())
+        self.metrics.accept_inspection(dict(data, reset_sequence=1, stamp=101.6))
+        self.assertIsNone(self.metrics.latest_inspection()['last_hold'])
+
     def test_known_three_dimensional_distance_and_speed(self):
         self.metrics.accept(sample())
         self.now=.5
@@ -65,6 +91,29 @@ class DashboardMetricsTests(unittest.TestCase):
         self.metrics.accept(sample())
         self.metrics.accept(sample(1,.2,(34.,50.,3.2)))
         self.assertIsNone(self.metrics.snapshot()["heading_deg"])
+
+    def test_monitor_matches_algorithm_and_expires_package_independently(self):
+        self.metrics.accept(sample())
+        run = RunObservation("navigation", (34, 119.5, 2.8))
+        identity = dict(unity_session_id="session", reset_sequence=0)
+        run.bind(identity)
+        self.metrics.accept_course(dict(identity, stamp_utc_s=100., delivered=False,
+                                        package_attached=True, collision_observed=False))
+        self.assertTrue(self.metrics.snapshot()["physical"]["package_attached"])
+        self.metrics.accept(sample(1, .3, (34, 50.2, 3)))
+        self.now = .6
+        self.metrics.accept(sample(2, .6, (34, 50.4, 3)))
+        self.assertIsNone(self.metrics.snapshot()["physical"])
+        self.metrics.accept_workflow(dict(stamp=100.6, algorithm="dstar_lite",
+                                          run=run.snapshot("ARRIVED", True, 100.6)))
+        self.now = 2.
+        result = self.metrics.snapshot()
+        self.assertTrue(result["stale"])
+        self.assertEqual(result["workflow"]["algorithm"], "dstar_lite")
+        self.assertAlmostEqual(result["workflow"]["final_distance_m"], .4)
+        self.assertFalse(result["workflow"]["delivery_confirmed"])
+        self.metrics.accept(sample(3, 2., reset=1))
+        self.assertIsNone(self.metrics.snapshot()["workflow"])
 
     def test_stale_data_does_not_claim_zero_speed(self):
         self.metrics.accept(sample())

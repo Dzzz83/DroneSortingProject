@@ -12,11 +12,13 @@ The project presenter and an audience viewing a Unity + ROS warehouse-delivery d
 
 ## Product Purpose
 
-A local, read-only course monitor showing physical drone position, observed trail and measured telemetry alongside the existing simulation.
+Live Monitor shows physical position, the observed trail, flight measurements and package attachment during loaded navigation from Warehouse A to Warehouse B.
 
 ## Operating Context
 
-The supported live service runs on port 10002 with combined delivery or navigation-only workflows. Port 10003 was used for a temporary saved-flight preview during the redesign; that adapter is not part of the repository or the supported launch workflow. Recorded data must remain labelled as recorded.
+[Live Monitor](operations.md#manual-dashboard-comparison) runs at `http://localhost:10002/` and `/live` with `dashboard:=true`. It works without PostgreSQL. The supported scene starts with a fixture-attached package. Arrival at the goal does not confirm delivery.
+
+Developers use [Run Analysis and Diagnostics](operations.md#live-analysis-and-diagnostics) during tests. [History and Comparison](operations.md#offline-dashboard) run separately at `http://127.0.0.1:10003/history`. Preserve units and coverage when presenting results to teammates. Distinguish physical acceptance from the benchmark speed verdict. Keep live data, saved measurements and synthetic examples clearly labelled.
 
 ## Capabilities and Constraints
 
@@ -24,8 +26,8 @@ The supported live service runs on port 10002 with combined delivery or navigati
 - ROS coordinates are metres: X right, Y up, Z altitude. Equal map scale must be retained.
 - ROS owns movement and planning; Unity owns physical execution, sensing and package mechanics. The dashboard has no control authority.
 - The scene export is display geometry, never navigation input. Gaps and partial observations remain explicit.
-- Full delivery supports depth and heuristic avoidance. The monitor labels the selected mode; common metrics remain available without depth planner diagnostics. Saved multi-run comparison/export is not a supported feature.
-- Scope: the course dashboard, with map visibility and readable warehouse, pickup and dropoff labels ahead of supporting telemetry.
+- Display the selected planner (A*, D* Lite, heuristic or PPO). Show connection and flight state separately. Clear stale live values, retain a labelled terminal summary through disconnect and reset it on a new run.
+- Keep the map at roughly three quarters of desktop width and stack the status panel below it on phones. Keep technical details in the Diagnostics disclosure. See the [design guide](DESIGN.md) for map colors and control conventions.
 
 ## Evidence on Hand
 
@@ -37,4 +39,4 @@ Presentation-screen legibility, sufficient contrast, keyboard-operable controls 
 
 ## Open Decisions
 
-No standing branding or broader design-workflow preference was supplied. Visual direction for this dashboard was delegated to the implementing agent.
+The user chose code-first builds and manual Impeccable checks. The full archived design guide describes the earlier course monitor. Use the [Live Monitor evidence](verification.md#checkpoint-9-live-monitor) for the current layout.

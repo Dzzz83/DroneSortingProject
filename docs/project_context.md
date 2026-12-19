@@ -15,6 +15,12 @@ goal-relative steering to the heuristic. See [grid verification](verification.md
 [Checkpoint 5](verification.md#checkpoint-5-ppo-and-speed-limits) checks
 PPO timing and the common speed settings. See [trial commands](operations.md#automated-speed-trials).
 
+[Run records](operations.md#run-record-version-1), [PostgreSQL history](operations.md#local-experiment-history)
+and [benchmark reports](operations.md#repeatable-benchmarks) are available
+through host tools. The [live dashboard](operations.md#live-analysis-and-diagnostics)
+runs independently of the [offline dashboard](operations.md#offline-dashboard).
+See [integration evidence](verification.md#checkpoints-10-to-12-dashboard-integration).
+
 See [verification](verification.md) for course revisions and earlier results,
 [planning comparison](planning-comparison.md) for timing limits and
 [cleanup history](CLEANUP_PLAN.md) for retired sensing and force-flight workflows.
@@ -40,9 +46,15 @@ See [verification](verification.md) for course revisions and earlier results,
 | Package RGB-D | `Sensors/DroneRgbCamera.cs`, `RgbDepthCapture.cs`, `RenderedCaptureScheduler.cs`, `ROS/DroneCameraPublisher.cs`, `DroneCameraMessages.cs` |
 | Actual package operations | `Packages/PackageHandling.cs`, `DeliveryPackage.cs`, `GripperController.cs`, `ROS/PackageActionBridge.cs` |
 | Later visual pickup | ROS `perception/`, `mission/`, `ROS1/tools/detector.py`; retained, not started in loaded navigation |
-| Observer/dashboard | ROS `dashboard/`, `package/web/dashboard/`, Unity `Editor/CourseMapExporter.cs` |
+| [Live Monitor](operations.md#manual-dashboard-comparison) at `/` and `/live` | `ROS1/package/nodes/dashboard.py` starts the ROS observer. `dashboard/server.py` serves HTTP and WebSockets. `observer.py`, `metrics.py` and `telemetry.py` collect and validate data. |
+| Run Analysis and live inspection | `ROS1/package/web/dashboard/analysis.js`, `diagnostics.js`. Optional `control/diagnostics.py` publishes bounded slices to the observer. See [architecture](architecture.md#planning-and-movement). |
+| Offline History and Comparison | `ROS1/tools/dashboard_history.py` serves the shared UI, selected exchange files and benchmark aggregation. See `ROS1/package/web/dashboard/history.js`, `comparison.js` and `ROS1/history/test_dashboard_history.py`. |
+| Dashboard UI and display map | `ROS1/package/web/dashboard/`, Unity `Assets/Editor/CourseMapExporter.cs`. See [product context](PRODUCT.md) and [design guide](DESIGN.md). |
+| Dashboard checks | `ROS1/tests/test_dashboard_{metrics,observer,server}.py` and `ROS1/tests/test_dashboard_{render,analysis}.mjs`. See [commands](verification.md#checkpoints-10-to-12-dashboard-integration). |
 | Speed acceptance tooling | `ROS1/tools/run_speed_trial.py`, `observe_speed_trial.py`, `analyze_speed_trial.py` |
+| [Repeatable benchmarks](operations.md#repeatable-benchmarks) | `ROS1/tools/run_benchmark.py` freezes inputs and launches trials. `analyze_benchmark.py` summarizes one experiment. Synthetic tests in `ROS1/tests/test_benchmark.py`. |
 | Run record | `ROS1/tools/analyze_run.py` reduces closed observer and verifier traces to [version 1 metrics](operations.md#run-record-version-1) |
+| Local history | `ROS1/tools/history_queue.py` queues closed trials, `history.py` writes PostgreSQL and manages retention, `history_format.py` validates exchange. Compose, migrations and tests in `ROS1/history/`. See [commands](operations.md#local-experiment-history). |
 | Planning-time summary | `ROS1/tools/analyze_planning_trial.py`; checks per-call ROS logs against cumulative controller totals |
 | Independent physical recorder | `Unity/Assets/Editor/WarehouseVerification.cs`, `ROS1/tools/verify_warehouse.py` |
 

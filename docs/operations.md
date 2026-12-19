@@ -36,9 +36,27 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=0.6 dashboard:=t
 PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.6 dashboard:=true
 ```
 
-Open [the dashboard](http://localhost:10002), then press Play in Unity. Stop Play
+Open [Live Monitor](http://localhost:10002), then press Play in Unity. Stop Play
 and Ctrl+C the ROS launcher between attempts. Keep the speed ceiling identical.
 See the [speed trials](verification.md#checkpoint-5-ppo-and-speed-limits) for measured results.
+
+The root and [live page](http://localhost:10002/live) show the same read-only
+monitor. Fit the route, view the whole course, zoom, pan or follow the drone.
+Full screen uses the browser's full-screen API. The status panel stacks below
+the map on phones. Expand Diagnostics for coordinates, data age and the
+controller reason. No browser action sends movement commands.
+
+Connected describes the browser feed. Waiting means a flight has yet to
+start. Paused means the observed drone is stationary after travel. After
+0.5 s without fresh position data, live measurements and the drone marker
+clear. Package attachment also expires independently after 0.5 s. A completed
+or failed run keeps a labelled summary in the open tab through disconnect.
+The next trial replaces it. Arrival at the goal does not confirm delivery.
+
+Elapsed time uses the navigation controller's wall clock. Speed and distance
+use observed 3D positions and wall time. Distance to goal is straight-line
+3D separation. The [closed trial record](#run-record-version-1) uses a
+different sampling stream and Unity simulation time for comparisons.
 
 After arrival, while ROS is still running, read the built-in planning totals
 from another terminal. Enter the existing Noetic environment:
@@ -64,6 +82,41 @@ Times are seconds. Save the output for each fresh run; these totals count each
 planning call once, including HOLD/FAILED results. A manual status read does not
 create a physical acceptance trace. Check safe arrival separately, or use the
 independent recorder below for formal acceptance evidence.
+
+### Live analysis and diagnostics
+
+[Run Analysis](http://127.0.0.1:10002/analysis) samples the browser feed
+while open. It displays up to five minutes of wall time, including breaks
+longer than 0.5 s. Speed and heading are rolling estimates. Turns count
+changes of at least 5° between observed headings. Waits use observed
+stationary intervals, so short stops may be missed. Planning time is the
+controller's cumulative wall time. Live timing and turn estimates can differ
+from the [closed record](#run-record-version-1). Reloading starts a new window.
+
+To inspect a planner, add `diagnostics:=true` to a dashboard launch or
+`--diagnostics` to a single speed trial. Leave diagnostics off for benchmarks.
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=0.6 dashboard:=true diagnostics:=true
+```
+
+Open [Diagnostics](http://127.0.0.1:10002/diagnostics). The XY slice shows
+one height. The controller checks the full swept assembly. The blue command
+tip can be ahead of the physical position. Read queue depth, executor
+stop reason and data ages alongside the current controller reason and
+last hold. Grid planners expose search paths, physical path length and
+expansions. D* Lite includes reset and repair data. Heuristic inspection
+shows the forward probe, bypass and recovery state. PPO shows the latest
+16 travel limits in metres, clockwise from the decision heading, and the
+normalized trail inputs. Run Analysis graphs the forward limit when fresh
+PPO inputs are available. These are travel limits for the loaded assembly.
+Exact physical obstacle clearance remains unknown.
+
+If the page waits for inspection, check both launch flags, fresh occupancy,
+executor feedback and the session. Samples expire after 1.5 s. A short
+event can fall between samples. Check the closed trial logs for complete
+acceptance evidence. At most two live WebSocket viewers can connect at once.
+Close unused monitor or analysis tabs if another viewer keeps reconnecting.
 
 ## Physical acceptance recording
 
@@ -166,6 +219,203 @@ traces. Keep them local. No database or browser is required.
   between the physical loaded box and obstacles before the 0.25 m margin.
   The available feedback does not measure that separation. Version 1
   returns null even on a contact-free trip.
+
+## Repeatable benchmarks
+
+Use the [automated trial setup](#automated-speed-trials) from the repository
+root. Keep Unity closed on the chosen project. Use a fresh experiment UUID
+and directory for every new matrix. The following example previews 16
+attempts and keeps the higher target separate from the 0.6 m/s comparison.
+
+```bash
+experiment=$(python3 -c 'import uuid; print(uuid.uuid4())')
+output=ROS1/build/benchmarks/$experiment
+matrix=(python3 ROS1/tools/run_benchmark.py "$output" --project Unity
+        --algorithms astar dstar_lite heuristic ppo --speeds 0.6 1.2
+        --repetitions 2 --timeout 480 --experiment "$experiment")
+"${matrix[@]}" --dry-run
+"${matrix[@]}"
+python3 ROS1/tools/analyze_benchmark.py "$output"
+```
+
+Dry run prints the manifest without writing files or starting processes.
+If omitted, the experiment UUID is generated on each new invocation.
+Pass `--record --developer alice` to queue individual records for
+[local history](#local-experiment-history). Leave the dashboard browser
+closed for consistent observer load. Each attempt launches a new Noetic
+graph, observer and headless Play session with constant speed, the attached
+fixture and ROS XYZ goal (34, 119.5, 2.8) m. Starting planner rotates one
+place per repetition within each target. The Editor timeout includes import
+and startup. The independent recorder still limits Play to 660 seconds.
+
+The runner checks source, model, scene, prefabs, launch configuration,
+timing settings and host against `manifest.json` before and after each
+trial. It rejects conflicting ports, a held warehouse lock or an existing
+Unity project lock. Inspect the attempt log before resuming. Stop with
+Ctrl+C and wait for cleanup. After an interruption verify the previous
+processes have exited, restore the same inputs and run `"${matrix[@]}" --resume`.
+Use the same directory and arguments in a new shell. Already created attempt
+directories are retained, including failures and interrupted starts. Each
+run UUID derives from the experiment, speed, repetition and algorithm.
+Start another experiment for replacements. Never merge a rerun into an
+existing denominator.
+
+**Reading the reports.** Run the analyzer after stopping or completing the
+matrix. It rewrites only `report.json`, `attempts.csv` and `summary.csv`.
+Keep local reports private, as they identify the host and paths. Each
+attempt row links to the same named evidence folder. Pending slots are
+excluded from the attempt denominator. An interrupted directory counts as
+an incomplete attempt. The recorded outcome follows [version 1](#run-record-version-1).
+Benchmark success additionally requires matching conditions, successful
+process exits and the speed check. A verified arrival can fail for starvation.
+
+Group statistics use only successful attempts at one target on one machine.
+For each metric read the sample count, mean, median, minimum, maximum and
+sample standard deviation. Missing values stay blank or null. Standard
+deviation needs two observations. A target qualifies only when every
+scheduled repetition passes. JSON reports the highest qualifying target
+per planner and the highest shared by all selected planners. These are
+observed results within this matrix. Avoid pooling CPU timings across hosts
+or treating a small pilot as a reliability estimate.
+
+## Local experiment history
+
+Each developer can keep an independent PostgreSQL 16 installation. Use the
+Linux host shell from the repository root, Docker Compose v2 or later and
+a separate Python environment. On first setup, create the ignored local
+configuration once. Keep the password local and use shell-safe hex.
+
+```bash
+umask 077
+cp -n ROS1/history/.env.example ROS1/history/.env
+# Set PGPASSWORD in ROS1/history/.env to the output of this command
+openssl rand -hex 24
+python3 -m venv ROS1/build/history-env
+ROS1/build/history-env/bin/python -m pip install 'psycopg[binary]>=3.2,<4'
+```
+
+In each history shell load your own trusted settings. The service exposes
+only 127.0.0.1 on port 55432 by default. The named volume retains data.
+The initialization password applies only when the volume is empty.
+
+```bash
+set -a
+source ROS1/history/.env
+set +a
+history_db() { docker compose -f ROS1/history/compose.yaml "$@"; }
+run_history() { ROS1/build/history-env/bin/python ROS1/tools/history.py "$@"; }
+history_db up -d --wait
+run_history migrate
+run_history retry --watch
+```
+
+In another shell use the [trial prerequisites](#automated-speed-trials).
+No browser, PostgreSQL client or password is needed in the trial shell.
+
+```bash
+python3 ROS1/tools/run_speed_trial.py astar ROS1/build/trials/example --speed 0.6 --record --developer alice
+```
+
+Use `--experiment UUID` to group trials. Otherwise each gets a new group.
+The observer buffers up to 512 messages. Overflow, write errors or missing
+shutdown evidence flag partial coverage. After shutdown `--record` queues
+the closed record and configuration under `ROS1/build/history-pending/`.
+The 256 MiB limit applies to pending JSON only. Monitor raw trial directories
+separately. Queue failure reports the trial directory. Once space is available
+use `run_history queue ROS1/build/trials/example` for a closed checkpoint 7
+trial with both JSON files. A crash before reduction requires recovery from
+local traces. The watcher checks every five seconds and removes a file only
+after commit or identical duplicate. Restart it after an outage or use
+`run_history retry` once. Resolve flagged conflicts manually. Each checkout
+has one pending directory, so point just one watcher at its intended database.
+
+**Selective sharing.** Inspect developer label, OS, CPU, source revision,
+dirty flag, tuning, scene and model checksums, ROS and Unity versions, load
+and speed before sharing. The record includes observed ROS XYZ start and
+goal when available. Query local UUIDs and supply only selected run IDs.
+Choose a fresh directory per export. Transfer the selected files yourself.
+
+```bash
+history_db exec db psql -U warehouse -d "$PGDATABASE" -c 'SELECT experiment_id, run_id, stored_at FROM runs'
+run_history export ROS1/history/exports/selected "$RUN_ID"
+# In the recipient's configured history shell
+run_history import "ROS1/history/exports/selected/$RUN_ID.json"
+```
+
+Version 1 exchange uses one JSON per run. An import batch commits together.
+Identical content is skipped. Invalid versions or conflicting UUIDs roll
+back the batch and leave source files intact. Notes and pins live only in
+`annotations`. Raw traces, occupancy, paths and source snapshots stay local.
+
+**Retention.** Preview with `run_history retain`. Only after review repeat
+with `--apply`. Override whole days with `--graphs 90 --events 30 --abandoned 3`.
+Age starts at local insertion, inclusive at the threshold. An incomplete
+startup with no measured motion expires both details after three days.
+Pinned runs are exempt. Active trials never enter the database. Summaries,
+failure reasons, configuration, group and digest survive. Empty arrays mean
+no observations. Null arrays with expiration timestamps mean retired detail.
+Export before expiration. Reimporting an identical UUID leaves retention intact.
+For example, in `history_db exec db psql -U warehouse -d "$PGDATABASE"`, use
+`UPDATE annotations SET pinned=true, note='reference' WHERE run_id='<uuid>';`.
+
+**Backup and upgrade.** Stop the watcher with Ctrl+C. Back up before upgrading,
+then repeat `history_db up -d --wait` and `run_history migrate`. Pending SQL
+files run in order in one transaction. Correct an interruption and rerun.
+Use a fresh database name for restore and inspect it before selecting it with
+PGDATABASE. Keep the major version fixed for volume reuse.
+
+```bash
+mkdir -p ROS1/history/backups
+backup=ROS1/history/backups/$(date +%Y%m%d-%H%M%S).dump
+history_db exec -T db pg_dump -U warehouse -Fc "$PGDATABASE" > "$backup"
+history_db exec -T db createdb -U warehouse restored_history
+history_db exec -T db pg_restore -U warehouse -d restored_history --single-transaction < "$backup"
+history_db stop
+```
+
+Use `history_db up -d --wait` to resume. Avoid deleting the volume.
+See [verification](verification.md#checkpoint-7-local-history) for disposable tests.
+
+### Offline dashboard
+
+Use a host Python 3.10+ history environment. Complete the [database setup](#local-experiment-history)
+and load your local PostgreSQL settings in the dashboard shell. From the
+repository root run the installation once, then start the server.
+
+```bash
+ROS1/build/history-env/bin/python -m pip install 'aiohttp>=3.10,<4'
+PYTHONPATH=ROS1/package/python ROS1/build/history-env/bin/python ROS1/tools/dashboard_history.py
+```
+
+Open [History](http://127.0.0.1:10003/history) on the same machine.
+The service binds to loopback and checks the request origin. Treat local
+users as trusted. Keep credentials in the server environment. Ctrl+C stops
+the service without stopping PostgreSQL. If history is unavailable, check
+`history_db up -d --wait`, credentials and `run_history migrate`, then
+retry Search. Live viewing on port 10002 remains independent.
+
+- Search developer, UUID, experiment or note. Filter the UTC start date,
+  planner, target speed, outcome, course or Git revision prefix. Pinned
+  runs appear first, 20 rows per page. Opening a planner name shows saved
+  Run Analysis. Expired detail leaves the summary and configuration.
+- Save notes and pins locally. Deletion confirms a single UUID and requires
+  a saved unpin. Export one intact run from its detail page. Import up to
+  20 exchange files per transaction, within a 16 MiB JSON request. Use
+  the CLI for larger files. An identical import leaves existing pins and notes intact.
+- Select runs across pages or open an experiment group, up to 500 runs.
+  Changing search filters clears the selection. Conditions separate course,
+  start and goal, speed, load, settings, hardware and software. Use the
+  version checkbox for a labelled side-by-side table. Dirty revisions
+  may have different local edits. Means and repeat distributions include
+  successes only. Missing values have their own sample counts.
+- [Comparison](http://127.0.0.1:10003/comparison) accepts the benchmark
+  runner's `report.json` even during a database outage. It recomputes groups
+  from the selected attempts. Apply planner and speed filters before exporting
+  comparison JSON. Version 1 history measures physical outcomes. Only the
+  benchmark report includes speed verification, pending slots and runner
+  failures. Review the [pilot limits](verification.md#checkpoint-8-benchmark-pilot)
+  before drawing conclusions. Comparison exports are for review, separate
+  from individual exchange files. Review machine and path metadata before sharing.
 
 ## Later package perception
 

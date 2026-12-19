@@ -1,72 +1,125 @@
 import {connect} from './connection.js';
 import {CourseMap} from './map.js?v=course-atlas-4';
-const byId=id=>document.getElementById(id);
-const put=(id,value)=>{byId(id).textContent=value;};
-const value=(number,digits=1)=>Number.isFinite(number)?number.toFixed(digits):'—';
-const human=word=>word?word.toLowerCase().replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()):'Awaiting mission';
-function duration(seconds){if(!Number.isFinite(seconds))return '—:—';const whole=Math.floor(seconds);return `${Math.floor(whole/60).toString().padStart(2,'0')}:${(whole%60).toString().padStart(2,'0')}`;}
-let latest=null, map=null, connected=false, lastMessage=0;
-const renderDurations=[];
-function render(state){
-  const renderStarted=performance.now();
-  const run=state.workflow;
-  put('motion',!state.position?'Awaiting drone':state.stale?'Telemetry unavailable':human(state.motion));
-  byId('status-mark').classList.toggle('moving',!state.stale&&state.motion==='moving');
-  put('phase',run?human(run.phase):'Waiting for correlated mission status.');
-  if(run?.stage==='COMPLETE')put('phase',run.delivery_confirmed?'Delivery confirmed':'Mission complete · physical result unverified');
-  put('navigation-time',duration(run?.navigation_elapsed_wall_s));
-  put('delivery-time',run?.workflow==='delivery'?`Delivery time ${duration(run.elapsed_wall_s)}`:run?'Navigation-only workflow':'Waiting for mission timing');
-  put('speed',value(state.speed_mps,2));put('distance',state.position?value(state.distance_m):'—');
-  put('distance-note',state.distance_partial?'m · partial observation':'m · sampled 3D path');
-  put('direction',state.heading_deg===null?'—':`${value(state.heading_deg,0)}°`);
-  put('altitude',state.position?value(state.position[2]):'—');
-  put('vertical',state.vertical_speed_mps===null?'m · drone root':Math.abs(state.vertical_speed_mps)<.02?'m · level':state.vertical_speed_mps>0?'m · ascending':'m · descending');
-  put('remaining',`${value(state.distance_to_destination_m)} m`);
-  put('position',state.position?`X ${value(state.position[0])}   Y ${value(state.position[1])}   Z ${value(state.position[2])}`:'X —   Y —   Z —');
-  put('source-age',state.source_age_s===null?'No source':`${value(state.source_age_s,2)} s old`);
-  const avoidance=run?.avoidance_mode;
-  put('trial',state.trial?`Trial ${state.trial[1]}${avoidance?' · '+human(avoidance):''}`:'No trial');
-  put('map-state',state.stale?'Waiting for live position':'Live physical position');
-  const physical=state.physical;
-  put('physical',physical?`${physical.package_attached?'Package attached':'Package detached'} · ${physical.collision_observed?'CONTACT: '+physical.contact:'No reported contact'}`:'Waiting for physical course feedback.');
-  const diagnostic=avoidance==='heuristic'?null:state.diagnostic;
-  const reason=run?.stage==='FAILED'
-    ? run.reason||diagnostic?.reason
-    : diagnostic?.reason||run?.reason;
-  put('reason',reason?human(reason):avoidance==='heuristic'
-    ?'Heuristic avoidance · depth planner diagnostics unavailable.'
-    :'The dashboard observes flight. View controls do not move the drone.');
-  const warnings=[...state.warnings];
-  if(state.distance_partial)warnings.push('Distance covers only valid observed movement.');
-  if(state.history_omitted)warnings.push('Older display history omitted. Accumulated distance is retained.');
-  if(run?.age_s>.5&&!run.terminal)warnings.push('Mission status is stale; elapsed time continues provisionally.');
-  byId('warnings').hidden=!warnings.length;put('warnings',warnings.join(' '));
-  map?.update(state);
-  renderDurations.push(performance.now()-renderStarted);
-  if(renderDurations.length>128)renderDurations.shift();
-  const sorted=renderDurations.slice().sort((a,b)=>a-b);
-  // Bounded QA measurement of DOM/SVG work; this does not measure GPU paint time.
-  byId('course-map').dataset.updateP95Ms=sorted[Math.floor(.95*(sorted.length-1))].toFixed(3);
+
+const byId = id => document.getElementById(id);
+const put = (id, value) => { byId(id).textContent = value; };
+const value = (number, digits = 1) => Number.isFinite(number) ? number.toFixed(digits) : '—';
+const algorithms = {astar: 'A*', dstar_lite: 'D* Lite', heuristic: 'Heuristic', ppo: 'PPO'};
+let latest, map, lastMessage, lastResult;
+let connected = false;
+const renderDurations = [];
+
+function duration(seconds) {
+  if (!Number.isFinite(seconds)) return '—:—';
+  const whole = Math.floor(seconds);
+  return [Math.floor(whole / 60), whole % 60].map(n => String(n).padStart(2, '0')).join(':');
 }
-async function start(){
-  const response=await fetch('/api/course');if(!response.ok)throw new Error('Course map unavailable');
-  map=new CourseMap(byId('course-map'),await response.json());
-  connect(state=>{latest=state;lastMessage=performance.now();render(state);},(label,isConnected)=>{
-    connected=isConnected;put('connection',label);byId('connection').className=`badge ${isConnected?'live':'lost'}`;
+
+function outcome(run) {
+  if (run.stage === 'FAILED') return 'Flight failed';
+  if (run.stage === 'ARRIVED') return 'Arrived at goal';
+  return run.delivery_confirmed ? 'Delivery confirmed' : 'Flight complete';
+}
+
+function status(state, run) {
+  if (!connected) return 'No live data';
+  if (!state.position) return 'Waiting for drone';
+  if (state.stale) return 'Updates delayed';
+  if (run?.terminal) return outcome(run);
+  if (state.motion === 'moving') return 'Moving';
+  if (state.motion === 'stationary' && state.distance_m > 0) return 'Paused';
+  return 'Waiting to start';
+}
+
+function render(state) {
+  const started = performance.now();
+  const live = connected && !state.stale && Boolean(state.position);
+  const run = state.workflow;
+  const current = live && (run?.terminal || run?.age_s <= .5) ? run : null;
+  const physical = live && state.physical;
+  const motion = status(state, current);
+  put('motion', motion);
+  byId('status-mark').className = motion === 'Moving' || motion === 'Arrived at goal' ? 'active'
+    : motion === 'Flight failed' || motion === 'Updates delayed' ? 'alert' : '';
+  put('algorithm', algorithms[current?.algorithm] ?? '—');
+  put('package', physical ? (physical.package_attached ? 'Attached' : 'Detached') : 'Unknown');
+  byId('contact').hidden = !physical?.collision_observed;
+  put('navigation-time', duration(current?.navigation_elapsed_wall_s));
+  // The rolling speed and heading briefly include travel before the confirmed stop.
+  const settling = current?.stage === 'ARRIVED' && state.speed_mps > 0;
+  put('speed', live && !settling ? value(state.speed_mps, 2) : '—');
+  put('distance', live ? value(state.distance_m) : '—');
+  put('altitude', live ? value(state.position[2]) : '—');
+  put('remaining', current ? value(state.distance_to_destination_m) : '—');
+  byId('partial').hidden = !live || !state.distance_partial;
+
+  // Retain only a terminal result across a transport outage or an empty service restart.
+  if (state.trial && connected) {
+    lastResult = run?.terminal ? run : null;
+  }
+  byId('summary').hidden = !lastResult || live;
+  if (lastResult) {
+    put('result', outcome(lastResult));
+    put('result-details', [algorithms[lastResult.algorithm], duration(lastResult.navigation_elapsed_wall_s),
+      value(lastResult.final_distance_m) + (lastResult.distance_partial ? ' m observed (partial)' : ' m')]
+      .filter(Boolean).join(' · '));
+  }
+
+  put('trial', state.trial ? 'Trial ' + state.trial[1] : 'No trial');
+  put('source-age', connected && Number.isFinite(state.source_age_s) ? 'Telemetry age ' + value(state.source_age_s, 2) + ' s' : '');
+  put('position', live ? 'X ' + value(state.position[0]) + '  Y ' + value(state.position[1]) + '  Z ' + value(state.position[2]) + ' m' : '');
+  put('reason', live ? current?.reason || state.diagnostic?.reason || '' : '');
+  put('warnings', [...state.warnings, state.history_omitted ? 'Older trail segments omitted.' : ''].join(' '));
+  put('map-state', live ? 'Live position' : state.trail.length ? 'Last observed trail' : 'Waiting for position');
+  const mapState = live ? state : {...state, position: null, workflow: null, stale: true};
+  map?.update(settling ? {...mapState, heading_deg: null} : mapState);
+
+  // Bounded DOM/SVG timing for dashboard QA, excluding browser paint.
+  renderDurations.push(performance.now() - started);
+  if (renderDurations.length > 128) renderDurations.shift();
+  const sorted = renderDurations.slice().sort((a, b) => a - b);
+  byId('course-map').dataset.updateP95Ms = sorted[Math.floor(.95 * (sorted.length - 1))].toFixed(3);
+}
+
+async function start() {
+  const response = await fetch('/api/course');
+  if (!response.ok) throw new Error('Course map unavailable');
+  map = new CourseMap(byId('course-map'), await response.json());
+  connect(state => {
+    latest = state;
+    lastMessage = performance.now();
+    render(state);
+  }, (label, online) => {
+    connected = online;
+    const connecting = label === 'Connecting' && !latest;
+    put('connection', online ? 'Connected' : connecting ? 'Connecting' : 'Disconnected');
+    byId('connection').className = online ? 'badge live' : 'badge lost';
+    if (!online && latest) render(latest);
+    if (!online && !latest && !connecting) put('motion', 'No live data');
   });
-  setInterval(()=>{
-    if(latest&&(!connected||performance.now()-lastMessage>500)){
-      render({...latest,stale:true,speed_mps:null,heading_deg:null,vertical_speed_mps:null,source_age_s:(latest.source_age_s||0)+(performance.now()-lastMessage)/1000});
+  setInterval(() => {
+    if (!latest) return;
+    const delay = performance.now() - lastMessage;
+    if (delay > 500 && connected) {
+      connected = false;
+      put('connection', 'Feed interrupted');
+      byId('connection').className = 'badge lost';
+      render(latest);
     }
-  },250);
+  }, 100);
 }
-byId('fullscreen').onclick=async()=>{
+
+byId('fullscreen').onclick = async () => {
   try {
-    if(document.fullscreenElement)await document.exitFullscreen();
+    if (document.fullscreenElement) await document.exitFullscreen();
     else await document.documentElement.requestFullscreen();
-    put('feed','Read-only local observer');
+    put('feed', 'Read-only monitor');
   } catch {
-    put('feed','Full screen unavailable here · open in a standard browser');
+    put('feed', 'Full screen unavailable in this browser');
   }
 };
-start().catch(error=>{put('connection','Unavailable');put('phase',error.message);byId('connection').className='badge lost';});
+start().catch(error => {
+  put('connection', 'Unavailable');
+  put('map-state', error.message);
+  byId('connection').className = 'badge lost';
+});

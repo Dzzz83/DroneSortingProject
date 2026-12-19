@@ -35,7 +35,18 @@ class DashboardServerTests(unittest.TestCase):
             async with ClientSession() as client:
                 async with client.get(base) as response:
                     self.assertEqual(response.status,200)
-                    self.assertIn("<title>Course Monitor · Drone Sorting</title>",await response.text())
+                    self.assertIn("<title>Live Monitor · Drone Sorting</title>", await response.text())
+                async with client.get(base+"/live") as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertIn('aria-current="page"', await response.text())
+                for route in ('analysis', 'history', 'comparison', 'diagnostics'):
+                    async with client.get(base + '/' + route) as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertIn('workspace.js', await response.text())
+                async with client.get(base + '/api/diagnostics') as response:
+                    self.assertIsNone(await response.json())
+                async with client.post(base + '/api/history/delete') as response:
+                    self.assertEqual(response.status, 404)
                 async with client.get(base+"/api/course") as response:
                     self.assertEqual((await response.json())["revision"],course["revision"])
                 async with client.get(base+"/ws",headers={"Origin":"http://other.invalid"}) as response:

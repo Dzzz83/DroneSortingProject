@@ -171,6 +171,7 @@ class PpoPlanner:
 
     def reset(self):
         self.decisions = 0
+        self.last_inputs = None
         self.destination = None
         self.heading = None
         self.last_turn = 0.
@@ -221,9 +222,11 @@ class PpoPlanner:
             travel = free_travel(clearance, start, self.heading)
             bearing = wrap(math.atan2(dy, dx) - self.heading)
             self.memory.record(physical, math.dist(physical[:2], destination[:2]))
+            trail = self.memory.features(start, self.heading, distance)
+            self.last_inputs = travel, trail
             turn = self.policy(np.concatenate((
                 observation(travel, bearing, distance, self.speed, self.last_turn),
-                self.memory.features(start, self.heading, distance))))
+                trail)))
             # Unity turns clockwise for positive actions; ROS heading is counter-clockwise.
             self.heading = wrap(self.heading - turn * MAX_TURN_RATE * self.period)
             self.last_turn = turn

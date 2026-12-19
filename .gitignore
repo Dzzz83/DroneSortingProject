@@ -49,3 +49,10 @@ mono_crash.*
 Training/results/
 Unity/Assets/ML-Agents/
 Unity/Assets/ML-Agents.meta
+
+# Local experiment history
+.env
+/ROS1/history/exports/
+/ROS1/history/backups/
+/ROS1/history/pgdata/
+*.dump

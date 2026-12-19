@@ -24,6 +24,7 @@ class HeuristicPlanner:
         self.destination = None
         self.origin = None
         self.right = None
+        self.last_probe = None
         self.side = 1  # Prefer right on a tie.
         self.bypass = False
         self.open_start = None
@@ -119,7 +120,8 @@ class HeuristicPlanner:
 
         distance = min(self.step, remaining)
         forward = endpoint(distance)
-        if clearance.sweep_free(start, forward):
+        self.last_probe = dict(endpoint=forward, free=clearance.sweep_free(start, forward))
+        if self.last_probe['free']:
             reason = 'heuristic_forward'
             if self.bypass and remaining > self.step:
                 if (self.physical is not None

@@ -1,5 +1,327 @@
 # Verification and recorded results
 
+## Checkpoints 10 to 12 dashboard integration
+
+2026-12-20 · `feat/milestone2` at `90ba2fd` plus local changes. See
+[operating instructions](operations.md#live-analysis-and-diagnostics) and
+[offline setup](operations.md#offline-dashboard). Evidence is under ignored
+`ROS1/build/integration-check/`. The original Unity project had a lock.
+Each trial used a fresh ROS graph and Editor process on an isolated copy.
+
+**Loaded runs.** Each row is one 0.6 m/s trial. All four inspected planners
+arrived with the fixture still attached, no observed contact, a stopped
+executor and an empty queue. Arrival leaves the package attached. The
+physical and speed checks are independent.
+
+| Folder | Applied m | Motion s | Planning s | Calls | Inspection samples seen | Speed check |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| astar | 82.290 | 137.273 | 0.701 | 38 | 272 | Pass |
+| dstar_lite | 82.493 | 138.240 | 0.780 | 38 | 274 | Failed, one starvation |
+| heuristic | 105.628 | 176.143 | 0.084 | 180 | 348 | Pass |
+| ppo | 94.542 | 157.719 | 1.643 | 1385 | 313 | Pass |
+| astar-off | 81.723 | 136.347 | 0.706 | 36 | 0 | Pass |
+
+The last row is the A* control with inspection disabled. Both A* trials
+passed. With inspection enabled the closed record had 8,353 trajectory
+samples versus 8,295 disabled. The maximum interval between consecutive
+trajectory observations in the session was 94 ms versus 33 ms. Both
+observer issue lists were empty. The transport has no per-frame loss
+counter, so undetected drops remain possible. Path lengths and call counts
+differed. One pair cannot establish an overhead estimate.
+
+The D* Lite physical trace at 9.735380 Unity seconds had two queued
+pieces totalling 0.047985 m (about 80 ms of movement). The next sample
+at 9.818726 s had the same sequence 225, zero queued distance and
+`command_starvation`. That simulation step spanned 83.35 ms. Unity's
+`AdvanceTrajectory` stops when unfinished motion runs out. The trace
+establishes queue exhaustion. It does not explain the timing or isolate
+the effect of the viewer, diagnostics or other system activity. Preserve
+the failed speed check alongside the [earlier pilot](#checkpoint-8-benchmark-pilot).
+
+**Live and saved data.** A temporary verifier polled `/api/diagnostics`
+every 350 ms and sampled `/api/snapshot` on new inspection timestamps.
+Each `inspection-summary.json` stores counts, field names and end values.
+All four final session/reset pairs, goal errors and cumulative planning
+times matched their closed records exactly. Browser speed peaks of
+0.612–0.631 m/s used rolling wall-clock positions. Unity's reported
+executor peak was 0.600 m/s. Use the latter for the speed check.
+Sampling does not imply receipt of every ROS packet. No triggered
+observer queue overflow or gap above 0.5 s was reported on these runs.
+
+**Display checks.** Headless Firefox exercised Live Monitor, Run Analysis,
+History, Comparison and Diagnostics at 1350×850 and 390×850. See
+`live*.png`, `analysis*.png`, `history*.png`, `saved*.png`,
+`comparison*.png` and `inspection*.png`. PPO inputs originally overflowed
+the column. The corrected view fit at 1280 and 390 px, including all 16
+travel inputs and trail features (`ppo-fields*.png`). The live forward
+travel graph was added after that ROS process started. Its scalar source
+was checked with a synthetic input. The browser's run analysis window
+starts at page open. Version 1 has no exact clearance or turn timestamps.
+
+A separate Noetic master on loopback port 11371 ran a synthetic controller,
+observer and HTTP fixture with no Unity endpoint. A loaded trial with
+attachment false produced `package_not_attached` in ROS status, the HTTP
+sample and the last hold. Advancing the telemetry reset cleared inspection.
+The controller test also forces a rejected sweep and checks that the
+diagnostics publisher cannot authorize movement.
+
+**Focused commands.** Use the [Noetic paths](PLAN.md#verification-procedures)
+and include `ROS1/tests` in PYTHONPATH for named tests. System NumPy was
+1.17.4. The first selection passed 146 tests. Following the new hold,
+expiry and route tests the second selection passed 107. The final metrics
+and server selection passed 24. Counts overlap. Pyright initially flagged
+inferred diagnostic dictionary types. Explicit payload annotations resolved
+them, with zero errors or warnings on the final check. Both Node rendering checks
+passed. Sixteen Python files and the launch XML parsed.
+
+```bash
+/usr/bin/python3 -m unittest -b test_occupancy_controller test_heuristic_planner test_ppo_planner test_dashboard_observer test_dashboard_metrics
+/usr/bin/python3 -m unittest -b test_occupancy_controller test_dashboard_metrics test_dashboard_server
+/usr/bin/python3 -m unittest -b test_dashboard_metrics test_dashboard_server
+node ROS1/tests/test_dashboard_render.mjs
+node ROS1/tests/test_dashboard_analysis.mjs
+bash ROS1/scripts/run_typecheck.sh
+```
+
+From the host root, use a new ignored output path for another run.
+The trial source snapshots reflect the worktree at launch. UI and observer
+changes landed during verification. This was an integration check, not a
+frozen benchmark.
+
+```bash
+base=ROS1/build/integration-check
+mkdir -p "$base/Unity"
+cp -a --reflink=auto Unity/{Assets,Library,Packages,ProjectSettings} "$base/Unity/"
+for planner in astar dstar_lite heuristic ppo; do
+    python3 ROS1/tools/run_speed_trial.py "$planner" "$base/$planner" --speed 0.6 --project "$base/Unity" --diagnostics
+done
+python3 ROS1/tools/run_speed_trial.py astar "$base/astar-off" --speed 0.6 --project "$base/Unity"
+```
+
+**History and Comparison.** The host history environment used psycopg
+3.3.10 and aiohttp 3.14.5. The local disposable PostgreSQL 16 container
+used a temporary filesystem, loopback port 55483, `warehouse_test` and
+`warehouse_receiver`. Nine isolated host tests passed and the five
+dashboard cases passed again after tightening report validation. They
+cover filtering and pagination, unknown selections, rejected origins,
+unavailable storage, malformed imports and rollback, annotations, pin and
+delete boundaries, expiration, condition mismatches, failures and filters.
+
+```bash
+PYTHONPATH=ROS1/tools:ROS1/package/python ROS1/build/history-env/bin/python -m unittest discover -b -s ROS1/history
+PYTHONPATH=ROS1/tools:ROS1/package/python ROS1/build/history-env/bin/python -m unittest discover -b -s ROS1/history -p test_dashboard_history.py
+PYTHONPATH=ROS1/package/python ROS1/build/history-env/bin/python ROS1/tools/dashboard_history.py
+```
+
+The dashboard recomputation matched the complete pilot report including
+all attempts, metrics, distributions and speed thresholds. In Firefox,
+filtering to D* Lite at 1.2 m/s produced 1/2 speed passes. History alone
+showed 8 physical successes at each speed. A report is required for the
+15/16 combined verdict.
+
+The HTTP import/export checks compared every JSON field in all 16 pilot
+runs and five integration trials with a second local database after import.
+All 21 matched. Exchange across physical machines remains unverified.
+With the trial graph and Editor stopped, Firefox selected a single run,
+opened its comparison, matched A* saved data to the entire closed record,
+saved a private pin and note, displayed a synthetic gap and confirmed
+deletion of that synthetic record. See `offline-run.png` and `partial.png`.
+Stopping the disposable database produced the PostgreSQL recovery message
+in `outage.png`. The downloaded report comparison matched the pilot
+before and during the outage. The temporary service, verification scripts,
+browser driver, downloads, credentials and isolated Unity copy were removed.
+
+## Checkpoint 9 Live Monitor
+
+2026-12-20 · `feat/milestone2` at `90ba2fd` plus local checkpoints 7–9.
+See [monitor operation](operations.md#manual-dashboard-comparison). Keep
+ignored `ROS1/build/monitor-check/` with the two attempts and Firefox
+screenshots. The isolated Unity copy and temporary browser tooling were removed.
+
+**Live evidence.** At http://localhost:10002 the first A* attempt showed
+waiting and moving, attached package, algorithm, elapsed time and distances.
+Checked zoom, follow, whole course, fit and full screen. Inspected 1440×900,
+390×844 and full screen (1366 px wide) without horizontal overflow. See
+`desktop.png`, `narrow.png`, `follow.png` and `fullscreen.png`. A second
+viewer failed to establish a WebSocket during this attempt. The cause
+was not established. The runner received SIGTERM before arrival. Keep
+`astar01` as incomplete.
+
+The fresh 1.2 m/s attempt (`astar02`, UUID
+`2bd8ca6d-f762-40b1-9a5c-03fc65190bd6`) passed physical and speed checks
+without PostgreSQL. Unity recorded 82.048 m applied, zero contacts or
+detachments, 1.986 s stopped dwell and an empty queue. At /live in one
+1280×720 viewer, arrival showed the package still attached. Disconnect
+cleared live values and retained A*, 01:08 and 82.0 m as the last result
+(`disconnect-final.png`). The arrival capture showed 0.17 m/s from the
+rolling window. The subsequent renderer change hides positive residual
+speed and direction at arrival until measured speed reaches zero.
+
+**Focused checks.** The final transition was exercised with synthetic
+telemetry in Firefox and the Node test. The browser also showed paused,
+delayed, failed, disconnected, reconnected and reset states on a temporary
+local server. These fixtures establish display behavior only. The real
+WebSocket test passed two clients, third-client refusal and recovery.
+Four changed Python files parsed. All 24 dashboard tests passed in sourced
+Noetic with system NumPy 1.17.4. The affected 22 metrics tests passed again
+after moving the partial-distance capture. Pyright reported zero diagnostics.
+Use [the configured environment](PLAN.md#verification-procedures) for Python
+tests and fresh paths for any new runs.
+
+```bash
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_dashboard_*.py'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p test_dashboard_metrics.py
+node ROS1/tests/test_dashboard_render.mjs
+bash ROS1/scripts/run_typecheck.sh
+mkdir -p ROS1/build/monitor-check/Unity
+cp -a --reflink=auto Unity/{Assets,Library,Packages,ProjectSettings} ROS1/build/monitor-check/Unity/
+python3 ROS1/tools/run_speed_trial.py astar ROS1/build/monitor-check/astar01 --speed 0.6 --project ROS1/build/monitor-check/Unity
+python3 ROS1/tools/run_speed_trial.py astar ROS1/build/monitor-check/astar02 --speed 1.2 --project ROS1/build/monitor-check/Unity
+```
+
+## Checkpoint 8 benchmark pilot
+
+2026-12-20 · `feat/milestone2` at `90ba2fd` plus local checkpoints 7 and 8.
+See [benchmark commands](operations.md#repeatable-benchmarks). Keep the
+393 MiB under `ROS1/build/benchmark-check/pilot/`, including `manifest.json`,
+`report.json`, `attempts.csv`, `summary.csv` and individual trial folders.
+The isolated Editor copy was removed. The experiment used one Ryzen 5
+5600H host, Noetic, Unity 6000.6.0f1, the saved loaded course, constant
+speed and the same dashboard node without a browser or database writer.
+
+**Coupled pilot.** All 16 distinct sessions arrived with the package attached,
+no observed contact or detachment, a confirmed stationary dwell, empty queue
+and complete coverage. Fifteen passed the stricter benchmark. Flight, distance
+and total planner time are means over passes only. Range is the difference
+between longest and shortest flight in each pair. One pass has no spread estimate.
+
+| Target m/s | Planner | Passed | Flight s | Range s | Distance m | Planning s |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 0.6 | A* | 2/2 | 137.305 | 0.637 | 82.285 | 0.696 |
+| 0.6 | D* Lite | 2/2 | 137.296 | 0.046 | 82.306 | 0.692 |
+| 0.6 | Heuristic | 2/2 | 168.118 | 17.954 | 100.771 | 0.073 |
+| 0.6 | PPO | 2/2 | 157.723 | 0.050 | 94.549 | 1.503 |
+| 1.2 | A* | 2/2 | 68.490 | 0.024 | 82.035 | 0.730 |
+| 1.2 | D* Lite | 1/2 | 68.565 | — | 81.945 | 0.841 |
+| 1.2 | Heuristic | 2/2 | 84.121 | 0.206 | 100.670 | 0.074 |
+| 1.2 | PPO | 2/2 | 79.605 | 0.204 | 95.361 | 0.870 |
+
+**Exclusion.** Inspect `1.2mps-002-dstar_lite/observations.jsonl` and
+`speed-summary.json`. Unity reported command starvation at simulation
+28.494 and 45.360 s. The first was followed by `invalid_chain` at 28.511 s.
+Both recovered through requested STOP and resumed motion. Physical
+verification passed. This attempt remains in the denominator and its
+68.750 s flight is excluded from the mean. The traces establish empty
+queues. They do not isolate the contribution of planning, transport or
+frame timing. Preserve the existing safety limits.
+
+**Interpretation.** The highest target with all repetitions passing was
+0.6 m/s for D* Lite and the shared comparison, and 1.2 m/s for the other
+three. These are the tested targets only. At 0.6 the heuristic distance
+varied by 10.746 m while stationary time varied by 0.029 s. Route length
+explains most of its flight variation. Across groups the shared sweeps
+cost 2.55–5.95 s on average, more elapsed time than planner calls.
+These timings cannot establish time blocked. Two attempts per group are
+insufficient to rank reliability. No larger campaign was run.
+
+**Checks.** Four changed Python files parsed and project Pyright reported
+zero diagnostics. Three buffered synthetic tests passed in sourced Noetic
+with system NumPy 1.17.4 and ROS1/tools on PYTHONPATH. They covered dry run,
+rotation, interruption, resume, drift, known aggregates, failures, timeout,
+crash, missing evidence and zero successes. The analyzer refused an active
+matrix. Resume of the completed pilot launched zero trials. Compared all
+16 attempt identities and metrics against their individual records, distances
+against physical analysis within 1 mm, and 208 summary rows against CSV
+sample counts, means, medians and bounds. Run the tests in the [Noetic
+environment](PLAN.md#verification-procedures) and the rest on the host.
+Use fresh UUIDs and directories for a new pilot.
+
+```bash
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p test_benchmark.py
+bash ROS1/scripts/run_typecheck.sh
+mkdir -p ROS1/build/benchmark-check/Unity
+cp -a --reflink=auto Unity/{Assets,Library,Packages,ProjectSettings} ROS1/build/benchmark-check/Unity/
+pilot=(python3 ROS1/tools/run_benchmark.py ROS1/build/benchmark-check/pilot
+       --project ROS1/build/benchmark-check/Unity --algorithms astar dstar_lite heuristic ppo
+       --speeds 0.6 1.2 --repetitions 2 --timeout 480 --experiment 8efd1032-d1b1-48cd-8b8a-904006c3cf89)
+"${pilot[@]}" --dry-run
+"${pilot[@]}"
+"${pilot[@]}" --resume
+python3 ROS1/tools/analyze_benchmark.py ROS1/build/benchmark-check/pilot
+```
+
+## Checkpoint 7 local history
+
+2026-12-20 · `feat/milestone2` at `90ba2fd` plus local checkpoint 7 edits.
+See [setup and recovery](operations.md#local-experiment-history). Keep
+`ROS1/build/history-check/astar01` (37 MiB) and the single selected JSON
+in `ROS1/build/history-check/export/` as ignored evidence. The temporary
+Unity copy, test databases, dump and redundant copies were removed.
+
+**Outage.** With no browser open, A* at 0.6 m/s started before the test
+service. We brought it up, migrated twice, started the watcher and stopped
+the database at ROS Y 56.927 m during loaded travel. The watcher reported
+connection refusals. We stopped the watcher and left the database down
+through arrival. Physical and speed checks passed. Unity recorded 81.813 m
+applied, zero contact or detachment samples, 1.984 s stationary dwell and
+an empty queue. The record reported 136.502 s flight, 1,352 course samples,
+8,308 trajectory samples and no coverage issues. The trial preceded a
+developer-label guard, named scene/model paths and queue filename UUID
+validation. Observer, reduction and movement code stayed unchanged.
+
+**Recovery and exchange.** A fresh process drained the 243,734-byte
+pending file after restart. A second Compose project with its own volume
+imported one row and skipped a repeat. Parsed JSON from both exports and
+a backup restored into a fresh database matched the original configuration
+and record in full, including 1,247 graph samples and six events. PostgreSQL
+reported 8,436,759 bytes for the recipient database and 155,648 bytes for
+`runs` including indexes and TOAST. Both installations used the same host.
+A teammate's machine and Docker Engine remain unverified. Docker Compose
+5.8.1 used a temporary rootless Podman API socket with PostgreSQL 16.
+
+**Checks.** Seven Python files parsed. Project Pyright reported zero
+diagnostics. Six Noetic record tests passed with system NumPy 1.17.4.
+Four host integration tests passed with psycopg 3.3.10 in disposable
+schemas, including failed migration rollback, invalid batch rollback,
+conflicts, queue limit, private notes, preview, pins and retention boundaries.
+Use the [Noetic setup](PLAN.md#verification-procedures) with ROS1/tools
+also on PYTHONPATH. The following commands group steps by terminal.
+Use fresh output paths, an isolated Unity copy and a fresh test password.
+
+```bash
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p test_run_record.py
+bash ROS1/scripts/run_typecheck.sh
+python3 ROS1/tools/run_speed_trial.py astar ROS1/build/history-check/astar01 --speed 0.6 --project ROS1/build/history-check/Unity --record --developer local
+
+# From the root in separate host shells with PGPASSWORD set
+export PGDATABASE=warehouse_test PGPORT=56471
+export DOCKER_HOST=unix://$PWD/ROS1/build/history-check/podman.sock
+podman system service --time=600 "$DOCKER_HOST"
+# In another shell with the same exports
+docker compose -f ROS1/history/compose.yaml -p history7a up -d --wait
+ROS1/build/history-env/bin/python ROS1/tools/history.py migrate
+ROS1/build/history-env/bin/python ROS1/tools/history.py migrate
+ROS1/build/history-env/bin/python ROS1/tools/history.py retry --watch
+# During travel, then after shutdown and watcher interruption
+docker compose -f ROS1/history/compose.yaml -p history7a stop
+docker compose -f ROS1/history/compose.yaml -p history7a up -d --wait
+ROS1/build/history-env/bin/python ROS1/tools/history.py retry
+RUN_ID=db2b0cb2-9e70-4047-b6da-390877433386
+ROS1/build/history-env/bin/python ROS1/tools/history.py export ROS1/build/history-check/export "$RUN_ID"
+
+export PGPORT=56472
+docker compose -f ROS1/history/compose.yaml -p history7b up -d --wait
+PYTHONPATH=ROS1/tools:ROS1/package/python ROS1/build/history-env/bin/python -m unittest discover -b -s ROS1/history -p test_history.py
+ROS1/build/history-env/bin/python ROS1/tools/history.py migrate
+ROS1/build/history-env/bin/python ROS1/tools/history.py import "ROS1/build/history-check/export/$RUN_ID.json"
+ROS1/build/history-env/bin/python ROS1/tools/history.py import "ROS1/build/history-check/export/$RUN_ID.json"
+ROS1/build/history-env/bin/python ROS1/tools/history.py export ROS1/build/history-check/roundtrip "$RUN_ID"
+docker compose -f ROS1/history/compose.yaml -p history7b exec -T db pg_dump -U warehouse -Fc warehouse_test > ROS1/build/history-check/test.dump
+docker compose -f ROS1/history/compose.yaml -p history7b exec -T db createdb -U warehouse restored_history
+docker compose -f ROS1/history/compose.yaml -p history7b exec -T db pg_restore -U warehouse -d restored_history --single-transaction < ROS1/build/history-check/test.dump
+PGDATABASE=restored_history ROS1/build/history-env/bin/python ROS1/tools/history.py export ROS1/build/history-check/restored "$RUN_ID"
+```
+
 ## Checkpoint 6 run metrics
 
 2026-12-20 · `feat/milestone2` at `baa8fbf` plus uncommitted checkpoints

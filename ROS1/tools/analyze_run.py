@@ -201,6 +201,11 @@ def classify(final, physical, contact, detached, issues, recorder):
 def build_record(folder):
     config = json.loads((folder / 'configuration.json').read_text())
     epoch, samples, course, navigation, smoothing, issues = read_observations(folder / 'observations.jsonl')
+    if config.get('observer_report'):
+        try:
+            issues.update(json.loads((folder / 'observer-issues.json').read_text()))
+        except (OSError, ValueError):
+            issues.add('observer_shutdown_unconfirmed')
     final = navigation[max(navigation)] if navigation else {}
     goal = final.get('goal')
     stamps = sorted(course)

@@ -19,6 +19,10 @@ chosen side. See the [four-mode speed trials](docs/verification.md#checkpoint-5-
 [shared motion checks](docs/verification.md#checkpoint-2-shared-motion)
 and [earlier four-mode baselines](docs/verification.md#checkpoint-1-local-baselines).
 
+[Local experiment history](docs/operations.md#local-experiment-history) is optional.
+Use `--record` on automated speed trials to queue metrics for PostgreSQL and
+export selected runs by UUID. Navigation works with the database offline.
+
 Autonomous pickup and drop-off remain future work. Those phases will use the
 retained package-facing RGB-D camera, YOLO localization, gripper operations
 and physical acknowledgements.
@@ -103,13 +107,20 @@ sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=</path/to/python3>
 sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=/home/hungg/.pyenv/versions/3.11.9/bin/python3
 ```
 
-Open [the dashboard](http://localhost:10002), then open `TwoWarehouseDelivery`
+Open [Live Monitor](http://localhost:10002), then open `TwoWarehouseDelivery`
 in the pinned Unity Editor and press Play.
 The loaded fixture closes the jaws and attaches the package before publishing
 occupancy. Do not manually steer or reset during a measured run. Stop Play and
 press Ctrl+C in the ROS terminal to stop the graph. Use a fresh graph/Play session
 for every attempt. The optional observer is enabled with `dashboard:=true` and
-requires `python3-aiohttp` inside Noetic; it serves port 10002.
+requires `python3-aiohttp` inside Noetic. The [read-only monitor](docs/operations.md#manual-dashboard-comparison)
+on port 10002 works without PostgreSQL. Loaded arrival leaves the package attached.
+[Run Analysis and Diagnostics](docs/operations.md#live-analysis-and-diagnostics)
+share the observer. Add `diagnostics:=true` to inspect the controller at 2 Hz.
+Run [History and Comparison](docs/operations.md#offline-dashboard) separately
+on port 10003 with the host history environment. These pages work with ROS
+and Unity stopped. A physical pass can still fail the speed check. Use the
+benchmark report for the combined verdict.
 
 `ROS1/scripts/setup_demo.sh` retains project-local detector/endpoint installation
 for a fresh machine. It installs the optional YOLO environment and needs network
@@ -159,6 +170,8 @@ and result. See [runtime output](docs/operations.md#runtime-output) for the timi
 boundary and `ROS1/tools/analyze_planning_trial.py` summary command.
 The automated speed runner also writes a [versioned run record](docs/operations.md#run-record-version-1)
 with physical motion, wait intervals, planning costs and verification coverage.
+Use the [benchmark runner](docs/operations.md#repeatable-benchmarks) to rotate
+planners, resume an interrupted matrix and export per-speed JSON and CSV reports.
 The [earlier manual planning comparison](docs/planning-comparison.md#latest-manual-comparison--2026-12-14)
 records A* at 773.943 ms total and D* Lite at 715.588 ms: 7.54% less total
 planning time for D* Lite, with fewer calls but a slower average call. Both
@@ -171,9 +184,13 @@ mode uses occupancy corridors and bypass memory without A* fallback. See
 [the active plan](docs/PLAN.md) for the checkpoint sequence.
 
 The launch argument `speed` sets travel speed in m/s (default 0.4, maximum 2).
-Use **0.6 m/s** for a shared comparison. All four also finished at 1.2 m/s,
-the highest common target tested successfully. PPO circled Warehouse B
-at 2 m/s. Speeds above 0.6 m/s are experimental for this model.
+Use **0.6 m/s** for a shared comparison. All eight attempts at that target
+passed the [pilot](docs/verification.md#checkpoint-8-benchmark-pilot).
+All four planners reached the goal at 1.2 m/s, but D* Lite failed one speed
+check there. A later [diagnostics run](docs/verification.md#checkpoints-10-to-12-dashboard-integration)
+also recorded D* Lite command starvation at 0.6 m/s. These samples do not
+establish reliability. PPO circled Warehouse B at 2 m/s. Speeds above
+0.6 m/s are experimental for this model.
 All modes turn without braking between connected level segments. Vertical
 movement requires a separate chain. If approved movement runs out, Unity
 holds position until ROS confirms STOP and restarts from the measured pose.

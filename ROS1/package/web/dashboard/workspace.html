@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Workspace · Drone Sorting</title>
+  <meta name="description" content="Warehouse course map and measured physical drone telemetry for the Unity + ROS project.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/styles.css?v=workspace-1">
+  <link rel="stylesheet" href="/assets/workspace.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m11 11 10 10m0-10L11 21"/><circle cx="8" cy="8" r="5"/><circle cx="24" cy="8" r="5"/><circle cx="8" cy="24" r="5"/><circle cx="24" cy="24" r="5"/><path d="m16 12 4 4-4 4-4-4z"/></svg>
+      <strong>Drone Sorting</strong>
+    </div>
+    <nav aria-label="Dashboard"><a href="/live">Live Monitor</a>
+      <a href="/analysis">Run Analysis</a>
+      <a href="/history">History</a>
+      <a href="/comparison">Comparison</a>
+      <a href="/diagnostics">Diagnostics</a>
+    </nav>
+    <span id="source"></span>
+  </header>
+  <main id="workspace">
+    <h1 id="title"></h1>
+    <p id="notice" role="status"></p>
+    <div id="content"></div>
+  </main>
+  <script type="module" src="/assets/workspace.js"></script>
+</body>
+</html>

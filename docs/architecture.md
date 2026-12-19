@@ -118,6 +118,17 @@ containment. `/drone/navigation/status` reports ROS progress and run clocks.
 The optional dashboard uses physical telemetry and a separate presentation map.
 That static scene export never enters navigation.
 
+With `diagnostics:=true`, the controller also publishes ROS-only
+`/drone/navigation/diagnostics` (`std_msgs/String` JSON, up to 2 Hz, queue
+depth one). The dashboard observes the latest sample for the active Unity
+session and reset. It expires after 1.5 wall seconds. The controller samples
+after the movement update, with no requests or commands from the display.
+Positions and assembly offsets use ROS XYZ metres, Z up. XY slices use
+global cell indices, X first, at the executor's altitude. States 0, 1 and 2
+mean unknown, free and occupied. The current grid is 32 cells wide and
+grid search memory is cropped to at most 96 cells per side. Neither the
+slice nor the route is part of history exchange. No Unity listener is needed.
+
 `algorithm:=astar|heuristic|dstar_lite|ppo` is fixed for each ROS process. Invalid values fail
 before command publisher construction. The controller owns the shared envelope;
 heuristic mode does not instantiate the A* local-goal wrapper. Navigation status
