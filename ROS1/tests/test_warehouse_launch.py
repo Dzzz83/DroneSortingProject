@@ -1,0 +1,37 @@
+"""The supported warehouse launch has one movement owner and optional observation."""
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+import roslaunch
+import roslaunch.substitution_args
+import rospkg
+ROOT = Path(__file__).resolve().parents[2]
+
+class WarehouseLaunchTests(unittest.TestCase):
+
+    def resolve(self, arguments=()):
+        paths = [str(ROOT / 'ROS1/package'), str(ROOT / 'ROS1/build/ROS-TCP-Endpoint'), '/opt/ros/noetic/share']
+        with patch.object(roslaunch.substitution_args, '_rospack', rospkg.RosPack(paths)):
+            result = roslaunch.ROSLaunchConfig()
+            roslaunch.XmlLoader().load(str(ROOT / 'ROS1/package/launch/warehouse.launch'), result, argv=list(arguments), verbose=False)
+        return result
+
+    def test_loaded_trial_starts_neither_camera_mapper_nor_detector(self):
+        result = self.resolve()
+        self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])
+        self.assertTrue(result.params['/motion_controller/loaded_navigation'].value)
+        self.assertEqual(result.params['/motion_controller/destination'].value, [34.0, 119.5, 2.8])
+
+    def test_dashboard_is_optional_and_does_not_change_movement_settings(self):
+        baseline = self.resolve()
+        observed = self.resolve(['dashboard:=true'])
+        self.assertCountEqual([n.name for n in observed.nodes], ['unity_endpoint', 'motion_controller', 'course_dashboard'])
+        for key, value in baseline.params.items():
+            self.assertEqual(observed.params[key].value, value.value)
+
+    def test_algorithm_argument_selects_one_controller_with_shared_speed(self):
+        for algorithm in ('astar', 'heuristic', 'dstar_lite'):
+            result = self.resolve(['algorithm:=' + algorithm, 'speed:=0.3'])
+            self.assertEqual(result.params['/motion_controller/algorithm'].value, algorithm)
+            self.assertEqual(result.params['/motion_controller/speed'].value, .3)
+            self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])

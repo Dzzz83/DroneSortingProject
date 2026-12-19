@@ -30,6 +30,7 @@ namespace DroneDelivery
             originalGravity = body.useGravity;
             originalKinematic = body.isKinematic;
             originalInterpolation = body.interpolation;
+
             body.interpolation = RigidbodyInterpolation.None;
             if (!body.isKinematic)
             {
@@ -45,12 +46,16 @@ namespace DroneDelivery
             return true;
         }
 
+        public void ReleaseForReset() => Release();
+
         public void Release()
         {
             if (Owner == null)
                 return;
 
             transform.SetParent(originalParent, true);
+            // A ROS move and release can arrive before the next physics step.
+            Physics.SyncTransforms();
             Owner = null;
             body.isKinematic = originalKinematic;
             body.useGravity = originalGravity;

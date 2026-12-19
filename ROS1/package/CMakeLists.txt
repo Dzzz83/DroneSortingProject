@@ -26,14 +26,16 @@ catkin_package(
 # ROS executable nodes
 catkin_install_python(
   PROGRAMS
+    nodes/unity_endpoint.py
     nodes/motion_controller.py
     nodes/perception.py
     nodes/mission.py
+    nodes/dashboard.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
 # Install runtime configuration alongside launch files.
 install(
-  DIRECTORY launch config
+  DIRECTORY launch config web
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )

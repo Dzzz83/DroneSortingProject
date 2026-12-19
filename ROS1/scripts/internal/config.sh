@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Shared Linux defaults; callers set PROJECT_ROOT before sourcing this file.
 ENDPOINT_REVISION=993d366b8900bf9f3d2da444fde64c0379b4dc7c
-WORKSPACE="${CAMERA_DEMO_WORKSPACE:-$PROJECT_ROOT/ROS1/build/linux-camera-workspace}"
+WORKSPACE="${WAREHOUSE_WORKSPACE:-$PROJECT_ROOT/ROS1/build/linux-camera-workspace}"
 ENDPOINT_SOURCE="${ROS_TCP_ENDPOINT_SOURCE:-$PROJECT_ROOT/ROS1/build/ROS-TCP-Endpoint}"
 DETECTOR_PYTHON="${DETECTOR_PYTHON:-$PROJECT_ROOT/ROS1/build/detector-venv/bin/python}"
 DETECTOR_WEIGHTS="${DETECTOR_WEIGHTS:-$PROJECT_ROOT/ROS1/models/package_detector.pt}"
 DETECTOR_DEVICE="${DETECTOR_DEVICE:-cpu}"
-ROS_CONTAINER="${ROS_CONTAINER:-ros-noetic}"
+ROS_CONTAINER="${ROS_CONTAINER:-}"
 ROS_RUNNER=(bash)
 
 select_ros_environment() {
@@ -19,15 +19,33 @@ select_ros_environment() {
     fi
     [[ "${ROS_ENVIRONMENT:-auto}" != native ]] || fail 'Native ROS Noetic is missing.'
     command -v distrobox >/dev/null || fail 'Install ROS Noetic or Distrobox; see README Linux setup.'
+    if [[ -z "$ROS_CONTAINER" ]]; then
+        local containers candidate
+        containers="$(distrobox list --no-color | awk -F'|' 'NR > 1 { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2 }')" ||
+            fail 'Failed to list Distrobox containers.'
+        for candidate in ros-noetic noetic; do
+            if grep -Fxq "$candidate" <<< "$containers"; then
+                ROS_CONTAINER="$candidate"
+                break
+            fi
+        done
+        [[ -n "$ROS_CONTAINER" ]] || fail 'No Distrobox container named "ros-noetic" or "noetic" found; set ROS_CONTAINER explicitly.'
+    fi
     ROS_RUNNER=(distrobox enter --name "$ROS_CONTAINER" -- bash)
 }
 
-validate_camera_workspace() {
+check_ros_python_dependencies() {
+    # Nodes use Noetic's system interpreter, independently of the host detector venv.
+    "${ROS_RUNNER[@]}" -c '/usr/bin/python3 -c "import numpy"' ||
+        fail 'NumPy is missing from the selected ROS environment. Run sudo apt-get update and sudo apt-get install -y python3-numpy inside that environment (omit sudo if root), then retry.'
+}
+
+validate_workspace() {
     WORKSPACE="$(realpath -m "$WORKSPACE")"
     ENDPOINT_SOURCE="$(realpath -m "$ENDPOINT_SOURCE")"
     case "$WORKSPACE/" in
         "$PROJECT_ROOT/"|"$PROJECT_ROOT/Unity/"*|"$PROJECT_ROOT/ROS1/"|"$PROJECT_ROOT/ROS1/package/"*|"$PROJECT_ROOT/ROS1/scripts/"*|"$PROJECT_ROOT/ROS1/tools/"*|"$PROJECT_ROOT/ROS1/tests/"*)
-            fail 'Choose a separate CAMERA_DEMO_WORKSPACE directory.' ;;
+            fail 'Choose a separate WAREHOUSE_WORKSPACE directory.' ;;
     esac
 }
 
@@ -45,20 +63,4 @@ if missing:
     raise SystemExit('Unity Git LFS assets are missing. Install Git LFS and run git lfs pull.\n'
                      + '\n'.join(missing[:5]))
 PYTHON
-}
-
-find_unity_editor() {
-    if [[ -n "${UNITY_EDITOR:-}" ]]; then
-        return
-    fi
-    local editor
-    for editor in "$HOME/Unity/Hub/Editor/6000.6.0f1/Editor/Unity" \
-                  "$HOME/Unity/Hub/Editor/6000.6.0f1/Editor/unityhub-unity-editor-6000.6.0f1" \
-                  /opt/unity/Editor/Unity; do
-        if [[ -x "$editor" ]]; then
-            UNITY_EDITOR="$editor"
-            return
-        fi
-    done
-    UNITY_EDITOR=''
 }
