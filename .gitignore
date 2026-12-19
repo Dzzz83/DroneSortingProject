@@ -44,3 +44,8 @@ Thumbs.db
 
 # Unity crash reports
 mono_crash.*
+
+# ML-Agents training output
+Training/results/
+Unity/Assets/ML-Agents/
+Unity/Assets/ML-Agents.meta

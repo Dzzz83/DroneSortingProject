@@ -117,10 +117,20 @@ containment. `/drone/navigation/status` reports ROS progress and run clocks.
 The optional dashboard uses physical telemetry and a separate presentation map.
 That static scene export never enters navigation.
 
-`algorithm:=astar|heuristic|dstar_lite` is fixed for each ROS process. Invalid values fail
+`algorithm:=astar|heuristic|dstar_lite|ppo` is fixed for each ROS process. Invalid values fail
 before command publisher construction. The controller owns the shared envelope;
 heuristic mode does not instantiate the A* local-goal wrapper. Navigation status
 records the selected algorithm and tuning separately from the occupancy source.
+
+`ppo` is reactive like `heuristic`: it reads only the fresh snapshot. It keeps
+its own heading and asks the ONNX policy for a turn every `decision_s`, using
+the free travel of the full loaded envelope in 16 directions (up to 2 m, inside
+the 8 x 8 x 6 m window), computed with the same volume rule that approves motion.
+It also feeds the policy a per-destination trip memory (directions already visited,
+lost progress), which `Training/ppo_avoidance/headless.sh check` compares with Unity.
+Unity training measures angles clockwise about +Y, so the bearing and turn change sign in ROS. Its level diagonal pieces
+are marked `steering`; Unity accepts them only as a level, constant-speed chain
+that switches to or from axial motion through a confirmed STOP.
 
 Planning status also reports cumulative `planning_metrics` for completed planner
 calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full

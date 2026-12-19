@@ -8,7 +8,9 @@
         <rosparam command="load" file="$(find drone_sorting)/config/navigation.yaml" />
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
-        <param name="motion_profile" value="ramped" />
+        <!-- PPO steers with the constant profile; the ramped profile is axial only. -->
+        <param name="motion_profile" value="$(eval 'constant' if arg('algorithm') == 'ppo' else 'ramped')" />
+        <param name="ppo/model" value="$(find drone_sorting)/models/ppo_avoidance.onnx" />
         <param name="speed" value="$(arg speed)" />
         <rosparam param="destination">[34.0, 119.5, 2.8]</rosparam>
     </node>

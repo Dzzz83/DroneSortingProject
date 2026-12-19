@@ -1,5 +1,39 @@
 # Verification and recorded results
 
+## PPO steering live runs — 2026-12-19
+
+Windows 11 host, ROS Noetic in Docker (`ROS1/docker`), Unity 6000.6.0f1 in batch mode, loaded
+fixture, default start and goal. One run each:
+
+| Run | Speed | Result | Time | Distance | Contacts | Goal error |
+|---|---|---|---|---|---|---|
+| A* (`ramped`) | 0.4 m/s | ARRIVED | 239.3 s | 86.2 m | 0 | 0.000 m |
+| PPO | 0.4 m/s | ARRIVED | 239.7 s | 94.2 m | 0 | 0.012 m |
+| PPO | 0.4 m/s | ARRIVED | 239.8 s | 94.2 m | 0 | 0.018 m |
+| PPO | 0.6 m/s | ARRIVED | 173.7 s | 94.5 m | 0 | 0.000 m |
+
+PPO traces were checked with `verify_warehouse.py --steering`. They fail the default
+one-axis rule by design. At 0.6 m/s Unity counted 343 moments with an empty movement
+queue (21 and 26 at 0.4 m/s, 0 for A*), so 0.4 m/s is the smoother setting.
+
+A first PPO attempt never moved. The policy had been trained for a 1.55 x 1.40 m
+box with 0.47 m above, measured in Edit mode without the rotor and fitting colliders added at
+Play. The live box is 1.58 x 1.58 m with 0.772 m above, so the planner refused it. The same
+policy was rechecked with the live box rather than retrained. The controller now keeps
+reporting the refusal instead of `geometry_unavailable`.
+
+Offline (`fly_course.py`, live box, 120 random trips from Warehouse A to B, seed 4,
+0.4 m/s, constant profile for all planners): PPO, A* and D* Lite arrived on 120, the
+heuristic on 97. On the 97 shared trips PPO averaged 248 s / 99.2 m, A* and D* Lite
+223 s / 86.8 m, the heuristic 239 s / 91.4 m. PPO also arrived on 120 of 120 at 0.3 and
+0.6 m/s. These trips use the one building layout the checkpoint was selected on; other
+layouts, moving obstacles and live repeatability beyond these runs are untested.
+
+340 Noetic tests passed in the container. `WarehouseVerification.Smoke` cannot pass
+on its own: the tool that wrote its `camera.json` was retired. With a placeholder file its
+protocol, attachment, release and reset checks passed, including the steering rules; no
+camera was checked.
+
 ## Latest manual planning comparison — 2026-12-14
 
 The user's manual A*, D* Lite and heuristic runs all logged ARRIVED. The

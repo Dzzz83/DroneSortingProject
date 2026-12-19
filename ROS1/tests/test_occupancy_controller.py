@@ -58,6 +58,13 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertAlmostEqual(self.node.planning_maximum_seconds, .03)
         self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=1, FAILED=0))
 
+    def test_planner_refusing_the_geometry_keeps_reporting_why(self):
+        self.node.geometry = self.node.planner = None
+        with patch('drone_sorting.control.motion_controller.VehicleEnvelope',
+                   side_effect=ValueError('box too large')):
+            for _ in range(3):  # not hidden behind geometry_unavailable after the first try
+                self.assertEqual(self.node.update(100.), 'invalid_input: box too large')
+
     def test_ramped_motion_requires_executor_support_then_starts_gradually(self):
         self.node.motion_profile = 'ramped'
         self.assertEqual(self.node.update(100.), 'speed_profile_unavailable')

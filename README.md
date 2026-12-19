@@ -61,6 +61,23 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=t
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
 ```
 
+**PPO** (experimental)
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.4 dashboard:=true
+```
+
+On Windows without native ROS, run ROS in Docker and Unity on the host:
+
+```bash
+docker build -t drone-sorting-ros -f ROS1/docker/Dockerfile ROS1
+docker run --rm -p 127.0.0.1:10000:10000 -p 127.0.0.1:10002:10002 drone-sorting-ros roslaunch drone_sorting warehouse.launch algorithm:=ppo dashboard:=true
+# or one recorded flight, with Unity closed beforehand (set UNITY to your Unity.exe):
+bash ROS1/docker/live_trial.sh my-run algorithm:=ppo
+```
+
+Rebuild the image after changing anything under `ROS1/`.
+
 For calling Unity (running in host OS) from a Distrobox container, use the following prefix:
 ```bash
 sudo env UNITY_MODE=manual
@@ -160,3 +177,17 @@ Startup selection and ROS logic are tested. The first D* Lite ROS/Unity attempt
 exposed a rounded STOP-feedback route-reuse defect; the repair and a fresh run
 passed with zero reported contacts or detachments and a confirmed stopped/empty
 queue. Repeatability and a performance advantage remain unproven. See [verification](docs/verification.md).
+
+PPO mode (`algorithm:=ppo`, experimental) steers with a policy trained in Unity
+(`Unity/Assets/PPO`, `Training/ppo_avoidance`). From each fresh
+`/drone/occupancy` snapshot it reads how far the loaded safety box can move in 16
+directions and turns every 0.1 s. It is the only mode that issues level diagonal
+segments: they carry a `steering` flag, use the constant-speed profile, and never
+join an axial chain without a confirmed stop. The same fresh loaded sweep approves
+every piece. Keep `speed` within the trained 0.3-0.6 m/s. The node needs
+`onnxruntime` and the model at `ROS1/package/models/ppo_avoidance.onnx`; it holds
+with the reason in the navigation status if the live drone box is larger than the one it was checked for. The policy has no
+map, only a memory of where the current trip has been, so it can still follow a
+wall the wrong way; it fails after 30 s without progress. Three recorded ROS/Unity runs arrived without contact; see
+[verification](docs/verification.md#ppo-steering-live-runs--2026-12-19). `Training/ppo_avoidance/fly_course.py`
+runs the same controller offline, with ROS, physics and message delay simulated.
