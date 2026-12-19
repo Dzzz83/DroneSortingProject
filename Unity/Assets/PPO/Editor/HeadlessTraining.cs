@@ -27,7 +27,8 @@ namespace DroneSorting.PPO.EditorTools
         public static void Run() => Begin("Assets/PPO/AvoidanceTraining.unity");
         public static void RunDemo()
         {
-            SessionState.SetBool(WarehouseAvoidanceDemo.OnceKey, true);
+            SessionState.SetBool(WarehouseAvoidanceDemo.PrefKey, true);
+            SessionState.SetBool(WarehouseAvoidanceDemo.DirectPrefKey, true);
             Begin("Assets/Scenes/TwoWarehouseDelivery.unity");
         }
 

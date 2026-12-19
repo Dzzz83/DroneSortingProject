@@ -3,7 +3,7 @@
 ## PPO steering live runs — 2026-12-19
 
 Windows 11 host, ROS Noetic in Docker (`ROS1/docker`), Unity 6000.6.0f1 in batch mode, loaded
-fixture, default start and goal. One run each:
+fixture, default start and goal. One row per run; the last used the final code and image:
 
 | Run | Speed | Result | Time | Distance | Contacts | Goal error |
 |---|---|---|---|---|---|---|
@@ -11,6 +11,7 @@ fixture, default start and goal. One run each:
 | PPO | 0.4 m/s | ARRIVED | 239.7 s | 94.2 m | 0 | 0.012 m |
 | PPO | 0.4 m/s | ARRIVED | 239.8 s | 94.2 m | 0 | 0.018 m |
 | PPO | 0.6 m/s | ARRIVED | 173.7 s | 94.5 m | 0 | 0.000 m |
+| PPO | 0.4 m/s | ARRIVED | 239.7 s | 94.2 m | 0 | 0.012 m |
 
 PPO traces were checked with `verify_warehouse.py --steering`. They fail the default
 one-axis rule by design. At 0.6 m/s Unity counted 343 moments with an empty movement
@@ -29,8 +30,8 @@ heuristic on 97. On the 97 shared trips PPO averaged 248 s / 99.2 m, A* and D* L
 0.6 m/s. These trips use the one building layout the checkpoint was selected on; other
 layouts, moving obstacles and live repeatability beyond these runs are untested.
 
-340 Noetic tests passed in the container. `WarehouseVerification.Smoke` cannot pass
-on its own: the tool that wrote its `camera.json` was retired. With a placeholder file its
+341 Noetic tests passed in the container, and Pyright 1.1.414 reported 0 errors. `WarehouseVerification.Smoke` cannot pass
+on its own: the code that wrote its `camera.json` was removed in `fdbd21f`. With a placeholder file its
 protocol, attachment, release and reset checks passed, including the steering rules; no
 camera was checked.
 

@@ -22,7 +22,6 @@ namespace DroneSorting.PPO
     public class WarehouseAvoidanceDemo : MonoBehaviour, IAvoidanceCourse
     {
         public const string PrefKey = "DroneSorting.PPO.FlyDemo";
-        public const string OnceKey = "DroneSorting.PPO.FlyDemoOnce"; // this editor session only
         private const string SceneName = "TwoWarehouseDelivery";
 
         // Scripts that talk to ROS or drive the mission drone; disabled in demo mode.
@@ -67,7 +66,7 @@ namespace DroneSorting.PPO
 #if UNITY_EDITOR
             // The demo switches ROS off, so it must never join a recorded ROS run.
             if (UnityEditor.SessionState.GetBool("WarehouseVerification.Running", false)) return;
-            if (!UnityEditor.EditorPrefs.GetBool(PrefKey, false) && !UnityEditor.SessionState.GetBool(OnceKey, false)) return;
+            if (!UnityEditor.SessionState.GetBool(PrefKey, false)) return;
             if (SceneManager.GetActiveScene().name != SceneName) return;
             new GameObject("PPO Avoidance Demo").AddComponent<WarehouseAvoidanceDemo>();
 #endif
@@ -89,7 +88,7 @@ namespace DroneSorting.PPO
 
             bool direct = false;
 #if UNITY_EDITOR
-            direct = UnityEditor.EditorPrefs.GetBool(DirectPrefKey, false);
+            direct = UnityEditor.SessionState.GetBool(DirectPrefKey, false);
 #endif
             foreach (string name in direct ? DirectRoutePoints : RoutePoints)
             {

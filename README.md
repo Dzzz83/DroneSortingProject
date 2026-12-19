@@ -61,7 +61,8 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=t
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
 ```
 
-**PPO** (experimental)
+**PPO** (experimental; first run `pip3 install onnxruntime==1.9.0 "protobuf<4"` inside Noetic.
+Live runs so far used the Docker setup below, not native Noetic or Distrobox.)
 
 ```bash
 bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.4 dashboard:=true
@@ -71,12 +72,13 @@ On Windows without native ROS, run ROS in Docker and Unity on the host:
 
 ```bash
 docker build -t drone-sorting-ros -f ROS1/docker/Dockerfile ROS1
-docker run --rm -p 127.0.0.1:10000:10000 -p 127.0.0.1:10002:10002 drone-sorting-ros roslaunch drone_sorting warehouse.launch algorithm:=ppo dashboard:=true
+docker run --rm -p 127.0.0.1:10000:10000 drone-sorting-ros roslaunch drone_sorting warehouse.launch algorithm:=ppo
 # or one recorded flight, with Unity closed beforehand (set UNITY to your Unity.exe):
 bash ROS1/docker/live_trial.sh my-run algorithm:=ppo
 ```
 
-Rebuild the image after changing anything under `ROS1/`.
+Rebuild the image after changing anything under `ROS1/`. The dashboard listens only on
+localhost inside the container, so it is not available this way.
 
 For calling Unity (running in host OS) from a Distrobox container, use the following prefix:
 ```bash
@@ -188,6 +190,6 @@ every piece. Keep `speed` within the trained 0.3-0.6 m/s. The node needs
 `onnxruntime` and the model at `ROS1/package/models/ppo_avoidance.onnx`; it holds
 with the reason in the navigation status if the live drone box is larger than the one it was checked for. The policy has no
 map, only a memory of where the current trip has been, so it can still follow a
-wall the wrong way; it fails after 30 s without progress. Three recorded ROS/Unity runs arrived without contact; see
+wall the wrong way; it fails after 30 s without progress. Four recorded ROS/Unity runs arrived without contact; see
 [verification](docs/verification.md#ppo-steering-live-runs--2026-12-19). `Training/ppo_avoidance/fly_course.py`
 runs the same controller offline, with ROS, physics and message delay simulated.

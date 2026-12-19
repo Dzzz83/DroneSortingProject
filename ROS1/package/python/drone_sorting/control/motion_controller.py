@@ -2,6 +2,7 @@
 import json
 import math
 import threading
+from typing import Any, Dict
 import time
 from types import SimpleNamespace
 import rospy
@@ -31,6 +32,7 @@ class MotionController:
             raise ValueError('algorithm must be astar, heuristic, dstar_lite or ppo')
         self.tuning = {}
         self.dstar_max_expansions = 4000
+        self.ppo_settings: dict = {}
         if self.algorithm == 'heuristic':
             defaults = dict(step_m=.25, opening_m=.5, divergence_m=2.5, recovery_s=30., maximum_recoveries=4)
             self.tuning = rospy.get_param('~heuristic', defaults)
@@ -53,7 +55,7 @@ class MotionController:
                 raise ValueError('Invalid D* Lite tuning: max_expansions must be a positive integer')
             self.dstar_max_expansions = int(self.tuning['max_expansions'])
         if self.algorithm == 'ppo':
-            defaults = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
+            defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
             self.tuning = rospy.get_param('~ppo', defaults)
             if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
                 raise ValueError('Invalid PPO tuning keys')
@@ -66,6 +68,7 @@ class MotionController:
             # The policy was trained at 10 Hz decisions; pieces stay inside Unity's .25 m limit.
             if not .05 <= self.tuning['decision_s'] <= .3 or self.tuning['segment_m'] > .25:
                 raise ValueError('PPO decision period or segment length out of range')
+            self.ppo_settings = {key: self.tuning[key] for key in defaults}
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.map = OccupancyMap()
@@ -284,7 +287,7 @@ class MotionController:
             if self.algorithm == 'heuristic':
                 self.planner = HeuristicPlanner(self.map, envelope, self.tuning)
             elif self.algorithm == 'ppo':
-                self.planner = PpoPlanner(self.map, envelope, dict(self.tuning, speed=self.speed))
+                self.planner = PpoPlanner(self.map, envelope, {**self.ppo_settings, 'speed': self.speed})
             elif self.algorithm == 'dstar_lite':
                 self.planner = LocalGoalPlanner(
                     DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
@@ -305,7 +308,7 @@ class MotionController:
         # Finish a profiled leg before choosing a different route. Replacing
         # its endpoint mid-ramp can remove the distance reserved for braking.
         # Each issued piece still needs a fresh full stopping-sweep approval.
-        replan_after = self.tuning['decision_s'] if isinstance(self.planner, PpoPlanner) else 0.3
+        replan_after = self.ppo_settings['decision_s'] if isinstance(self.planner, PpoPlanner) else 0.3
         if not self.route or (self.motion_profile == 'constant' and now - self.last_plan >= replan_after):
             reactive = isinstance(self.planner, (HeuristicPlanner, PpoPlanner))
             memory = self.map.current if reactive else self.map.memory()

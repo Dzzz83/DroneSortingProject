@@ -126,6 +126,15 @@ class TrailMemoryTests(unittest.TestCase):
         self.assertEqual(seen[12], 0.)
 
 
+class OnnxPolicyTests(unittest.TestCase):
+
+    def test_missing_onnxruntime_says_how_to_install_it(self):
+        # ValueError: the controller holds and reports it instead of dying.
+        with patch.dict('sys.modules', onnxruntime=None):
+            with self.assertRaisesRegex(ValueError, 'pip3 install onnxruntime'):
+                ppo_planner.OnnxPolicy('model.onnx')
+
+
 class PlannerTests(unittest.TestCase):
 
     def planner(self, turn, local=None):

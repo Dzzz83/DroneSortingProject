@@ -85,7 +85,8 @@ class TrailMemory:
 
     def __init__(self):
         self.points, self.flown_at = [], []
-        self.last = self.best = None
+        self.last = None
+        self.best = math.inf
         self.flown = self.flown_at_best = 0.
 
     def record(self, position, goal_distance):
@@ -117,7 +118,10 @@ class OnnxPolicy:
     """Deterministic action from an ML-Agents ONNX export."""
 
     def __init__(self, path):
-        import onnxruntime  # Imported here so other planners never need it.
+        try:
+            import onnxruntime  # Imported here so other planners never need it.
+        except ImportError as error:
+            raise ValueError('PPO needs onnxruntime: pip3 install onnxruntime==1.9.0 "protobuf<4"') from error
         self.session = onnxruntime.InferenceSession(path, providers=['CPUExecutionProvider'])
         source = self.session.get_inputs()[0]
         self.size = source.shape[-1]

@@ -12,7 +12,7 @@ out="$root/ROS1/build/milestone2/$name"
 [ ! -e "$out/physical.jsonl" ] || { echo "Already recorded: $out" >&2; exit 1; }
 mkdir -p "$out"
 container="drone-ros-$name"
-docker run -d --name "$container" -p 127.0.0.1:10000:10000 -p 127.0.0.1:10002:10002 \
+docker run -d --name "$container" -p 127.0.0.1:10000:10000 \
   drone-sorting-ros roslaunch drone_sorting warehouse.launch "$@" >/dev/null
 finish() { docker logs "$container" > "$out/ros.log" 2>&1 || true; docker rm -f "$container" >/dev/null; }
 trap finish EXIT
