@@ -64,10 +64,8 @@ namespace DroneDelivery
             gripper.Close();
             yield return new WaitUntil(() => gripper.AtTarget);
 
-            if (package && Vector3.Distance(packageMount.position, package.transform.position) <= pickupRadius &&
-                package.Attach(this, packageMount))
+            if (TryCompleteGrasp(package))
             {
-                HeldPackage = package;
                 Status = "Carrying";
             }
             else
@@ -76,6 +74,17 @@ namespace DroneDelivery
                 Status = "Pickup cancelled";
             }
             IsBusy = false;
+        }
+
+        // The same physical capture gate is used after jaw motion and by deterministic fixtures.
+        public bool TryCompleteGrasp(DeliveryPackage package)
+        {
+            if (HasPackage || !package || !packageMount || !gripper || !gripper.IsClosed || !gripper.AtTarget ||
+                Vector3.Distance(packageMount.position, package.transform.position) > pickupRadius)
+                return false;
+            if (!package.Attach(this, packageMount)) return false;
+            HeldPackage = package;
+            return true;
         }
 
         public bool DropPackage()
@@ -90,18 +99,21 @@ namespace DroneDelivery
             return true;
         }
 
-        private void OnDisable()
+        public void ResetForTrial()
         {
             StopAllCoroutines();
             IsBusy = false;
             if (HeldPackage)
             {
-                HeldPackage.Release();
+                HeldPackage.ReleaseForReset();
                 HeldPackage = null;
             }
             if (gripper)
                 gripper.Open();
+            Status = "Ready";
         }
+
+        private void OnDisable() => ResetForTrial();
 
         private void OnDrawGizmosSelected()
         {

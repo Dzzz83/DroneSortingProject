@@ -1,302 +1,162 @@
 # Drone Sorting Project
 
-One warehouse demo: a drone finds a package with an RGB-depth camera, picks it up,
-and delivers it to a sorting zone. **ROS owns the mission and movement; Unity owns
-simulation, sensors, package physics, and rendering.**
+## Overview
 
-## Run the demo
+A Unity/ROS warehouse simulation focused on obstacle avoidance while carrying a
+package. ROS owns map storage, local-goal selection, selectable A*/heuristic/D* Lite
+avoidance, clearance approval and movement commands. Unity owns local collider occupancy, kinematic execution,
+collision observations and package mechanics. Unity never supplies a route.
 
-Use a **host terminal**, outside the ROS container, without `sudo`. Run the commands
-from the **repository root**: the folder containing `README.md`, `ROS1/` and `Unity/`.
+The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
+The current workflow starts with a package physically attached by fixture setup
+and performs loaded A-to-B navigation. Separate A*, heuristic and repaired
+D* Lite ROS/Unity runs passed with zero reported contacts and confirmed stops. Cleanup and algorithm
+integration are complete locally. Smooth movement up to a 2 m/s ceiling is now
+implemented, with one accepted physical/smoothness run per algorithm. The older
+matched comparison campaign remains deferred. Autonomous pickup and drop-off
+remain future work. Those
+later phases will use the retained package-facing RGB-D camera,
+YOLO localization, gripper operations and physical acknowledgements.
 
-| When | Script to run |
-| --- | --- |
-| First setup or dependencies changed | `bash ROS1/scripts/setup_demo.sh` |
-| Every run or restart | `bash ROS1/scripts/run_demo.sh` |
+Obstacle observations are ideal simulated occupancy, including behind walls.
+They are not camera/LiDAR measurements. The initial rolling grid is 8 × 8 × 6 m,
+with 0.25 m cells (32 × 32 × 24), requested at 10 Hz. ROS retains static map
+knowledge for search; immediate motion requires fresh free-space coverage of the
+whole loaded stopping sweep. Fixed heading and separate axial legs simplify flight.
+The heuristic extends clear forward legs up to 4 m, bounded by the destination
+and current loaded clearance. Its 0.25 m probe increment remains the lateral
+bypass step, so opening detection still uses short decisions. All planners use
+the shared acceleration/braking and stop-before-turn controller.
 
-### First-time setup
+## Setup and commands
 
-Install the [requirements](#installation) first. The
-[Setup and troubleshooting guide](docs/setup-and-troubleshooting.md) covers ROS/Distrobox
-installation, custom Unity/Python paths, optional GPU inference and startup problems.
+Use Linux, Unity **6000.6.0f1**, ROS **Noetic** (native or the existing Distrobox
+`ros-noetic`), and ROS system Python with NumPy. The ROS-TCP endpoint is on port
+10000. Noetic and the optional host detector use separate Python environments.
 
-For a new checkout:
-
-```bash
-git lfs install
-git clone https://github.com/Dzzz83/DroneSortingProject.git
-cd DroneSortingProject
-git lfs pull
-bash ROS1/scripts/setup_demo.sh
-```
-
-For an existing checkout, enter its root and run `git lfs pull`, then
-`bash ROS1/scripts/setup_demo.sh`.
-
-Setup creates the detector environment, verifies the included model, and builds
-the ROS workspace. It does not install Unity or system packages.
-Wait for `[OK] Setup complete`.
-Rerun setup after dependencies change, with the demo stopped. No training is needed.
-
-### Run or restart
-
-Open a host terminal and enter your checkout (replace `/path/to/DroneSortingProject`
-with its actual location). Save Unity edits first: the runner closes this project's
-previous demo editor.
+From the repository root, build the existing prepared workspace if needed:
 
 ```bash
-cd /path/to/DroneSortingProject
-bash ROS1/scripts/run_demo.sh
+mkdir -p ROS1/build/milestone2/verification
+distrobox enter --name ros-noetic -- bash ROS1/scripts/internal/build_workspace.sh "$PWD" "$PWD/ROS1/build/linux-camera-workspace" "$PWD/ROS1/build/ROS-TCP-Endpoint" "$PWD/ROS1/build/milestone2/verification"
 ```
 
-The runner builds the ROS workspace, opens `MainWarehouse`, and starts ROS and
-YOLO. You do not need to run individual nodes or scripts in `scripts/internal/`.
-Wait for **`[READY]`**, then press **Play** in Unity. Keep the launcher terminal open
-and the **Game** view available. The saved scene is `Unity/Assets/Scenes/MainWarehouse.unity`.
+From the repository root, run one command at a time:
 
-### Stop and retry
-
-Stop Play in Unity, then press **Ctrl+C** in the launcher terminal to stop ROS and
-YOLO. Unity stays open. Save any edits, then use the same run command above to
-start a fresh attempt.
-
-## Installation
-
-| Requirement | Supported setup |
-| --- | --- |
-| Host | x86-64 native Linux with a working graphics driver |
-| Unity | Activated Editor **6000.6.0f1** |
-| ROS | **Noetic**, native on Ubuntu 20.04 or in Distrobox `ros-noetic` |
-| Python | Host Python **3.11** with `venv`/`pip`, plus host `python3` |
-| Tools | Git + Git LFS, Bash, `flock`, `realpath`, `sha256sum`; OpenCV GL/GLib libraries |
-
-Unity and the detector run on the host. Noetic is end-of-life; Windows/WSL is not
-supported by these launch scripts. See [Setup and troubleshooting](docs/setup-and-troubleshooting.md)
-for ROS/container installation and executable overrides.
-
-## Workflow
-
-```mermaid
-flowchart LR
-    A[DroneStart] --> B[Ascend and fly to observation]
-    B --> C[Find and align with package]
-    C --> D[Pick up and confirm attachment]
-    D --> E[Ascend and carry to destination]
-    E --> F[Lower, release and settle]
-```
-
-Check that the package is physically carried and rests inside the destination.
-`COMPLETE` alone does not prove correct placement or collision-free travel.
-A mission performs one delivery; repeated cycles and automatic failure recovery
-are not implemented.
-
-| Spectator camera control | Action (click the Game view first) |
-| --- | --- |
-| Right mouse, held | Enter free flight and look around |
-| WASD; Q/E | Move; move down/up while holding right mouse |
-| Shift | Move faster while holding right mouse |
-| Release right mouse / Esc | Release cursor; leave view in place |
-| F | Return to drone-follow view |
-
-Free flight can pass through geometry. It does not move the drone or its sensor camera.
-
-## What to change and where
-
-Edit the **source** files below, not copies under `ROS1/build/`. Restart the demo
-after ROS configuration changes. Stop Play before editing Unity and save the scene.
-
-| I want to… | Edit here | What to change |
-| --- | --- | --- |
-| Move the delivery destination | [config/demo.yaml](ROS1/package/config/demo.yaml), `camera_pickup` | `dropoff_x`, `dropoff_y`; `carry_height` and `release_height` refer to the **drone root** |
-| Move the visible destination zone | `SortingZoneAVisual` and `SortingZoneA` in the Unity Hierarchy | Move both to match the ROS destination; changing YAML does not move these objects |
-| Change the starting position | `DroneStart` in `MainWarehouse`, and the drone transform | `DroneStart` is a scene marker; the mission starts from the drone's reported position |
-| Change drone speed | [Demo settings](#demo-settings), `camera_pickup` | Separate speeds for travel, approach, descent, lift and lowering; `motion_controller.speed` sets the ceiling |
-| Change the observation point or flight heights | [config/demo.yaml](ROS1/package/config/demo.yaml), `camera_pickup` | `observation_x`, `observation_y`, `observation_height`, `carry_height`, `release_height` |
-| Change the package search area | Same YAML, `package_perception` | `pickup_bounds`: `[min X, max X, min Y, max Y]`; `surface_height_range` filters package tops |
-| Change obstacle avoidance and feedback limits | Same YAML, `motion_controller` | `enable_obstacle_avoidance`, speed, stale-feedback timeouts and `maximum_command_lead` (metres) |
-| Change the warehouse viewing camera | Select **Player → CinemachineCamera**, then **SpectatorCamera** in the Inspector | Follow view position, distance, focus offset, smoothing and free-camera speed; implementation: [SpectatorCamera.cs](Unity/Assets/Scripts/Warehouse/SpectatorCamera.cs) |
-| Change the drone's perception camera | [DroneRgbCamera.cs](Unity/Assets/Scripts/Sensors/DroneRgbCamera.cs) | Mount position/rotation and lens/resolution defaults; this camera is created under `PackageRgbCamera` at Play |
-| Change pickup/drop mechanics | [PackageHandling.cs](Unity/Assets/Scripts/Packages/PackageHandling.cs), drone/package prefab Inspectors | Detection range, package mount, gripper and attachment/release behavior |
-| Change package placement or warehouse geometry | `MainWarehouse` scene; prefabs under `Unity/Assets/Prefabs/` | Edit saved scene objects or prefab assets, preserving required component references |
-| Change detector/model behavior | [detector.py](ROS1/tools/detector.py), [model notes](ROS1/models/README.md) | Inference settings; model override and GPU settings are in the advanced guide |
-
-**Coordinates:** metres; Unity `(X, Y, Z)` becomes ROS `(X, Z, Y)`. Unity **Y** and
-ROS **Z** are vertical. For example, ROS destination `(12, 55)` lies at Unity
-horizontal `(X=12, Z=55)`. Changing flight targets does not generate a new safe route;
-check warehouse obstacles and package clearance.
-
-### Demo settings
-
-[ROS1/package/config/demo.yaml](ROS1/package/config/demo.yaml) is the main file for
-ROS demo tuning. Edit it directly; ordinary tuning does not require changing
-Python code or rerunning setup. Its three sections control:
-
-| YAML section | What you can change |
-| --- | --- |
-| `camera_pickup` | Mission: destination, observation point, heights, speeds, pickup tolerances and phase timeouts |
-| `motion_controller` | Movement: maximum speed, obstacle avoidance, feedback timeouts and command-lead limit |
-| `package_perception` | Vision: package search bounds, accepted surface heights and maximum observation age |
-
-All speeds below are **metres/second**, under `camera_pickup`:
-
-| Parameter | Movement stage |
-| --- | --- |
-| `access_speed` | Ascend and fly to the observation point |
-| `approach_speed` | Align above the selected package |
-| `descent_speed` | Descend to pick it up |
-| `lift_speed` | Lift immediately after attachment |
-| `carry_speed` | Ascend to carry height and transport the package |
-| `lowering_speed` | Lower at the destination before release |
-
-For example, use **1 m/s** for the long flights by editing these existing values
-(keep the rest of the YAML file):
-
-```yaml
-camera_pickup:
-  access_speed: 1.0
-  carry_speed: 1.0
-
-motion_controller:
-  speed: 1.0
-```
-
-`motion_controller.speed` is the **maximum allowed speed**, not a multiplier.
-Every requested mission speed must be at or below it; higher requests are rejected
-and stop movement. Keep `enable_dynamic_speed: true` so the mission selects each
-stage's speed. Start by changing access/carry speeds while keeping pickup and
-lowering slower.
-
-`maximum_command_lead` is a distance limit, not a speed. If the controller logs
-`WAIT_FOR_FEEDBACK`, it is waiting for Unity's reported position to catch up;
-raising a requested speed alone may not increase actual movement speed.
-
-To apply changes: stop Play, press **Ctrl+C** in the launcher, save Unity edits,
-edit the YAML, then run `bash ROS1/scripts/run_demo.sh`. Wait for `[READY]` and
-press Play. Verify obstacle avoidance, pickup and final placement at the new speeds.
-
-## Project Structure
-
-| Location | Responsibility |
-| --- | --- |
-| `ROS1/scripts/{setup_demo,run_demo}.sh` | The two supported user commands |
-| `ROS1/scripts/internal/` | Environment selection, workspace build and ROS supervision |
-| `ROS1/package/config/demo.yaml` | Supported mission, controller and perception tuning |
-| `ROS1/package/launch/` | Start ROS nodes and TCP endpoint; load configuration |
-| `ROS1/package/nodes/` | Thin ROS entry points; `monitor.py` prints terminal status |
-| `ROS1/package/python/drone_sorting/` | Actual mission, control and perception implementation |
-| `ROS1/tools/` | Detector service, scoped process cleanup and memory check |
-| `ROS1/tests/` | Regression tests; keep these with the source |
-| `ROS1/models/`, `requirements/` | Included checkpoint/provenance and detector dependencies |
-| `Unity/Assets/Scenes/`, `Prefabs/` | Saved warehouse scene, drone and package |
-| `Unity/Assets/Scripts/` | Unity code, grouped by responsibility below |
-| `Unity/Assets/Editor/DemoLauncher.cs` | Opens and validates the saved scene; waits for editor readiness |
-| `Unity/Assets/UnityWarehouseSceneHDRP/` | Imported warehouse models, materials, lighting and decorative shelf script |
-| `Unity/Assets/{Settings,Materials,DroneDelivery,TextMesh Pro,Shaders,Resources}/` | Rendering settings/materials, text shaders, depth shader and ROS connection prefab |
-| `Unity/Packages/`, `ProjectSettings/` | Dependency versions and Unity project settings |
-| `ROS1/build/`, `Unity/Library/` | Ignored generated dependencies/workspace/logs and Unity import cache |
-| `docs/setup-and-troubleshooting.md` | Linux environment setup, executable overrides and troubleshooting |
-
-The Catkin package is separate from `build/` to prevent ROS resource searches
-following generated workspace symlinks back into the package.
-
-## Main Components
-
-| ROS module under `ROS1/package/python/drone_sorting/` | Responsibility |
-| --- | --- |
-| `mission/delivery.py` | ROS transport: read settings, receive feedback, publish targets/actions/state |
-| `mission/delivery_guidance.py` | Observation access, carry, lower, release and settling |
-| `mission/pickup_guidance.py` | Select/track a package, align, descend, request pickup and lift |
-| `control/motion_controller.py` | One controller: absolute position commands at 20 Hz, avoidance, stale-data stops and bounded command lead |
-| `perception/package_perception.py` | Synchronize camera inputs, call detector and publish candidates |
-| `perception/camera_validation.py`, `camera_geometry.py` | Validate camera data and convert image/depth coordinates |
-| `perception/package_localization.py`, `package_grasp.py` | Locate packages in the warehouse and estimate grasp readiness |
-| `interfaces/ros_topics.py` | ROS topic names; keep aligned with Unity's `DroneRosTopics.cs` |
-
-| Unity scripts under `Unity/Assets/Scripts/` | Responsibility |
-| --- | --- |
-| `Warehouse/WarehouseBootstrap.cs`, `WarehouseSetup.cs` | On Play, wire ROS/sensors, configure the saved spectator and make the drone kinematic |
-| `Warehouse/SpectatorCamera.cs` | Human viewing camera: follow and free flight |
-| `ROS/DroneCommandSubscriber.cs`, `DroneStatePublisher.cs` | Apply ROS movement commands and report position |
-| `ROS/DroneObstacleSensorPublisher.cs` | Seven distances: front, upper-front, lower-front, left, right, up, down; `-1` means clear within range |
-| `Sensors/DroneRgbCamera.cs` | Drone sensor mount and lens |
-| `Sensors/RgbDepthCapture.cs`, `RgbDepthFrame.cs` | Capture synchronized RGB/metric depth and hold frame data |
-| `ROS/DroneCameraPublisher.cs`, `DroneCameraMessages.cs` | Publish image, calibration, poses and transforms |
-| `ROS/PackageActionBridge.cs`, `DroneRosTopics.cs` | Translate ROS package actions/confirmations; shared topic names |
-| `Packages/PackageHandling.cs`, `GripperController.cs` | Detect nearby packages, move jaws and manage pickup/drop |
-| `Packages/DeliveryPackage.cs`, `DeliveryRotor.cs` | Attachment/release physics and rotor visuals |
-
-The warehouse is a **saved scene**, not generated by a scene-builder script.
-Some components are installed when Play begins, so they appear only at runtime.
-
-## Current Data Flow
-
-```mermaid
-flowchart LR
-    Sensor[Unity RGB-depth sensor] --> Perception[ROS perception]
-    Perception <--> Detector[YOLO detector service]
-    Perception --> Mission[ROS mission]
-    Mission --> Controller[ROS motion controller]
-    Controller --> Drone[Unity drone]
-    Drone -->|Position and obstacle feedback| Controller
-    Drone -->|Position feedback| Mission
-    Mission -->|PICKUP / DROP| Packages[Unity package mechanics]
-    Packages -->|PICKUP_DONE / DROP_DONE| Mission
-```
-
-| ROS topics | Data / purpose |
-| --- | --- |
-| `/drone/{current_position,target_position,command_position}` | `geometry_msgs/Point`: feedback → mission target → applied movement |
-| `/drone/command_speed`, `/drone/travel_heading` | `Float32` speed and `Vector3` sensor heading |
-| `/drone/obstacle_distances` | `Float32MultiArray`, ordered seven-sensor distances |
-| `/drone/{package_action,package_action_status}` | `String` pickup/drop requests and physical-operation confirmations |
-| `/drone/{mission_state,pickup_trial_status}` | `String` public mission state and detailed guidance JSON |
-| `/drone/camera/{rgb/image_raw,depth/image_raw,camera_info,pose}` | RGB8, metric 32FC1 depth, calibration and camera pose |
-| `/drone/current_pose`, `/tf`, `/drone/package_candidates` | Drone pose, transforms and perception JSON |
-
-Runtime node names `camera_pickup` and `package_perception` match the YAML sections.
-They are ROS identities; the readable entry points are `mission.py` and `perception.py`.
-
-## Verification
-
-Stop the demo before tests; launcher tests bind demo ports. In a sourced Noetic shell
-(enter `distrobox enter ros-noetic` first if needed), change to this checkout and run:
+**A***
 
 ```bash
-source /opt/ros/noetic/setup.bash
-PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/tools:$PYTHONPATH" \
-  /usr/bin/python3 -m unittest discover -s ROS1/tests
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
 ```
 
-Host Python skips ROS-dependent checks. For Unity changes, compile in the editor,
-then run ROS and Unity together and inspect physical pickup and placement.
+**D* Lite**
 
-## Current Status
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+```
 
-One supported warehouse scene, one motion controller and two public scripts.
-General route planning, repeated deliveries and automatic recovery are unfinished.
-Two consecutive local ROS/Unity runs completed physical pickup, carry, release and
-settling inside the destination zone at a carry speed of **0.5 m/s**. Carry took
-about 110 seconds in each run, within the 120-second limit. Those checks cover the
-saved route at that speed.
+**Heuristic**
 
-A later [laptop AI feasibility probe](docs/avoidance-feasibility.md) completed one
-existing delivery at 1 m/s with GPU package inference and a temporary forward
-camera/inference load stage. The package was recorded released and stationary
-inside the destination. This qualifies a lightweight perception prototype in the
-current scene; it does not validate obstacle avoidance or the proposed larger
-course. The probe did not change the saved scene or supported demo configuration.
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
+```
 
-The controller retains its command trajectory between feedback updates and waits
-if commands would lead Unity's reported position by more than `maximum_command_lead`.
+For calling Unity (running in host OS) from a Distrobox container, use the following prefix:
+```bash
+sudo env UNITY_MODE=manual
+# with the option of specifying a Python path
+sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=</path/to/python3>
+# Example:
+sudo env UNITY_MODE=manual DETECTOR_SETUP_PYTHON=/home/hungg/.pyenv/versions/3.11.9/bin/python3
+```
 
-| Symptom | Check |
-| --- | --- |
-| Missing camera data before Play | Expected; press Play. If it persists, check Game view and Unity Console |
-| Mission fails or holds | Read terminal guidance reason, `monitor.log`, ROS logs and Unity Console; stop Play and restart |
-| Unity/Python missing, occupied ports, slow startup | [Setup and troubleshooting](docs/setup-and-troubleshooting.md) |
+Open [the dashboard](http://localhost:10002), then open `TwoWarehouseDelivery`
+in the pinned Unity Editor and press Play.
+The loaded fixture closes the jaws and attaches the package before publishing
+occupancy. Do not manually steer or reset during a measured run. Stop Play and
+press Ctrl+C in the ROS terminal to stop the graph. Use a fresh graph/Play session
+for every attempt. The optional observer is enabled with `dashboard:=true` and
+requires `python3-aiohttp` inside Noetic; it serves port 10002.
 
-Each run prints `ROS1/build/camera-demo-*/`. Logs separate Unity (`unity.log`),
-inference (`detector.log`), mission (`monitor.log`), build (`build.log`) and ROS
-(`ros-logs/`). The next launch removes completed runs, preserves live logs, and
-moves Unity recovery scenes to `Unity/UserSettings/SceneBackups/`. Keep
-`Unity/Library/` to avoid full reimports. Save intentional edits before restarting.
+`ROS1/scripts/setup_demo.sh` retains project-local detector/endpoint installation
+for a fresh machine. It installs the optional YOLO environment and needs network
+access; existing loaded-navigation installations do not need to rerun it.
+
+## Project structure and components
+
+- `ROS1/package/python/drone_sorting/mapping/`: explicit occupancy, clearance,
+  grid search and local goals.
+- `control/`: the sole movement controller and ordered trajectory/STOP protocol.
+- `interfaces/`, `mission/`, `perception/`: transport contracts and reusable later
+  visual pickup/delivery logic; no package position is supplied to vision.
+- `dashboard/` and `ROS1/package/web/dashboard/`: optional physical observer.
+- `Unity/Assets/Scripts/`: scene, occupancy publisher, package camera, command
+  executor, collision and package mechanics.
+- `ROS1/tests/`, `Unity/Assets/Editor/WarehouseVerification.cs`: retained checks
+  and independent physical trial recorder.
+
+## Status and limits
+
+Cleanup removed the force-flight bench, surround cameras, LiDAR/front sensors,
+depth-ray mapping, native ray extension, old scenes/launchers and offline sensor
+experiments. Unity physics remains for collision, package release and settling.
+Old source is recoverable at `experiment/front-side-sensors`, commit `2de6c72`.
+Selected old ignored evidence was deleted without upload.
+
+See the [recorded runtime comparison](docs/verification.md#recorded-runtime-comparison--2026-12-14)
+for the earlier 0.4 m/s examples, where heuristic had the shortest duration.
+The [new speed-ceiling results](docs/verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14)
+record the accepted ramped runs and their different speeds. Single examples
+have not established a reliable performance ranking. Final ROS checks, Catkin rebuild,
+Unity compilation and scene/occupancy controls passed. See the verification record for reused physical evidence and limitations.
+No camera-based obstacle avoidance, force-driven flight or autonomous full delivery
+is established by this workflow. The current loaded fixture and collision rules
+do not implement the scoped contact permissions required for visual pickup/place.
+
+## Further documentation
+
+[Operations](docs/operations.md) · [Architecture](docs/architecture.md) ·
+[Project context](docs/project_context.md) · [Mission plan](docs/PLAN.md) ·
+[Cleanup plan](docs/CLEANUP_PLAN.md) · [Handoff](docs/HANDOFF.md) ·
+[Setup/troubleshooting](docs/setup-and-troubleshooting.md) ·
+[A* and D* Lite explained](docs/astar-and-dstar-lite.md)
+
+Route-planning calls publish cumulative timing totals and log each call's duration
+and result. See [runtime output](docs/operations.md#runtime-output) for the timing
+boundary and `ROS1/tools/analyze_planning_trial.py` summary command.
+The [latest manual planning comparison](docs/planning-comparison.md#latest-manual-comparison--2026-12-14)
+records A* at 773.943 ms total and D* Lite at 715.588 ms: 7.54% less total
+planning time for D* Lite, with fewer calls but a slower average call. Both
+logged ARRIVED; these manual logs do not establish physical acceptance or a
+reliable performance ranking. The report also retains the earlier accepted pair.
+
+Algorithm selection is read once at startup (`astar` by default). Tuning is in
+`ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
+mode uses occupancy corridors and bypass memory without A* fallback. See
+[the active plan](docs/PLAN.md) for the deferred evaluation procedure.
+
+Warehouse movement now uses gradual normal acceleration and braking. `speed`
+is a ceiling, default 0.4 m/s and maximum 2 m/s; try
+`bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true`.
+Short legs and delayed updates can keep actual speed lower. Emergency stops still
+cancel immediately. See [verification](docs/verification.md) for acceptance status.
+
+The yard now has three staggered cargo groups plus a forklift and pallet cargo
+moved into the right corridor. Dashboard maps match the saved scene. The first
+staggered arrangement passed Edit-mode clearance checks; the later right-side
+changes now have one accepted longer-leg heuristic run: 167.494 s loaded duration,
+1.643 m/s peak, zero observed contacts or detachment. See
+[heuristic verification](docs/verification.md#longer-safe-heuristic-legs--2026-12-14).
+Earlier accepted physical and planning-time results use the original obstacle
+arrangement. See
+[layout verification](docs/verification.md#right-side-cargo-relocation--2026-12-14)
+and [manual comparison commands](docs/operations.md#manual-dashboard-comparison).
+
+D* Lite retains grid search costs while repairing changed observed-space edges.
+It shares A*'s local-goal selector and the same loaded-sweep/trajectory safeguards.
+Set `dstar_lite.max_expansions` in `navigation.yaml` (default 4000 queue repairs
+per whole planning call); budget exhaustion holds and resumes the pending goal.
+Startup selection and ROS logic are tested. The first D* Lite ROS/Unity attempt
+exposed a rounded STOP-feedback route-reuse defect; the repair and a fresh run
+passed with zero reported contacts or detachments and a confirmed stopped/empty
+queue. Repeatability and a performance advantage remain unproven. See [verification](docs/verification.md).

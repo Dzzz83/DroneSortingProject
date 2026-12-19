@@ -14,6 +14,7 @@ class PickupSettings:
     approach_clearance: float = 1.4
     lift_clearance: float = 1.0
     arrival_tolerance: float = 0.03
+    grasp_tolerance: float = 0.03
     association_radius: float = 0.25
     stability_tolerance: float = 0.04
     required_observations: int = 3
@@ -107,7 +108,7 @@ class PickupGuidance:
     def transition(self, phase, now, reason=None):
         self.phase, self.phase_started, self.reason = phase, now, reason
 
-    def tick(self, position, now):
+    def update_command(self, position, now):
         if self.phase_started is None:
             self.phase_started = now
         settings = self.settings
@@ -124,6 +125,9 @@ class PickupGuidance:
             if self.observation_valid and self.last_seen is not None and now - self.last_seen <= settings.maximum_age and self.stable_count >= settings.required_observations:
                 self.transition("APPROACH", now)
         elif self.phase in ("APPROACH", "DESCEND"):
+            if self.center is None:
+                self.transition("FAILED", now, "missing_package_center")
+                return {"target": target, "speed": speed, "action": action, "phase": self.phase, "reason": self.reason}
             fresh = self.observation_valid and self.last_seen is not None and now - self.last_seen <= settings.maximum_age
             if not fresh:
                 if self.last_seen is None or now - self.last_seen > settings.loss_timeout:
@@ -139,10 +143,13 @@ class PickupGuidance:
                             self.transition("DESCEND", now)
                 else:
                     target, speed = root, settings.descent_speed
-                    if distance(position, target) <= settings.arrival_tolerance:
+                    if distance(position, target) <= settings.grasp_tolerance:
                         self.transition("WAIT_FOR_PICKUP", now)
                         action = "PICKUP"
         elif self.phase == "LIFT":
+            if self.center is None:
+                self.transition("FAILED", now, "missing_package_center")
+                return {"target": target, "speed": speed, "action": action, "phase": self.phase, "reason": self.reason}
             target = (self.center[0], self.center[1], self.center[2] + settings.mount_offset + settings.lift_clearance)
             speed = settings.lift_speed
             if distance(position, target) <= settings.arrival_tolerance:

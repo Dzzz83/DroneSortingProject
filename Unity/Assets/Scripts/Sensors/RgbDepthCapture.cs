@@ -60,8 +60,11 @@ public sealed class RgbDepthCapture : IDisposable
         }
     }
 
-    public RgbDepthFrame Capture()
+    /// <summary>Call from a RenderedCaptureScheduler acquisition, after preparation.</summary>
+    public RgbDepthFrame Capture(bool includeRgb = true)
     {
+        if (!RenderedCaptureScheduler.IsAcquiring)
+            throw new InvalidOperationException("Queue rendered acquisition through RenderedCaptureScheduler.");
         if (disposed)
             throw new ObjectDisposedException(nameof(RgbDepthCapture));
         if (sensor.ImageWidth != rgbTarget.width || sensor.ImageHeight != rgbTarget.height)
@@ -83,11 +86,11 @@ public sealed class RgbDepthCapture : IDisposable
             if (!depthPass.DidExecute)
                 throw new InvalidOperationException("HDRP did not execute the sensor depth pass. Check Custom Pass frame settings.");
 
-            ReadTarget(rgbTarget, rgbReadback);
+            if (includeRgb) ReadTarget(rgbTarget, rgbReadback);
             ReadTarget(depthTarget, depthReadback);
-            byte[] rgbBottomUp = rgbReadback.GetRawTextureData<byte>().ToArray();
+            byte[] rgbBottomUp = includeRgb ? rgbReadback.GetRawTextureData<byte>().ToArray() : null;
             float[] depthBottomUp = depthReadback.GetRawTextureData<float>().ToArray();
-            byte[] rgbTopDown = new byte[rgbBottomUp.Length];
+            byte[] rgbTopDown = includeRgb ? new byte[rgbBottomUp.Length] : null;
             float[] depthTopDown = new float[depthBottomUp.Length];
 
             // Unity readback starts at the bottom-left; ROS images start at top-left.
@@ -97,10 +100,12 @@ public sealed class RgbDepthCapture : IDisposable
             {
                 int sourceOffset = (height - 1 - row) * width;
                 int outputOffset = row * width;
-                Array.Copy(rgbBottomUp, sourceOffset * 3, rgbTopDown, outputOffset * 3, width * 3);
+                if (includeRgb)
+                    Array.Copy(rgbBottomUp, sourceOffset * 3, rgbTopDown, outputOffset * 3, width * 3);
                 for (int column = 0; column < width; column++)
                 {
                     float depth = depthBottomUp[sourceOffset + column];
+                    // Package localization retains NaN for every invalid/no-surface return.
                     depthTopDown[outputOffset + column] =
                         depth >= minimumDepth && depth <= maximumDepth ? depth : float.NaN;
                 }

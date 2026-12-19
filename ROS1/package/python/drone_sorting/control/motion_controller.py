@@ -1,379 +1,428 @@
-"""Apply mission position targets at 20 Hz with warehouse obstacle avoidance."""
-
+"""Single movement publisher for occupancy-based kinematic warehouse navigation."""
 import json
 import math
-
+import threading
+import time
+from types import SimpleNamespace
 import rospy
-from geometry_msgs.msg import Point
-from std_msgs.msg import Float32, Float32MultiArray, String
+from std_msgs.msg import String, Bool
+from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
+from drone_sorting.control.axial_motion import axial_direction
+from drone_sorting.control.speed_profile import next_segment
+from drone_sorting.control.path_approval import PathApproval
+from drone_sorting.control.trajectory_execution import TrajectoryExecution
+from drone_sorting.interfaces.movement_request import MovementRequest
 from drone_sorting.interfaces import ros_topics
-
+from drone_sorting.interfaces.parameters import read_bool, read_float, read_float_list
+from drone_sorting.interfaces.run_observation import RunObservation
+from drone_sorting.mapping.occupancy import OccupancyMap
+from drone_sorting.mapping.clearance import ObservedClearance
+from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
+from drone_sorting.mapping.local_goals import LocalGoalPlanner
+from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
+from drone_sorting.mapping.dstar_lite import DStarLite
 
 class MotionController:
+
     def __init__(self):
-        self.speed = float(rospy.get_param("~speed", 2.0))
-        if not math.isfinite(self.speed) or self.speed <= 0:
-            raise ValueError("Motion speed must be finite and positive")
-        self.maximum_speed = self.speed
-        self.enable_dynamic_speed = rospy.get_param("~enable_dynamic_speed", False)
-        self.update_rate = 20.0
-        # Bound outstanding movement while waiting for Unity's slower position feedback.
-        self.maximum_command_lead = float(rospy.get_param("~maximum_command_lead", 0.25))
-        if not math.isfinite(self.maximum_command_lead) or self.maximum_command_lead <= 0:
-            raise ValueError("maximum_command_lead must be finite and positive")
-        self.position_timeout = float(rospy.get_param("~position_timeout", 0.0))
-        self.target_timeout = float(rospy.get_param("~target_timeout", 0.0))
-        self.speed_timeout = float(rospy.get_param("~speed_timeout", 0.0))
+        self.algorithm = rospy.get_param('~algorithm', 'astar')
+        if self.algorithm not in ('astar', 'heuristic', 'dstar_lite'):
+            raise ValueError('algorithm must be astar, heuristic or dstar_lite')
+        self.tuning = {}
+        self.dstar_max_expansions = 4000
+        if self.algorithm == 'heuristic':
+            defaults = dict(step_m=.25, opening_m=.5, divergence_m=2.5, recovery_s=30., maximum_recoveries=4)
+            self.tuning = rospy.get_param('~heuristic', defaults)
+            if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
+                raise ValueError('Invalid heuristic tuning keys')
+            for key, value in self.tuning.items():
+                if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                    raise ValueError('Invalid heuristic tuning: ' + key)
+            if not .025 <= self.tuning['step_m'] <= .5 or not .25 <= self.tuning['opening_m'] <= 2:
+                raise ValueError('Heuristic step/opening exceeds local coverage')
+            if self.tuning['recovery_s'] * self.tuning['maximum_recoveries'] > 300:
+                raise ValueError('Heuristic recovery budget exceeds 300 active seconds')
+            if type(self.tuning['maximum_recoveries']) is not int:
+                raise ValueError('maximum_recoveries must be an integer')
+        if self.algorithm == 'dstar_lite':
+            self.tuning = rospy.get_param('~dstar_lite', dict(max_expansions=4000))
+            if (not isinstance(self.tuning, dict) or set(self.tuning) != {'max_expansions'}
+                    or type(self.tuning['max_expansions']) is not int
+                    or self.tuning['max_expansions'] <= 0):
+                raise ValueError('Invalid D* Lite tuning: max_expansions must be a positive integer')
+            self.dstar_max_expansions = int(self.tuning['max_expansions'])
+        rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
+        self.envelope = None
+        self.map = OccupancyMap()
+        self.execution = TrajectoryExecution()
+        destination = read_float_list('destination', [34.0, 119.5, 2.8])
+        if destination is None:
+            raise ValueError('Destination is required')
+        self.goal = tuple(destination)
+        self.run_observation = RunObservation('navigation', self.goal, avoidance_mode='occupancy')
+        self.speed = read_float('speed', 0.4)
+        if (
+            len(self.goal) != 3
+            or not all((math.isfinite(v) for v in self.goal))
+            or (not math.isfinite(self.speed))
+            or (not 0 < self.speed <= 2.0)
+        ):
+            raise ValueError('Invalid navigation goal or speed')
+        self.motion_profile = rospy.get_param('~motion_profile', 'constant')
+        if self.motion_profile not in ('constant', 'ramped'):
+            raise ValueError('Invalid motion profile')
+        self.loaded_trial = read_bool('loaded_navigation', True)
+        self.pending = None
+        self.lock = threading.Lock()
+        self.course = None
+        self.request = None
+        self.command = None
+        self.planner = None
+        self.geometry = None
+        self.assembly = None
+        self.epoch = None
+        self.last_plan = -math.inf
+        self.planning_seconds = None
+        self.planning_calls = 0
+        self.planning_total_seconds = 0.0
+        self.planning_maximum_seconds = 0.0
+        self.planning_results = dict(READY=0, HOLD=0, FAILED=0)
+        self.planner_stats = None
+        self.route = ()
+        self.started = time.monotonic()
+        self.terminal = None
+        self.publisher = rospy.Publisher(ros_topics.APPROVED_TRAJECTORY, String, queue_size=8, tcp_nodelay=True)
+        self.status = rospy.Publisher(ros_topics.NAVIGATION_STATUS, String, queue_size=1)
+        self.camera = rospy.Publisher(ros_topics.PACKAGE_CAMERA_ENABLED, Bool, queue_size=1, latch=True)
+        self.camera.publish(Bool(not self.loaded_trial))
+        rospy.Subscriber(ros_topics.OCCUPANCY, String, self.receive_grid, queue_size=1, buff_size=1024 * 1024)
+        rospy.Subscriber(ros_topics.TRAJECTORY_STATUS, String, self.receive_feedback, queue_size=1, tcp_nodelay=True)
+        rospy.Subscriber(ros_topics.COURSE_OBSERVATIONS, String, self.receive_course, queue_size=1)
+        rospy.Subscriber(ros_topics.MOVEMENT_REQUEST, String, self.receive_request, queue_size=1)
 
-        for name in ("position_timeout", "target_timeout", "speed_timeout"):
-            value = getattr(self, name)
-            if not math.isfinite(value) or value < 0:
-                raise ValueError(name + " must be finite and nonnegative")
+    def receive_grid(self, message):
+        with self.lock:
+            self.pending = message.data
 
-        self.position_received = None
-        self.target_received = None
-        self.speed_received = None
-        if self.enable_dynamic_speed:
-            self.speed = 0.0
+    def receive_feedback(self, message):
+        with self.lock:
+            self.execution.receive_status(message.data, rospy.get_time(), session=self.map.session)
 
-        self.enable_obstacle_avoidance = rospy.get_param(
-            "~enable_obstacle_avoidance",
-            True,
+    def receive_course(self, message):
+        try:
+            data = json.loads(message.data)
+            if (
+                type(data['reset_sequence']) is not int
+                or type(data['package_attached']) is not bool
+                or type(data['collision_observed']) is not bool
+            ):
+                raise ValueError('Invalid course feedback')
+            with self.lock:
+                self.course = (data, rospy.get_time())
+                self.run_observation.bind(data)
+        except (ValueError, KeyError, TypeError):
+            with self.lock:
+                self.course = None
+
+    def receive_request(self, message):
+        try:
+            request = MovementRequest.decode(message.data, rospy.get_time(), 1.0)
+            with self.lock:
+                if self.request is None or request.issued_time >= self.request.issued_time:
+                    self.request = request
+        except ValueError:
+            with self.lock:
+                self.request = None
+
+    def send(self, payload):
+        if payload:
+            data = json.loads(payload)
+            data['session'] = self.map.session
+            self.publisher.publish(String(json.dumps(data)))
+
+    def hold(self, now, reason):
+        self.send(self.execution.request_stop(self.map.reset_sequence, now))
+        return reason
+
+    def update(self, now=None):
+        with self.lock:
+            self.live_update = now is None
+            try:
+                reason = self._update(rospy.get_time() if now is None else now)
+                if self.motion_profile == 'ramped':
+                    issued = reason == 'MOVING'
+                    for _ in range(7):
+                        if reason != 'MOVING':
+                            break
+                        reason = self._update(rospy.get_time() if now is None else now)
+                    if issued and reason == 'waiting_for_queue':
+                        reason = 'MOVING'
+                if isinstance(self.planner, HeuristicPlanner) and reason not in (
+                    'MOVING', 'waiting_for_queue', 'heuristic_sides_blocked'
+                ):
+                    self.planner.pause()
+                return reason
+            except (ValueError, KeyError, TypeError, OverflowError) as error:
+                self.route = ()
+                return self.hold(rospy.get_time() if now is None else now, 'invalid_input: ' + str(error))
+
+    def _update(self, now):
+        if self.pending is not None:
+            payload, self.pending = (self.pending, None)
+            try:
+                self.map.ingest(json.loads(payload), now)
+            except (ValueError, KeyError, TypeError, OverflowError):
+                self.map.current = None
+                raise
+        if not self.map.fresh(now):
+            return self.hold(now, 'occupancy_unavailable')
+        epoch = (self.map.session, self.map.reset_sequence)
+        if self.epoch != epoch:
+            if self.epoch is not None:
+                self.terminal = 'course_reset'
+            self.epoch = epoch
+            if self.algorithm == 'dstar_lite' and isinstance(self.planner, LocalGoalPlanner):
+                self.planner.reset('session_or_reset_changed')
+                self.planner_stats = None
+            self.execution.reset(self.map.reset_sequence)
+            self.command = None
+            self.route = ()
+        assembly = (self.map.loaded, self.map.boxes)
+        if self.assembly != assembly:
+            changed = self.assembly is not None
+            self.assembly = assembly
+            self.route = ()
+            self.last_plan = -math.inf
+            if isinstance(self.planner, HeuristicPlanner):
+                self.planner.reset()
+            elif self.algorithm == 'dstar_lite' and self.planner is not None:
+                self.planner.reset('assembly_changed')
+                self.planner_stats = None
+            if changed:
+                # Retire commands approved for the previous load before replanning.
+                self.send(self.execution.request_stop(self.map.reset_sequence, now, force=True))
+                return 'assembly_changed'
+        if self.course is None:
+            return self.hold(now, 'course_unavailable')
+        course, received = self.course
+        if (
+            not 0 <= now - received <= 0.5
+            or course['unity_session_id'] != self.map.session
+            or course['reset_sequence'] != self.map.reset_sequence
+            or course['collision_observed']
+        ):
+            return self.hold(now, 'course_invalid_or_contact')
+        if self.loaded_trial and (not course['package_attached'] or not self.map.loaded):
+            return self.hold(now, 'package_not_attached')
+        readiness = self.execution.check_readiness(self.map.reset_sequence, now)
+        self.send(readiness.stop_message)
+        if readiness.confirmed_stop_position is not None:
+            self.command = readiness.confirmed_stop_position
+            self.route = ()
+            self.last_plan = -math.inf
+        if not readiness.is_ready or self.command is None:
+            return 'awaiting_confirmed_stop'
+        feedback = self.execution.status
+        if feedback is None:
+            return self.hold(now, 'feedback_unavailable')
+        if self.motion_profile == 'ramped' and feedback.get('supported_profile') != 'linear_speed_v1':
+            return self.hold(now, 'speed_profile_unavailable')
+        physical = tuple((feedback['position'][axis] for axis in 'xyz'))
+        if self.terminal:
+            return self.hold(now, self.terminal)
+        if time.monotonic() - self.started > 600:
+            self.terminal = 'timeout'
+            return self.hold(now, self.terminal)
+        target = self.goal
+        if not self.loaded_trial:
+            request = self.request
+            if (
+                request is None
+                or not 0 <= now - request.issued_time <= 0.5
+                or request.reset_sequence != self.map.reset_sequence
+            ):
+                return self.hold(now, 'mission_request_unavailable')
+            if request.mode == 'HOLD' or request.speed == 0:
+                return self.hold(now, 'mission_hold')
+            if request.requires_package and (not self.map.loaded):
+                return self.hold(now, 'required_package_missing')
+            target = request.target
+        if (math.dist(physical, target) < 0.025 and math.dist(self.command, target) < 0.025
+                and (self.motion_profile == 'constant' or (
+                    self.execution.profile_speed < .001 and feedback.get('actual_speed', 0.) < .001))):
+            if feedback['stopped'] and feedback.get('queued_segments') == 0:
+                if self.loaded_trial:
+                    self.terminal = 'ARRIVED'
+                return 'ARRIVED'
+            return self.hold(now, 'stopping_at_goal')
+        if self.geometry != self.map.boxes:
+            self.geometry = self.map.boxes
+            boxes = self.map.boxes
+            envelope = VehicleEnvelope(
+                max((max(abs(b[0]), abs(b[3])) for b in boxes)) + 0.25,
+                max((max(abs(b[1]), abs(b[4])) for b in boxes)) + 0.25,
+                max((-b[2] for b in boxes)) + 0.25,
+                max((b[5] for b in boxes)) + 0.25,
+            )
+            self.envelope = envelope
+            if self.algorithm == 'heuristic':
+                self.planner = HeuristicPlanner(self.map, envelope, self.tuning)
+            elif self.algorithm == 'dstar_lite':
+                self.planner = LocalGoalPlanner(
+                    DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
+            else:
+                self.planner = LocalGoalPlanner(LocalPlanner(self.map, envelope, axial_only=True), radius=4.0)
+            self.route = ()
+        if self.planner is None:
+            return self.hold(now, 'geometry_unavailable')
+        # Preserve the applied float32 altitude for fixed-height axial connectors.
+        if abs(self.command[2] - target[2]) < 1e-5:
+            goal = (target[0], target[1], self.command[2])
+        else:
+            goal = (self.command[0], self.command[1], target[2])
+        if isinstance(self.planner, HeuristicPlanner):
+            self.planner.observe(physical, target, time.monotonic())
+        # Finish a profiled leg before choosing a different route. Replacing
+        # its endpoint mid-ramp can remove the distance reserved for braking.
+        # Each issued piece still needs a fresh full stopping-sweep approval.
+        if not self.route or (self.motion_profile == 'constant' and now - self.last_plan >= 0.3):
+            memory = self.map.current if isinstance(self.planner, HeuristicPlanner) else self.map.memory()
+            if goal[:2] == self.command[:2] and goal[2] != self.command[2]:
+                route = (self.command, goal)
+            else:
+                planning_started = time.perf_counter()
+                result = self.planner.plan(self.command, goal, now, memory)
+                self.planning_seconds = time.perf_counter() - planning_started
+                # Count completed planner calls, not repeated status publications.
+                # Logging and aggregation stay outside the timed planner boundary.
+                self.planning_calls += 1
+                self.planning_total_seconds += self.planning_seconds
+                self.planning_maximum_seconds = max(self.planning_maximum_seconds, self.planning_seconds)
+                self.planning_results[result.state] += 1
+                if isinstance(self.planner, LocalGoalPlanner) and isinstance(self.planner.planner, DStarLite):
+                    self.planner_stats = dict(self.planner.planner.stats)
+                rospy.loginfo('Planning call: %s', json.dumps(dict(
+                    call=self.planning_calls, algorithm=self.algorithm,
+                    seconds=self.planning_seconds, state=result.state, reason=result.reason,
+                )))
+                if result.state == 'FAILED':
+                    self.terminal = result.reason
+                if result.state != 'READY':
+                    return self.hold(now, result.reason)
+                route = result.path
+            self.route = route
+            self.last_plan = now
+        route = self.route
+        while len(route) > 1 and (self.command == route[1] or (
+            len(route) == 2 and math.dist(self.command, route[1]) < 1e-05
+        )):
+            route = route[1:]
+        self.route = route
+        if len(route) < 2:
+            if self.motion_profile == 'ramped' and (
+                feedback.get('remaining_distance', 0.) > 1e-7
+                or math.dist(physical, self.command) > .0002
+            ):
+                return 'waiting_for_queue'
+            return self.hold(now, 'local_goal_reached')
+        endpoint = route[1]
+        direction = axial_direction(self.command, endpoint)
+        if not direction:
+            return self.hold(now, 'non_axial_route')
+        if (self.motion_profile == 'ramped' and self.execution.direction not in (None, direction)):
+            if (feedback.get('remaining_distance', 0.) > 1e-7
+                    or math.dist(physical, self.command) > .0002):
+                return 'waiting_for_queue'
+            return self.hold(now, 'normal_turn_stop')
+        remaining = math.dist(self.command, endpoint)
+        profile = None
+        if self.motion_profile == 'ramped':
+            # Slow if command/feedback latency consumes the bounded lead budget.
+            age = max(0., now - feedback['stamp_ms'] / 1000.)
+            ceiling = min(self.speed, 1.2) if age > .10 else self.speed
+            profile = next_segment(remaining, self.execution.profile_speed, ceiling)
+            distance = profile.distance
+        else:
+            distance = min(0.024, self.speed * 0.08, remaining)
+        next_point = tuple(
+            a + (b - a) * distance / remaining for a, b in zip(self.command, endpoint)
         )
-
-        self.current_position = None
-        self.target_position = None
-        self.command_position = None
-        self.obstacle_distances = None
-
-        self.current_phase = ""
-
-        # Safety distance & 4m minimum gap parameters
-        self.safe_distance = 2.5  # Safety buffer (m) away from walls/shelves
-        self.min_gap_width = 4.0  # Minimum required gap width (m) to pass through
-        self.max_divergence_dist = 2.5  # Max distance drone can stray away from target before ditching wall
-
-        # State memory for wall-following
-        self.bypass_direction = None  # "LEFT" or "RIGHT"
-        self.gap_start_position = None  # Point where current opening started
-        self.closest_target_dist = float("inf")  # Closest distance recorded to target during wall-following
-        self.current_yaw = 0.0  # Heading angle in radians
-
-        self.status_log_interval = 0.5
-        self.last_status_log_time = 0.0
-
-        # Absolute position commands in ROS warehouse coordinates.
-        self.command_publisher = rospy.Publisher(
-            ros_topics.COMMAND_POSITION,
-            Point,
-            queue_size=1 if self.enable_dynamic_speed else 10,
-        )
-
-        rospy.Subscriber(
-            ros_topics.CURRENT_POSITION,
-            Point,
-            self._current_position_callback,
-        )
-
-        rospy.Subscriber(
-            ros_topics.TARGET_POSITION,
-            Point,
-            self._target_position_callback,
-        )
-
-        rospy.Subscriber(ros_topics.PICKUP_TRIAL_STATUS, String, self._phase_callback)
-
-        rospy.Subscriber(
-            ros_topics.OBSTACLE_DISTANCES,
-            Float32MultiArray,
-            self._obstacle_callback,
-        )
-        if self.enable_dynamic_speed:
-            rospy.Subscriber(ros_topics.COMMAND_SPEED, Float32, self._speed_callback)
-
-        rospy.loginfo(
-            "Motion Controller started (obstacle avoidance: %s)",
-            ("ENABLED" if self.enable_obstacle_avoidance else "DISABLED"),
-        )
+        if distance >= remaining - 1e-9:
+            next_point = endpoint
+        # Planning may take time: sample authorization clocks again before issuing.
+        if self.live_update:
+            now = rospy.get_time()
+        if (
+            not self.map.fresh(now)
+            or not 0 <= now - received <= 0.5
+            or (not 0 <= now - feedback['stamp_ms'] / 1000.0 <= 0.5)
+        ):
+            return self.hold(now, 'authorization_inputs_expired_during_planning')
+        current = self.map.current
+        if (
+            current is None
+            or self.map.stamp is None
+            or (self.map.reset_sequence is None)
+        ):
+            return self.hold(now, 'approval_unavailable')
+        view = SimpleNamespace(settings=self.map.settings, bounds=current.bounds)
+        clearance = ObservedClearance(view, self.envelope, current)
+        if not clearance.sweep_free(physical, next_point):
+            self.route = ()
+            return self.hold(now, 'fresh_stopping_sweep_blocked')
+        if profile is not None:
+            braking_distance = max(profile.start_speed, profile.end_speed)**2 / 3.
+            check_distance = min(remaining, distance + braking_distance)
+            slowing_end = tuple(a + (b-a) * check_distance / remaining
+                                for a, b in zip(self.command, endpoint))
+            if not clearance.sweep_free(physical, slowing_end):
+                self.route = ()
+                return self.hold(now, 'normal_slowing_sweep_blocked')
+        # This freshly checked segment, not the remembered route, grants authority.
+        try:
+            if profile is not None:
+                payload = self.execution.prepare_profile(
+                    self.command, physical, next_point, profile, self.speed, now,
+                    PathApproval(now, self.map.stamp, self.map.reset_sequence))
+            else:
+                payload = self.execution.prepare_movement(
+                    self.command, physical, next_point, self.speed, now,
+                    PathApproval(now, self.map.stamp, self.map.reset_sequence), axial=True,
+                )
+        except InsufficientTrajectoryTime:
+            return 'waiting_for_queue'
+        except ValueError:
+            return self.hold(now, 'axis_change_or_stop_required')
+        self.send(payload)
+        self.command = next_point
+        return 'MOVING'
 
     def run(self):
-        rate = rospy.Rate(self.update_rate)
-
+        rate = rospy.Rate(50 if self.motion_profile == 'ramped' else 25)
+        previous = None
         while not rospy.is_shutdown():
-            self._update_command()
+            reason = self.update()
+            if reason != previous:
+                routine = ('MOVING', 'waiting_for_queue')
+                if reason not in routine or previous not in routine:
+                    rospy.loginfo('Navigation: %s', reason)
+                previous = reason
+            stamp = rospy.get_time()
+            stage = 'ARRIVED' if self.terminal == 'ARRIVED' else 'FAILED' if self.terminal else 'NAVIGATING'
+            status = dict(
+                state=stage, reason=reason, stamp=stamp, algorithm=self.algorithm, tuning=self.tuning,
+                speed_ceiling=self.speed, motion_profile=self.motion_profile,
+                target_speed=self.execution.profile_speed,
+                planning_seconds=self.planning_seconds, occupancy_stamp=self.map.stamp,
+                planning_metrics=dict(
+                    calls=self.planning_calls, total_seconds=self.planning_total_seconds,
+                    average_seconds=self.planning_total_seconds / self.planning_calls if self.planning_calls else 0.0,
+                    maximum_seconds=self.planning_maximum_seconds, results=self.planning_results,
+                ),
+                reset_sequence=self.map.reset_sequence, position=self.command, goal=self.goal,
+                run=self.run_observation.snapshot(stage, self.command is not None, stamp),
+            )
+            if self.planner_stats is not None:
+                status['planner_stats'] = self.planner_stats
+            self.status.publish(String(json.dumps(status)))
             rate.sleep()
-
-    def _phase_callback(self, message):
-        try:
-            phase = json.loads(message.data)["phase"]
-            if not isinstance(phase, str):
-                return
-        except (ValueError, KeyError, TypeError):
-            return
-        self.current_phase = phase
-
-    def _current_position_callback(self, message):
-        if not all(math.isfinite(value) for value in (message.x, message.y, message.z)):
-            return
-        self.position_received = rospy.get_time()
-        self.current_position = Point(x=message.x, y=message.y, z=message.z)
-        # Feedback reports an earlier applied command. Replacing the command here
-        # would replay old positions and move the drone backward on every update.
-        if self.command_position is None:
-            self.command_position = Point(x=message.x, y=message.y, z=message.z)
-
-    def _target_position_callback(self, message):
-        if not all(math.isfinite(value) for value in (message.x, message.y, message.z)):
-            return
-
-        self.target_received = rospy.get_time()
-        incoming = Point(x=message.x, y=message.y, z=message.z)
-
-        # Reset bypass memory on new target goal
-        if self.target_position is None or (
-            abs(self.target_position.x - incoming.x) > 0.1 or abs(self.target_position.y - incoming.y) > 0.1
-        ):
-            self.bypass_direction = None
-            self.gap_start_position = None
-            self.closest_target_dist = float("inf")
-
-        self.target_position = incoming
-
-    def _obstacle_callback(self, message):
-        if len(message.data) < 7:
-            return
-        self.obstacle_distances = tuple(message.data[:7])
-
-    def _speed_callback(self, message):
-        if not math.isfinite(message.data) or not 0 <= message.data <= self.maximum_speed:
-            self.speed = 0.0
-            self.speed_received = None
-            return
-        self.speed = message.data
-        self.speed_received = rospy.get_time()
-
-    def _parse_lateral_sensors(self):
-        # Unity publishes front, upper-front, lower-front, left, right, up, down.
-        sensors = {name: -1.0 for name in ("F", "L", "R")}
-        if self.obstacle_distances:
-            sensors.update(F=self.obstacle_distances[0], L=self.obstacle_distances[3],
-                           R=self.obstacle_distances[4])
-        return sensors
-
-    def _choose_avoidance_action(self):
-        """Wall-following avoidance with RIGHT priority and Target-Distance progress check."""
-        if not self.obstacle_distances:
-            self.bypass_direction = None
-            self.gap_start_position = None
-            return "FORWARD"
-
-        sensors = self._parse_lateral_sensors()
-        front = sensors["F"]
-        right = sensors["R"]
-
-        def is_blocked(dist, threshold):
-            return 0.0 <= dist <= threshold
-
-        # Current 2D distance to target
-        dx_t = self.target_position.x - self.command_position.x
-        dy_t = self.target_position.y - self.command_position.y
-        curr_target_dist = math.sqrt(dx_t * dx_t + dy_t * dy_t)
-
-        # Continue a bypass until a usable opening or excessive divergence.
-        if self.bypass_direction is not None:
-            # Update closest distance record
-            if curr_target_dist < self.closest_target_dist:
-                self.closest_target_dist = curr_target_dist
-
-            # Leave the wall when following it stops making progress.
-            if curr_target_dist > self.closest_target_dist + self.max_divergence_dist:
-                rospy.loginfo("Ditching wall-following: Heading further away from target!")
-                self.bypass_direction = None
-                self.gap_start_position = None
-                self.closest_target_dist = float("inf")
-                return "FORWARD"
-
-            # Check if front is clear
-            if not (is_blocked(front, self.safe_distance)):
-                if self.gap_start_position is None:
-                    self.gap_start_position = Point(
-                        x=self.command_position.x,
-                        y=self.command_position.y,
-                        z=self.command_position.z,
-                    )
-                    return self.bypass_direction
-
-                dx_g = self.command_position.x - self.gap_start_position.x
-                dy_g = self.command_position.y - self.gap_start_position.y
-                gap_traveled = math.sqrt(dx_g * dx_g + dy_g * dy_g)
-
-                if gap_traveled < self.min_gap_width:
-                    return self.bypass_direction
-
-                self.bypass_direction = None
-                self.gap_start_position = None
-                self.closest_target_dist = float("inf")
-                return "FORWARD"
-
-            self.gap_start_position = None
-            return self.bypass_direction
-
-        # Prefer the right side when starting a bypass.
-        if is_blocked(front, self.safe_distance):
-            right_blocked = is_blocked(right, self.safe_distance)
-
-            # Turn RIGHT by default unless right side is blocked
-            if not right_blocked:
-                self.bypass_direction = "RIGHT"
-            else:
-                self.bypass_direction = "LEFT"
-
-            self.closest_target_dist = curr_target_dist
-            self.gap_start_position = None
-            return self.bypass_direction
-
-        return "FORWARD"
-
-    @staticmethod
-    def _feedback_expired(received, timeout, now):
-        return timeout > 0 and (received is None or not 0 <= now - received <= timeout)
-
-    def _within_feedback_limit(self, point):
-        observed = self.current_position
-        lead = math.dist((point.x, point.y, point.z), (observed.x, observed.y, observed.z))
-        return lead <= self.maximum_command_lead + 1e-9
-
-    def _update_command(self):
-        if self.command_position is None or self.target_position is None:
-            return
-
-        now = rospy.get_time()
-        if (self._feedback_expired(self.position_received, self.position_timeout, now)
-                or self._feedback_expired(self.target_received, self.target_timeout, now)):
-            return
-        if self.enable_dynamic_speed and (self.speed_received is None
-                or self._feedback_expired(self.speed_received, self.speed_timeout, now)):
-            return
-        # Unity holds its last applied position. Do not publish lagging feedback
-        # as a hold command, which could move the drone backward.
-        if self.speed == 0:
-            return
-        if not self._within_feedback_limit(self.command_position):
-            self._log_status("WAIT_FOR_FEEDBACK")
-            return
-
-        dx = self.target_position.x - self.command_position.x
-        dy = self.target_position.y - self.command_position.y
-        dz = self.target_position.z - self.command_position.z
-        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-
-        if distance <= 0.01:
-            self._publish_commands(self.command_position)
-            return
-
-        target_direction = (dx / distance, dy / distance, dz / distance)
-
-        # Bypass avoidance during vertical ground phases
-        is_vertical_phase = any(
-            p in self.current_phase for p in ("DESCEND", "LIFT", "WAIT", "APPROACH", "REFINE", "LOWER")
-        )
-
-        if self.enable_obstacle_avoidance and not is_vertical_phase:
-            decision = self._choose_avoidance_action()
-        else:
-            decision = "FORWARD"
-
-        movement = self._movement_direction(decision, target_direction)
-
-        if movement is None:
-            self._publish_commands(self.command_position)
-            self._log_status(decision)
-            return
-
-        step = self.speed / self.update_rate
-        if decision == "FORWARD":
-            step = min(step, distance)
-
-        move_x, move_y, move_z = movement
-        next_position = Point(self.command_position.x + move_x * step,
-                              self.command_position.y + move_y * step,
-                              self.command_position.z + move_z * step)
-        if not self._within_feedback_limit(next_position):
-            self._log_status("WAIT_FOR_FEEDBACK")
-            return
-        self.command_position = next_position
-
-        # Update yaw orientation to face active movement direction
-        if math.sqrt(move_x * move_x + move_y * move_y) > 0.001:
-            self.current_yaw = math.atan2(move_y, move_x)
-
-        self._publish_commands(self.command_position)
-        self._log_status(decision)
-
-    def _movement_direction(self, decision, target_direction):
-        if decision == "FORWARD":
-            return target_direction
-
-        tx, ty = target_direction[0], target_direction[1]
-        length = math.sqrt(tx * tx + ty * ty)
-        if length < 0.001:
-            return target_direction
-
-        tx, ty = tx / length, ty / length
-
-        # Base tangent vector
-        if decision == "RIGHT":
-            base_x, base_y = ty, -tx
-        else: # LEFT
-            base_x, base_y = -ty, tx
-
-        # Bias lateral movement away from measured obstacles.
-        sensors = self._parse_lateral_sensors()
-        repulsion_x, repulsion_y = 0.0, 0.0
-
-        # Sensor directional vectors relative to target vector
-        sensor_directions = {
-            "F": (-tx, -ty),
-            "R": (-ty, tx),
-            "L": (ty, -tx),
-        }
-
-        for key, (dir_x, dir_y) in sensor_directions.items():
-            dist = sensors[key]
-            if 0.0 <= dist < self.safe_distance:
-                push = (self.safe_distance - dist) / self.safe_distance
-                repulsion_x += dir_x * push * 1.5
-                repulsion_y += dir_y * push * 1.5
-
-        move_x = base_x + repulsion_x
-        move_y = base_y + repulsion_y
-
-        norm = math.sqrt(move_x * move_x + move_y * move_y)
-        if norm > 0.001:
-            return (move_x / norm, move_y / norm, 0.0)
-
-        return target_direction
-
-    def _publish_commands(self, point_msg):
-        """Publish the absolute ROS position consumed by Unity."""
-        self.command_publisher.publish(point_msg)
-
-    def _log_status(self, decision):
-        now = rospy.get_time()
-        if now - self.last_status_log_time < self.status_log_interval:
-            return
-        self.last_status_log_time = now
-
-        if self.current_position is None or self.target_position is None or self.command_position is None:
-            return
-
-        yaw_deg = math.degrees(self.current_yaw)
-        status = (
-            f"\n--- DRONE MOTION ---"
-            f"\nTarget : x={self.target_position.x:.2f}, y={self.target_position.y:.2f}, z={self.target_position.z:.2f}"
-            f"\nPhase  : {self.current_phase if self.current_phase else 'N/A'}"
-            f"\nAction : {decision} (Latched: {self.bypass_direction})"
-            f"\nHdng   : {yaw_deg:.1f}°"
-            f"\nPos    : x={self.command_position.x:.2f}, y={self.command_position.y:.2f}, z={self.command_position.z:.2f}\n"
-        )
-        rospy.loginfo(status)

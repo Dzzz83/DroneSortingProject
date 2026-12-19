@@ -21,18 +21,20 @@ public static class WarehouseSetup
 
         EnsureComponent<DroneCommandSubscriber>(drone);
         EnsureComponent<DroneStatePublisher>(drone);
-        EnsureComponent<DroneObstacleSensorPublisher>(drone);
+        if (drone.GetComponent<WarehouseCourse>() != null)
+            EnsureComponent<DroneTelemetryPublisher>(drone);
         EnsureComponent<PackageActionBridge>(drone);
         DroneRgbCamera.EnsureOnDrone(drone);
         EnsureComponent<DroneCameraPublisher>(drone);
-
-        Rigidbody body = drone.GetComponent<Rigidbody>();
-
-        if (body != null)
+        EnsureComponent<LocalOccupancyPublisher>(drone);
+        if (drone.transform.Find("Rotor swept region") == null)
         {
-            body.isKinematic = true;
-            body.useGravity = false;
+            VehicleGeometry.AddRotorRegions(drone.transform);
+            VehicleGeometry.AddFittingRegions(drone.transform, drone.GetComponent<PackageHandling>());
         }
+        Rigidbody body = drone.GetComponent<Rigidbody>();
+        body.isKinematic = true;
+        body.useGravity = false;
     }
 
     public static void ConfigureSpectatorCamera(Transform drone)

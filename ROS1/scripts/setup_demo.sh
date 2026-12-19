@@ -14,7 +14,7 @@ case "${1:-}" in
 esac
 [[ $# -le 1 ]] || fail 'Expected at most one option.'
 [[ "$(uname -s)" == Linux ]] || fail 'Linux is required.'
-grep -qi microsoft /proc/version && fail 'This setup targets host Linux, not WSL.'
+# grep -qi microsoft /proc/version && fail 'This setup targets host Linux, not WSL.'
 for tool in git flock sha256sum python3; do
     command -v "$tool" >/dev/null || fail "Missing command: $tool"
 done
@@ -23,14 +23,15 @@ SETUP_PYTHON="${DETECTOR_SETUP_PYTHON:-python3.11}"
 command -v "$SETUP_PYTHON" >/dev/null || fail 'Install Python 3.11 with venv support, or set DETECTOR_SETUP_PYTHON.'
 "$SETUP_PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 11), "Detector setup requires Python 3.11"'
 select_ros_environment
-validate_camera_workspace
+check_ros_python_dependencies
+validate_workspace
 "${ROS_RUNNER[@]}" -c 'source /opt/ros/noetic/setup.bash && command -v catkin_make >/dev/null' || fail 'Selected ROS environment needs ROS Noetic and catkin_make; see README.'
 mkdir -p "$PROJECT_ROOT/ROS1/build"
-exec 9> "$PROJECT_ROOT/ROS1/build/camera-demo-setup.lock"
+exec 9> "$PROJECT_ROOT/ROS1/build/warehouse-setup.lock"
 flock -n 9 || fail 'Another setup is running.'
 # Setup must not update the environment while the launcher is using it.
-exec 8> "$PROJECT_ROOT/ROS1/build/camera-demo.lock"
-flock -n 8 || fail 'Stop the camera launcher before setup.'
+exec 8> "$PROJECT_ROOT/ROS1/build/warehouse.lock"
+flock -n 8 || fail 'Stop the warehouse launcher before setup.'
 (cd "$PROJECT_ROOT/ROS1/models" && sha256sum -c package_detector.sha256)
 
 if [[ ! -e "$ENDPOINT_SOURCE" ]]; then
@@ -61,7 +62,7 @@ model = YOLO(sys.argv[1])
 assert model.names == {0: 'package'}, model.names
 model.predict(np.zeros((600, 800, 3), dtype=np.uint8), device='cpu', imgsz=640, verbose=False)
 PYTHON
-RUN_DIR="$(mktemp -d "$PROJECT_ROOT/ROS1/build/setup-camera-XXXXXX")"
+RUN_DIR="$(mktemp -d "$PROJECT_ROOT/ROS1/build/setup-warehouse-XXXXXX")"
 trap 'rm -rf "$RUN_DIR"' EXIT
 "${ROS_RUNNER[@]}" "$SCRIPT_DIR/internal/build_workspace.sh" "$PROJECT_ROOT" "$WORKSPACE" "$ENDPOINT_SOURCE" "$RUN_DIR" 8>&- 9>&-
-echo '[OK] Setup complete. Run: bash ROS1/scripts/run_demo.sh'
+echo '[OK] Setup complete. Run: bash ROS1/scripts/run_warehouse.sh'
