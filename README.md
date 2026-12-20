@@ -234,3 +234,8 @@ wall the wrong way. It reports a stall after 30 simulated seconds of continuous 
 within 0.5 m of its anchor. For the PR author’s four recorded PPO runs see
 [verification](docs/verification.md#ppo-steering-live-runs--2026-12-19). `Training/ppo_avoidance/fly_course.py`
 is a historical simulator. Its feedback lacks the current constant-chain handshake and simulation clock. Use the [ROS/Unity speed runner](docs/operations.md#automated-speed-trials) for validation.
+
+The [PPO refactor record](docs/verification.md#ppo-refactor-checkpoint-1)
+documents the Round 6 baseline, seeded replay and loaded smoke checks.
+See [planner architecture](docs/architecture.md)
+for policy encoding, navigation state and training responsibilities.

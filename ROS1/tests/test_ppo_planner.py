@@ -35,7 +35,7 @@ from drone_sorting.control.path_approval import PathApproval  # noqa: E402
 from drone_sorting.control.trajectory_execution import TrajectoryExecution  # noqa: E402
 from drone_sorting.mapping.local_planner import VehicleEnvelope  # noqa: E402
 from drone_sorting.mapping.occupancy import OccupancyMap  # noqa: E402
-from drone_sorting.mapping import ppo_planner  # noqa: E402
+from drone_sorting.mapping import ppo_planner, ppo_policy  # noqa: E402
 from drone_sorting.mapping.clearance import ObservedClearance  # noqa: E402
 from drone_sorting.mapping.ppo_planner import PpoPlanner, free_travel, observation  # noqa: E402
 
@@ -76,7 +76,7 @@ class TravelSensorTests(unittest.TestCase):
         points = np.vstack((points, np.round(points * 4) / 4, np.round(points * 4) / 4 + (.05, .15, .1)))
         expected = [clearance.volume_free(tuple(p)) for p in points.tolist()]
         self.assertGreater(sum(expected), 100)
-        self.assertEqual(ppo_planner.volumes_free(clearance, points).tolist(), expected)
+        self.assertEqual(ppo_policy.volumes_free(clearance, points).tolist(), expected)
 
     def test_front_wall_and_clockwise_order(self):
         # Wall cells start at x = 6.0; the .35 m box may travel from x = 4.5 to 5.65.
@@ -137,13 +137,13 @@ class OnnxPolicyTests(unittest.TestCase):
 
 
     def test_unreadable_model_reports_load_failure(self):
-        with patch.object(ppo_planner, 'import_module') as runtime:
+        with patch.object(ppo_policy, 'import_module') as runtime:
             runtime.return_value.InferenceSession.side_effect = RuntimeError('missing file')
             with self.assertRaisesRegex(ValueError, 'Cannot load PPO model'):
                 ppo_planner.OnnxPolicy('missing.onnx')
 
     def test_rejects_missing_turn_output_and_nonfinite_turn(self):
-        with patch.object(ppo_planner, 'import_module') as runtime:
+        with patch.object(ppo_policy, 'import_module') as runtime:
             session = runtime.return_value.InferenceSession.return_value
             session.get_inputs.return_value = [types.SimpleNamespace(name='obs_0', shape=[1, 39])]
             session.get_outputs.return_value = []
@@ -154,6 +154,22 @@ class OnnxPolicyTests(unittest.TestCase):
             session.run.return_value = [np.array([[np.nan]])]
             policy = ppo_planner.OnnxPolicy('model.onnx')
             with self.assertRaisesRegex(ValueError, 'Invalid PPO turn'):
+                policy(np.zeros(39))
+
+    def test_rejects_invalid_output_shapes_and_infinite_actions(self):
+        with patch.object(ppo_policy, 'import_module') as runtime:
+            session = runtime.return_value.InferenceSession.return_value
+            session.get_inputs.return_value = [types.SimpleNamespace(name='obs_0', shape=[1, 39])]
+            session.get_outputs.return_value = [
+                types.SimpleNamespace(name='deterministic_continuous_actions', shape=[1, 1])]
+            policy = ppo_planner.OnnxPolicy('model.onnx')
+            for action in (np.array([.5]), np.array([[.5, .2]]), np.array([[np.inf]])):
+                with self.subTest(action=action):
+                    session.run.return_value = [action]
+                    with self.assertRaisesRegex(ValueError, 'Invalid PPO turn'):
+                        policy(np.zeros(39))
+            session.run.side_effect = RuntimeError('runtime failure')
+            with self.assertRaisesRegex(ValueError, 'PPO inference failed'):
                 policy(np.zeros(39))
 
 
@@ -204,6 +220,27 @@ class PlannerTests(unittest.TestCase):
         result = self.planner(1.).plan((5.3, 4., 3.), (6., 4.5, 3.), 100., None)
         self.assertEqual(result.reason, 'ppo_final_approach')
         self.assertEqual(result.path[1], (6., 4.5, 3.))
+
+    def test_blocked_final_approach_still_requests_a_policy_decision(self):
+        planner = self.planner(1., grid([(24, 16, 12)]))
+        result = planner.plan((5.3, 4., 3.), (6., 4., 3.), 100., None)
+        self.assertEqual(result.reason, 'ppo_step')
+        self.assertEqual(planner.decisions, 1)
+
+    def test_reset_clears_trip_and_decision_state_but_keeps_the_policy(self):
+        planner = self.planner(.5)
+        planner.plan((2., 4., 3.), (6., 4., 3.), 100., None)
+        policy = planner.policy
+        planner.reset()
+        self.assertIs(planner.policy, policy)
+        self.assertEqual(planner.decisions, 0)
+        self.assertIsNone(planner.last_inputs)
+        self.assertIsNone(planner.last_decision)
+        self.assertIsNone(planner.heading)
+        self.assertEqual(planner.last_turn, 0.)
+        self.assertEqual(planner.memory.points, [])
+        self.assertIsNone(planner.anchor)
+        self.assertIsNone(planner.last_call)
 
     def test_fails_after_thirty_seconds_in_one_place(self):
         planner = self.planner(0.)

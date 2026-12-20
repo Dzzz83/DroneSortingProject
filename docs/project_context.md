@@ -5,6 +5,12 @@ is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The drone starts with a
 fixture-attached package and navigates the static staggered yard from A to B.
 The dashboard is optional. See [operations](operations.md) for launch commands.
 
+The starvation repair is complete and pushed as [`03e0049`](https://github.com/Dzzz83/DroneSortingProject/commit/03e0049dfc9c80161a169287f28c7c10e5ab664e).
+One worker owns planning; feedback wakes the movement owner without changing safety
+budgets. All seven final-source loaded trials passed. See
+[repair verification](verification.md#command-starvation-repair) for evidence and
+limits, and [handoff](HANDOFF.md) for the workspace state.
+
 [Checkpoint 1](verification.md#checkpoint-1-local-baselines) added PPO as a
 fourth startup mode. All four passed loaded baseline trials at 0.4 m/s.
 [Checkpoint 2](CHECKPOINTS.md#2-share-constant-speed-movement-and-loaded-clearance)
@@ -43,8 +49,8 @@ See [verification](verification.md) for course revisions and earlier results,
 | Clearance/search/goals | `mapping/clearance.py`, `local_planner.py`, `local_goals.py` |
 | Incremental grid route search | `mapping/dstar_lite.py`; shared neighbors, octile costs, connectors and shortcuts in `mapping/grid_geometry.py`, same local-goal wrapper as A* |
 | Occupancy heuristic | `mapping/heuristic_planner.py`; goal bearing and latched bypass decisions without graph search |
-| Experimental PPO | `mapping/ppo_planner.py`, `ROS1/package/models/ppo_avoidance.onnx`, [setup](../README.md#setup-and-commands) |
-| PPO training and evaluation | `Unity/Assets/PPO/`, `Training/ppo_avoidance/`, optional Windows ROS container in `ROS1/docker/` |
+| Experimental PPO | `mapping/ppo_planner.py` owns trip/navigation state; `mapping/ppo_policy.py` owns Round 6 sensing, encoding and ONNX inference. Model: `ROS1/package/models/ppo_avoidance.onnx`, [setup](../README.md#setup-and-commands) |
+| PPO training and evaluation | `Unity/Assets/PPO/`: `AvoidanceArena` owns episode setup, `AvoidanceLayout` generates obstacles, `AvoidanceRouteField` supplies training reward distance. Evaluation in `Training/ppo_avoidance/`; optional Windows ROS container in `ROS1/docker/` |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py`. Feedback wakes bounded refill; periodic deadlines/status remain 50 Hz. |
 | Route proposal worker | `control/planning_worker.py`; owns mutable planner state and immutable map snapshots, with no command authority. See [architecture](architecture.md#planning-and-movement). |
 | Legacy ramps | `control/speed_profile.py` and Unity profile decoding, unused by warehouse.launch |

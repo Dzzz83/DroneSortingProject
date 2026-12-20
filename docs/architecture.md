@@ -179,7 +179,14 @@ the 8 x 8 x 6 m window), computed with the same volume rule that approves motion
 It also feeds the policy a per-destination trip memory (directions already visited,
 lost progress), which `Training/ppo_avoidance/headless.sh check` compares with Unity.
 Training approximates these observations with Unity box casts and overlap checks.
-The arena uses navigable route distance for progress rewards. Neither that
+`mapping/ppo_policy.py` owns travel sensing, vector encoding and deterministic
+ONNX inference. `PpoPlanner` retains heading, trip memory, measured progress and
+simulation-time scheduling under the planning worker's ownership.
+In Unity, `AvoidanceArena` coordinates episode setup and acceptance;
+`AvoidanceLayout` generates pooled obstacles in the original random-call order,
+and `AvoidanceRouteField` supplies navigable distance for progress rewards.
+`DroneAvoidanceAgent` writes travel, goal and trip observations before applying
+steering, movement reward and terminal/time reward in that order. Neither that
 distance nor a route map enters live inference. The round 6 model used a smaller
 training box than the present fixture. Live checks use the measured loaded box.
 Unity training measures angles clockwise about +Y, so the bearing and turn change sign in ROS. Its level diagonal pieces

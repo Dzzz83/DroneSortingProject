@@ -1,6 +1,67 @@
-# Handoff — prevent command starvation
+# Handoff — PPO refactor and dynamic obstacle training
 
 ## Resume here — 2026-12-20
+
+**Next task: implement [Checkpoint 2](PLAN.md#ppo-2).** Checkpoint 1 is
+verified; the remaining five PPO checkpoints have not started. Stay in this
+working tree on `feat/milestone2` and preserve the staged design files.
+
+Checkpoint 1 separates Unity layout generation, episode setup and route rewards;
+the agent names its observation/action/reward phases. ROS `mapping/ppo_policy.py`
+owns Round 6 sensing/encoding and ONNX inference while `PpoPlanner` keeps trip
+state and simulation-time decisions under the existing worker owner.
+
+Read [verification](verification.md#ppo-refactor-checkpoint-1) for commands,
+limits and ignored evidence in `ROS1/build/ppo-refactor-check/`. The 366 seeded
+ROS records and 3,000 Unity callback samples/model decisions match byte for byte.
+All 181 affected Noetic tests, Python parsing and required Pyright pass. Unity
+6000.6.0f1 compiled with existing obsolete-API warnings and no C# errors.
+Baseline and post-refactor loaded trials both passed at 0.6 m/s with attachment,
+arrival, stopped dwell, empty queues and no contact, detachment or starvation.
+Callback traces use scripted actions; they do not establish Academy timeout or
+policy success rates. No speed improvement is claimed. Preserve the
+[historical 2 m/s loop](verification.md#checkpoint-5-ppo-and-speed-limits).
+
+Both deployed model copies retain SHA-256
+`efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`:
+
+- `ROS1/package/models/ppo_avoidance.onnx`
+- `Unity/Assets/PPO/Resources/DroneAvoidance_round6.onnx`
+
+For Checkpoint 2 first inspect the existing ignored training environment;
+`ROS1/build/avoidance-gpu-venv/bin/python` could not import `mlagents_envs`
+during Checkpoint 1 inspection. That was not needed for baseline callbacks or
+live ROS inference. Verify the trainer/package/PyTorch/CUDA versions before
+starting the Linux pilot. Do not replace Round 6 or advance other checkpoints
+as part of that setup.
+
+## Decisions for later PPO checkpoints
+
+- Keep Round 6 deployed until paired trials demonstrate improvement.
+  Prioritize contact-free loaded arrival, then completion time including
+  waits. A small static slowdown is acceptable for substantial dynamic
+  gains. The 5% tolerance and curriculum thresholds are provisional.
+- Train a lightweight CNN + MLP from scratch with continuous steering and
+  constant-speed Move/Wait. Pilot Linux training and CPU inference first.
+  The existing headless helper targets Windows. GPU training is unverified.
+- Share local occupancy and instantaneous obstacle velocity across all four
+  planners. Benchmark 16 m coverage first, then 12 m if needed. Coordinate
+  warehouse changes with the teammate building traffic. Use independent
+  procedural scenarios for training and warehouse failures to guide iteration.
+- Defer predictive safety and emergency evasion. Preserve the existing
+  movement authority, queue limits and STOP protocol. The repair below is
+  completed work. Its test results predate the PPO refactor.
+
+## Completed command-starvation repair
+
+The repair was committed and pushed to `origin/feat/milestone2` as
+[`03e0049`](https://github.com/Dzzz83/DroneSortingProject/commit/03e0049dfc9c80161a169287f28c7c10e5ab664e) — `fix a stravation bug.`
+
+Start with `AGENTS.md` and [project context](project_context.md). Use
+[architecture](architecture.md#planning-and-movement) for the implemented contracts
+and [verification](verification.md#command-starvation-repair) for commands, exact
+trial versions and evidence. [Repair plan](PLAN.md#prevent-command-starvation-during-loaded-navigation) records the completed work.
+[DEBUG](DEBUG.md) separates the original diagnosis from remaining uncertainty.
 
 **Worker and feedback-refill repair implemented and verified.** See [PLAN.md](PLAN.md),
 [DEBUG.md](DEBUG.md) and [fresh verification](verification.md#command-starvation-repair).
@@ -56,26 +117,33 @@ the load attached.
 
 ## Workspace
 
-Stay on `feat/milestone2`. HEAD and the local origin tracking ref matched
-[`215e0e5`](https://github.com/Dzzz83/DroneSortingProject/commit/215e0e5512a2674b6d8878f0cf3fe2938e58db80).
-All [12 prior checkpoints](CHECKPOINTS.md) were implemented and pushed.
-User acceptance remains open. Preserve the two separately staged Impeccable
-files, `docs/DESIGN.md` and `docs/.impeccable/design-full.md`. The repair code
-and documentation changes remain unstaged, including the new worker, regression
-fixtures and the pre-existing untracked checkpoint archive. Keep these local
-files available to the next chat.
+Snapshot: 2026-12-20. Checkpoint 1 was implemented and verified from
+`03e0049` on `feat/milestone2`; its scoped commit follows the verification and
+tracker update. Record its short hash with the next documentation update.
+No branch switch, merge, push or model replacement is part of this checkpoint.
 
-- Use the [verification procedures](PLAN.md#verification-procedures).
-  Noetic runs in Distrobox `ros-noetic`. PPO uses the existing ignored
-  `ROS1/build/ppo-deps`. Read trial helpers before execution. Check Unity
-  and port ownership first. Earlier runs used Unity 6000.6.0f1 with an
-  isolated project because the original Editor was open. The temporary
-  copy was removed. Use `--project` with a fresh isolated copy if needed.
-  Leave user processes alone.
-- Keep other issues separate. The second Firefox viewer failure remains
-  unexplained, heuristic path lengths vary and cross-machine database
-  exchange is unverified. No training, publication or broad benchmark
-  campaign is part of this repair.
+Two pre-existing design changes remain staged and are excluded from the
+checkpoint commit: `docs/DESIGN.md` and `docs/.impeccable/design-full.md`.
+The pre-existing PPO plan/handoff and related documentation edits were preserved
+and updated with the checkpoint results.
+
+Keep `ROS1/build/ppo-refactor-check/` with both loaded trial folders, original
+PPO sources/configurations, replay scripts, observations/actions, compilation
+logs and replay summaries. The disposable isolated Unity project was removed;
+the original project's lock remains untouched. Task-owned ROS and Editor
+processes shut down. Recheck live ports and ownership before the next launch.
+The user's Noetic container remains available and was not stopped.
+Earlier repair evidence remains under `ROS1/build/starvation-check/`.
+
+Use the [verification procedures](PLAN.md#verification-procedures). Noetic runs
+in Distrobox `ros-noetic`; CPU PPO uses `ROS1/build/ppo-deps`. Read trial helpers
+before execution. Use a fresh isolated Unity copy if the original project is
+locked and leave user processes alone. The replay notes explain how to restore
+baseline sources into a disposable copy without retaining legacy production code.
+
+Keep unrelated issues separate: the second Firefox viewer failure remains
+unexplained, heuristic path lengths vary and cross-machine database exchange is
+unverified. No training, publication or broad benchmark campaign was run here.
 
 ## Previous work
 

@@ -1,8 +1,108 @@
 # Verification and recorded results
 
+## PPO refactor Checkpoint 1
+
+2026-12-20 · `feat/milestone2`, starting from `03e0049`. Evidence is under
+ignored `ROS1/build/ppo-refactor-check/`. Round 6 remains deployed; both
+`ROS1/package/models/ppo_avoidance.onnx` and
+`Unity/Assets/PPO/Resources/DroneAvoidance_round6.onnx` retain SHA-256
+`efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
+No model, scene, navigation tuning, sensing or movement-protocol change is intended.
+The historical [2 m/s loop](#checkpoint-5-ppo-and-speed-limits) remains comparison
+evidence, not a problem claimed fixed by this refactor.
+
+**Baseline and replay.** `baseline-manifest.json` records revision, environment,
+seeds and configuration. `baseline-source/` retains the original PPO sources,
+models and training/navigation configurations for reproducible rollback without
+keeping legacy code in production. Loaded trials save full runtime hashes,
+configuration, source snapshots, physical/observer traces and ROS/Editor logs.
+The saved warehouse is static and uses no procedural scenario seed.
+
+`capture_ros.py` replays seeds **3, 17, 41** through real CPU ONNX inference,
+including route tips ahead of measured feedback, calls between policy decisions
+and reset. `ros-before.json` and `ros-after.json` contain **366** records and
+compare byte for byte. `Round6Trace.cs` creates an unsaved Edit Mode arena and
+calls the original agent callbacks for two episodes per seed, 500 steps each.
+It uses `Random.InitState(seed * 1000003 + episode)` at arena index zero, the
+same seed formula as evaluation. `unity-before.jsonl` and `unity-after.jsonl`
+contain **3,000** identical samples: observations, scripted turns, positions,
+speeds, route distances, blocked counts and cumulative reward deltas.
+`infer_trace.py` runs those observations through the saved and extracted ONNX
+adapters; all **3,000** deterministic model turns also match byte for byte.
+These callback traces use scripted actions, not closed-loop policy evaluation;
+they do not advance the Academy episode clock or establish timeout/goal rates.
+The loaded trials exercise the actual ROS policy and Unity clock together.
+
+**Implementation and focused checks.** `AvoidanceArena` keeps serialized
+settings, episode seeding, acceptance and agent wiring. `AvoidanceLayout` owns
+pooled layout generation, preserving random calls; `AvoidanceRouteField` owns
+the existing route-distance calculation and last-finite-distance fallback.
+The agent names observation, steering and reward phases without changing order.
+ROS `ppo_policy.py` holds sensing/encoding and ONNX validation/inference;
+`PpoPlanner` retains worker-owned trip state and simulation-time decisions.
+No scene/prefab references or existing Unity asset GUIDs changed.
+
+Sourced Noetic system Python uses NumPy **1.17.4**, ONNX Runtime **1.9.0** from
+`ROS1/build/ppo-deps`, and CPU inference. The pre-refactor **178** affected tests
+passed. Three additional boundary tests passed against the original code before
+extraction. After extraction **181** affected tests passed; coverage includes
+bearing signs, blocked starts/final approach, explicit reset, malformed/nonfinite
+model outputs, inference failure, worker ownership, simulation timing and the
+trajectory/STOP boundary. Python 3.8 parsing passed for both production modules
+and the changed test file. Required Pyright reported **0 errors, 0 warnings**.
+Unity **6000.6.0f1** compiled the isolated project and completed both callback
+captures with no C# errors; existing obsolete-API warnings remain.
+
+From the repository root, `noetic_python.sh` in the evidence directory sources
+Noetic and the existing Catkin workspace, then sets the package, test, tool,
+endpoint and optional PPO dependency paths. Commands run:
+
+```bash
+distrobox enter --name ros-noetic -- bash ROS1/build/ppo-refactor-check/noetic_python.sh -m unittest -b test_ppo_planner test_planning_worker test_occupancy_controller test_trajectory_execution test_approved_trajectory
+bash ROS1/scripts/run_typecheck.sh
+distrobox enter --name ros-noetic -- bash ROS1/build/ppo-refactor-check/noetic_python.sh ROS1/build/ppo-refactor-check/capture_ros.py ROS1/build/ppo-refactor-check/ros-after.json
+cmp ROS1/build/ppo-refactor-check/ros-before.json ROS1/build/ppo-refactor-check/ros-after.json
+cmp ROS1/build/ppo-refactor-check/unity-before.jsonl ROS1/build/ppo-refactor-check/unity-after.jsonl
+cmp ROS1/build/ppo-refactor-check/unity-turns-before.json ROS1/build/ppo-refactor-check/unity-turns-after.json
+```
+
+Unity capture used the installed Editor with `-batchmode -nographics -quit`,
+`-projectPath` set to the isolated project, `-executeMethod Round6Trace.Run`,
+an absolute `-logFile`, and `PPO_TRACE_OUTPUT` set to each JSONL path. Full
+capture and inference commands are saved in the evidence directory's replay notes.
+
+**Loaded trials.** Both use the saved `TwoWarehouseDelivery` scene, fixture load,
+0.6 m/s, diagnostics off and fresh task-owned ROS/Editor processes. The original
+Unity lock and user processes remain untouched. Commands:
+
+```bash
+python3 ROS1/tools/run_speed_trial.py ppo ROS1/build/ppo-refactor-check/warehouse-before --speed 0.6 --project ROS1/build/ppo-refactor-check/unity-project
+python3 ROS1/tools/run_speed_trial.py ppo ROS1/build/ppo-refactor-check/warehouse-after --speed 0.6 --project ROS1/build/ppo-refactor-check/unity-project
+```
+
+The baseline passed physical and speed acceptance: 94.521 m applied, 159.766 s
+recorded duration, 1.993 s stopped dwell, zero contact/detachment samples,
+zero starvation/rejections and a stopped, empty queue at the goal.
+The post-refactor trial also passed physical and speed acceptance:
+94.504 m applied, 159.725 s recorded duration,
+1.999 s stopped dwell, zero contact/detachment samples,
+zero starvation/rejections and a stopped, empty queue at the goal. No extra
+recovery STOP was observed in either trial. These two executions establish
+smoke acceptance, not statistical reliability or a performance improvement.
+The disposable Unity copy was removed after verifying its PPO sources and
+metadata matched the working tree; replay drivers, source snapshots and raw
+trial evidence remain. `git diff --check` passed. Checkpoint 1 is verified;
+Checkpoint 2 has not started.
+
 ## Command starvation repair
 
-2026-12-20 · `feat/milestone2`, based on `215e0e5` with local changes.
+2026-12-20 · Trials ran on `feat/milestone2`, based on `215e0e5` with local
+changes. The final implementation and verification record were then committed
+and pushed as [`03e0049`](https://github.com/Dzzz83/DroneSortingProject/commit/03e0049dfc9c80161a169287f28c7c10e5ab664e). Per-trial
+snapshots remain the authority for earlier intermediate versions. This later
+chat-switch documentation update changes no runtime code and does not invalidate
+the recorded checks; no tests or physical trials were rerun for it.
+
 [Plan](PLAN.md), [diagnosis](DEBUG.md) and [worker ownership](architecture.md#planning-and-movement).
 Keep raw evidence under ignored `ROS1/build/starvation-check/`. Each trial saves
 configuration, source hashes/snapshots, ROS/Unity logs, independent physical

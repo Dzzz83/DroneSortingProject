@@ -154,6 +154,7 @@ From the repository root on Linux, use the built Noetic Distrobox workspace
 project first or pass `--project` with the path to an isolated copy of Unity.
 Ports 11311, 10000 and 10002 must be free. For PPO install the optional
 dependencies in `ROS1/build/ppo-deps` as in the README.
+For Round 6 refactor replay, see the [Checkpoint 1 evidence and commands](verification.md#ppo-refactor-checkpoint-1).
 
 ```bash
 python3 ROS1/tools/run_speed_trial.py ppo ROS1/build/speed-check/example --speed 0.6

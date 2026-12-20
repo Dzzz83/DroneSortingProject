@@ -68,9 +68,18 @@ namespace DroneSorting.PPO
         public override void CollectObservations(VectorSensor sensor)
         {
             hasDecided = true;
+            WriteTravelObservations(sensor);
+            WriteGoalObservations(sensor);
+        }
+
+        private void WriteTravelObservations(VectorSensor sensor)
+        {
             SafetyBox.Measure(transform.position, heading, travel);
             foreach (float t in travel) sensor.AddObservation(t / SafetyBox.Range);
+        }
 
+        private void WriteGoalObservations(VectorSensor sensor)
+        {
             Vector3 toGoal = course.GoalPosition - transform.position;
             toGoal.y = 0f;
             float bearing = Vector3.SignedAngle(heading, toGoal, Vector3.up) * Mathf.Deg2Rad;
@@ -80,37 +89,57 @@ namespace DroneSorting.PPO
             sensor.AddObservation(Mathf.InverseLerp(minSpeed, maxSpeed, speed));
             sensor.AddObservation(lastTurn);
 
-            memory.Record(transform.position, toGoal.magnitude);
-            memory.Write(transform.position, heading, toGoal.magnitude, remembered);
+            WriteTripObservations(sensor, toGoal.magnitude);
+        }
+
+        private void WriteTripObservations(VectorSensor sensor, float goalDistance)
+        {
+            memory.Record(transform.position, goalDistance);
+            memory.Write(transform.position, heading, goalDistance, remembered);
             foreach (float value in remembered) sensor.AddObservation(value);
         }
 
         public override void OnActionReceived(ActionBuffers actions)
         {
             if (!hasDecided) return;
-            float turn = Mathf.Clamp(actions.ContinuousActions[0], -1f, 1f);
-            lastTurn = turn;
-            float dt = Time.fixedDeltaTime;
+            lastTurn = Mathf.Clamp(actions.ContinuousActions[0], -1f, 1f);
+            bool moved = ApplySteering(lastTurn, Time.fixedDeltaTime, out Vector3 next);
+            RewardMovement(moved, next);
+            RewardEpisodeStep();
+        }
 
+        // Heading changes even when translation is refused by the loaded safety box.
+        private bool ApplySteering(float turn, float dt, out Vector3 next)
+        {
             heading = Quaternion.Euler(0f, turn * maxTurnRateDegrees * dt, 0f) * heading;
             heading.y = 0f;
             heading.Normalize();
             transform.rotation = Quaternion.LookRotation(heading, Vector3.up);
 
-            Vector3 next = transform.position + heading * speed * dt;
-            if (SafetyBox.Blocked(next))
+            next = transform.position + heading * speed * dt;
+            if (SafetyBox.Blocked(next)) return false;
+            transform.position = next;
+            return true;
+        }
+
+        private void RewardMovement(bool moved, Vector3 next)
+        {
+            if (!moved)
             {
                 BlockedSteps++;
                 AddReward(-blockedPenalty);
             }
             else
             {
-                transform.position = next;
                 float remaining = course.RemainingDistance(next);
                 AddReward(progressRewardScale * (previousRemaining - remaining));
                 previousRemaining = remaining;
             }
+        }
 
+        // Progress or blocked cost precedes terminal reward; successful steps pay no time cost.
+        private void RewardEpisodeStep()
+        {
             Vector3 toGoal = course.GoalPosition - transform.position;
             toGoal.y = 0f;
             if (toGoal.magnitude <= goalRadius)
