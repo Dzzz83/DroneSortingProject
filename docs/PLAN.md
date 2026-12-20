@@ -27,7 +27,7 @@ arrive, then fine-tune from a compatible checkpoint if necessary.
 
 | Checkpoint | Status | Verified commit |
 | --- | --- | --- |
-| [1. Round 6 baseline and refactor](#ppo-1) | Verified | — |
+| [1. Round 6 baseline and refactor](#ppo-1) | Verified | `fb54d56` |
 | [2. Training and inference pilot](#ppo-2) | Not started | — |
 | [3. Shared sensing and grid selection](#ppo-3) | Not started | — |
 | [4. Dynamic scenarios and Move/Wait](#ppo-4) | Not started | — |
@@ -85,8 +85,7 @@ Verified 2026-12-20: unchanged model hashes; 366 ROS replay records and
 Noetic tests and required Pyright pass; Unity compiles; loaded baseline and
 post-refactor trials pass physical and speed acceptance at 0.6 m/s. See
 [evidence, commands and limits](verification.md#ppo-refactor-checkpoint-1).
-The scoped checkpoint commit follows this documentation update; fill its
-short hash in the tracker with the next documentation update.
+Checkpoint implementation and verification are committed as `fb54d56`.
 
 <a id="ppo-2"></a>
 

@@ -118,8 +118,8 @@ the load attached.
 ## Workspace
 
 Snapshot: 2026-12-20. Checkpoint 1 was implemented and verified from
-`03e0049` on `feat/milestone2`; its scoped commit follows the verification and
-tracker update. Record its short hash with the next documentation update.
+`03e0049` on `feat/milestone2` and committed as `fb54d56`. The tracker
+records that verified implementation revision.
 No branch switch, merge, push or model replacement is part of this checkpoint.
 
 Two pre-existing design changes remain staged and are excluded from the
