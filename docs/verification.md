@@ -1,5 +1,138 @@
 # Verification and recorded results
 
+## PPO pilot Checkpoint 2
+
+2026-12-20 · `feat/milestone2`, based on `2274a2d`. Round 6 remains deployed;
+both model copies retain SHA-256
+`efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
+The pilot is opt-in and has no ROS movement authority. See the
+[commands and provisional contract](operations.md#experimental-ppo-training-pilot).
+
+**Environment.** A separate ignored `ROS1/build/ppo-pilot-venv` uses CPython
+**3.10.12**, ML-Agents/ML-Agents Envs **1.2.0.dev0** from official source
+revision `a2777719560e4676be99e2ea128c5eb1fbeb3dbb` (`release_23_tag`),
+PyTorch **2.5.1+cu124**, CUDA runtime **12.4**, NumPy **1.23.5**, ONNX **1.15.0**,
+ONNX Runtime **1.19.2**, setuptools **75.8.0** and psutil **7.2.2**.
+Unity **6000.6.0f1** connects with ML-Agents **4.1.0**, communicator **1.5.0**.
+The RTX 3060 Laptop GPU has 6,144 MiB; NVIDIA driver **620.85.02** reports
+CUDA compatibility **13.5**. CUDA allocation/device access was verified outside
+the filesystem sandbox. The older Python 3.11 environment was preserved.
+`uv pip check` passed for all 62 installed packages. The source pin matters:
+its channel-first tensor path matches Unity 4.x; the PyPI 1.1.0 build predates it.
+
+**Implementation.** `headless.py` owns a Linux trainer/Editor pair, validates
+project locks and run IDs, records source hashes/configuration/resources, and
+requests normal Editor shutdown. The existing Windows helper remains unchanged.
+`DronePolicyPilotAgent` selects two procedural arenas, a 28-value navigation/trip
+vector and a hybrid turn + Move/Wait branch. CNN mode adds uncompressed 5×64×64
+CHW input; MLP mode appends three clearance frames (76 values). The CNN uses
+the toolkit's small simple encoder (16/32 convolution channels) and a 128-unit,
+two-layer MLP. Both use a 1,024-step buffer and 128-sample minibatches.
+Collider AABBs approximate occupancy/restriction. Velocity channels contain the
+explicit signed fixture (-0.5, +0.75), not measured traffic. Shared sensing and
+live STOP/restart waits remain Checkpoints 3 and 4.
+
+**GPU save/resume.** `cp2-cnn-01` and `cp2-mlp-01` each started from random
+weights, saved at step **2,152**, resumed from that exact step with optimizer
+state and no failed-load warnings, and saved again at **4,098**. Configured
+limits were 2,048 and 4,096; rollout collection accounts for overshoot.
+All four trainer/Editor pairs exited **0**, with no timeout or forced Editor
+termination. Separate IDs preserved both models. An existing ID and a locked
+project were each rejected before launching another child or creating output.
+
+| Pilot | Initial / resumed agent steps/s | Peak summed RSS, GiB | Sampled compute VRAM, MiB | ROS CPU p99, ms |
+| --- | ---: | ---: | ---: | ---: |
+| CNN + vector | 123.9 / 122.3 | 6.72 | 206 | 0.159 |
+| Stacked-clearance MLP | 355.1 / 367.2 | 5.99 | 170 | 0.123 |
+
+Throughput uses the first and last 512-step summaries within each phase,
+excluding startup and the first reporting interval. Initial/resume whole-run
+wall times were **59.20/59.55 s** for CNN and **49.16/49.50 s** for MLP.
+RSS is the maximum summed process-tree RSS across both phases and can double-count
+shared pages; VRAM was sampled every 0.5 s for task-owned compute processes.
+At initial measured rates, 500k/6M agent steps take roughly **1.12/13.45 h**
+(CNN) or **0.39/4.69 h** (MLP), excluding startup. These are short systems
+projections, not training-quality forecasts. Real voxel/velocity generation,
+larger arena counts, long-run memory behavior and sustained swapping were not
+measured. Checkpoint 3 must measure those costs before selecting the grid.
+
+**Export and inference.** Each resumed checkpoint was exported twice using
+`verify_export.py`; the two files were byte-identical and their deterministic
+turns/branches matched the original export on eight seeded tensor cases.
+`probe.py` captured **12 real communicator observations per encoder**. CNN
+channels 2/3 retained -0.5/+0.75 exactly without image compression. Repeated
+inference on identical inputs returned identical actions. The corrected probes
+closed the communicator and exited normally with the Editor.
+
+The short-trained CNN chose Wait on the captured layouts, so `stress_fixtures.py`
+adds **eight seeded numerical cases per encoder**, covering both branches.
+These synthetic finite tensors deliberately extend beyond physical observation
+ranges; they establish numerical interoperability, not physical behavior.
+The evaluator, ROS ONNX Runtime **1.9.0** with Noetic NumPy **1.17.4**, and
+Unity Inference Engine **2.6.1 CPU** matched all **20 fixtures per encoder**.
+Turn tolerances were 1e-6 for ROS/evaluator and 1e-4 for Unity; discrete choices
+matched exactly. CPU timing used 20 warmups and 200 batch-one calls, including
+adapter validation, without sensing or planning. No policy improvement or
+warehouse Move/Wait integration is claimed.
+
+**Checks and diagnostic limits.** The **29** affected buffered Noetic tests
+(`test_ppo_pilot_policy`, `test_ppo_planner`) passed, including signed inputs,
+shape/batch validation, nonfinite outputs and invalid branch choices. Required
+Pyright reported **0 errors, 0 warnings**. The updated default evaluator also
+matched all **123** saved Round 6 baseline decisions within 1e-6. All eight changed/new Python files
+parsed with Python 3.8 grammar. Unity compiled the pilot and validated warehouse
+scene references with no C# errors; no scene, prefab or existing GUID changed.
+The normal Round 6 planner, sensing, command protocol and models are unchanged;
+no new loaded warehouse mission was run for this opt-in training checkpoint.
+
+The first CNN communicator attempt (`cnn-probe-01`) failed because this SDK has
+no `UnityEnvironment.__enter__`. Its open gRPC threads required interruption of
+the task-owned launcher; cleanup closed the Editor. `probe.py` now uses explicit
+`try/finally env.close()`. Keep that failed attempt and the passing
+`cnn-probe-02` and `mlp-probe-01`. The early restart refusal created no attempt
+folder. The dedicated `cancel-01` run received SIGTERM after its first 512-step
+summary. The trainer saved the step-512 checkpoint/export and exited 0;
+the Editor exited 0 without forced termination. The launcher returned 130
+as expected for cancellation. Both project-lock and existing-ID rejection
+checks left no new output directory.
+
+Both successful Unity parity exits reported **one persistent native allocation**.
+All checker tensors and workers use explicit disposal; model constants are
+managed, and a focused stack-enabled rerun still passed parity but supplied no
+allocation stack. The warning's owner remains unresolved. A next diagnostic
+would enable allocation tracing before package/model initialization. Do not
+claim long-running Unity inference is allocation-free. Existing deprecated API
+and service-connection warnings also remain.
+
+**Reproduction and evidence.** Keep ignored `ROS1/build/ppo-pilot-check/`
+(manifests, environment freeze, logs, source hashes, fixtures, replay/export
+results, resource summaries and failed attempt), `ROS1/build/ppo-pilot-results/`
+(checkpoints, optimizer state and models), the pinned source checkout, Python
+and venv. Per-attempt `run.json` contains exact commands and configuration;
+`training-summary.json` and the `*-parity-ros.json` files contain measured data.
+The operations guide records setup, initial training and resume instructions.
+Additional commands from the repository root:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py train --project ROS1/build/ppo-pilot-unity --output ROS1/build/ppo-pilot-check/cnn-resume-01 --pilot cnn --run-id cp2-cnn-01 --resume --config ROS1/build/ppo-pilot-check/resume.yaml
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py probe --project ROS1/build/ppo-pilot-unity --output ROS1/build/ppo-pilot-check/cnn-probe-02 --pilot cnn ROS1/build/ppo-pilot-results/cp2-cnn-01/DronePolicyPilot.onnx ROS1/build/ppo-pilot-check/cnn-fixtures.json
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/verify_export.py ROS1/build/ppo-pilot-results/cp2-cnn-01/DronePolicyPilot/checkpoint.pt ROS1/build/ppo-pilot-results/cp2-cnn-01/DronePolicyPilot.onnx ROS1/build/ppo-pilot-check/cnn-exports
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/stress_fixtures.py ROS1/build/ppo-pilot-results/cp2-cnn-01/DronePolicyPilot.onnx ROS1/build/ppo-pilot-check/cnn-fixtures.json ROS1/build/ppo-pilot-check/cnn-parity.json
+```
+
+Use fresh attempt/export directories for reruns. The same commands ran for MLP,
+with its mode, run ID and paths. `verify_cpu.py MODEL FIXTURES OUTPUT` ran in
+sourced Noetic via the retained `ppo-refactor-check/noetic_python.sh` wrapper.
+Unity parity used `-batchmode -nographics -quit`, the isolated project,
+`-executeMethod DroneSorting.PPO.EditorTools.PilotParity.Run`, absolute logs,
+and `PPO_PARITY_MODEL` / `PPO_PARITY_FIXTURES` naming each imported model and
+fixture file. Both logs contain `PILOT_PARITY_PASSED samples=20` and exit 0.
+The disposable Unity project was removed after source/metadata comparison;
+`source-snapshot/` preserves the verified code and configs. Port 5004 was free,
+all task Editors had exited, and the original Unity lock was preserved.
+The task-created broken Python user-bin shim was removed; the documented
+setup now uses `--no-bin`. `git diff --check` passed.
+
 ## PPO refactor Checkpoint 1
 
 2026-12-20 · `feat/milestone2`, starting from `03e0049`. Evidence is under

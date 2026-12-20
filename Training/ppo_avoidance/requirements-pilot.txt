@@ -1,0 +1,7 @@
+# Python 3.10.1–3.10.12. Source release uses CHW tensors, matching Unity 4.x.
+mlagents-envs @ git+https://github.com/Unity-Technologies/ml-agents.git@a2777719560e4676be99e2ea128c5eb1fbeb3dbb#subdirectory=ml-agents-envs
+mlagents @ git+https://github.com/Unity-Technologies/ml-agents.git@a2777719560e4676be99e2ea128c5eb1fbeb3dbb#subdirectory=ml-agents
+torch==2.5.1
+onnxruntime==1.19.2
+psutil==7.2.2
+setuptools==75.8.0

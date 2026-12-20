@@ -2,25 +2,52 @@
 
 ## Resume here — 2026-12-20
 
-**Next task: implement [Checkpoint 2](PLAN.md#ppo-2).** Checkpoint 1 is
-verified; the remaining five PPO checkpoints have not started. Stay in this
-working tree on `feat/milestone2` and preserve the staged design files.
+**Next task: implement [Checkpoint 3](PLAN.md#ppo-3).** Checkpoints 1 and 2
+are verified; the remaining four have not started. Stay on `feat/milestone2`
+and preserve the staged design files.
 
-Checkpoint 1 separates Unity layout generation, episode setup and route rewards;
-the agent names its observation/action/reward phases. ROS `mapping/ppo_policy.py`
-owns Round 6 sensing/encoding and ONNX inference while `PpoPlanner` keeps trip
-state and simulation-time decisions under the existing worker owner.
+Checkpoint 2 added a Linux process owner (`Training/ppo_avoidance/headless.py`),
+a pinned trainer environment, two opt-in encoder agents and a strict hybrid
+CPU adapter. Round 6 and the warehouse launch remain unchanged. Read
+[verification](verification.md#ppo-pilot-checkpoint-2) and the
+[provisional contract/commands](operations.md#experimental-ppo-training-pilot).
 
-Read [verification](verification.md#ppo-refactor-checkpoint-1) for commands,
-limits and ignored evidence in `ROS1/build/ppo-refactor-check/`. The 366 seeded
-ROS records and 3,000 Unity callback samples/model decisions match byte for byte.
-All 181 affected Noetic tests, Python parsing and required Pyright pass. Unity
-6000.6.0f1 compiled with existing obsolete-API warnings and no C# errors.
-Baseline and post-refactor loaded trials both passed at 0.6 m/s with attachment,
-arrival, stopped dwell, empty queues and no contact, detachment or starvation.
-Callback traces use scripted actions; they do not establish Academy timeout or
-policy success rates. No speed improvement is claimed. Preserve the
-[historical 2 m/s loop](verification.md#checkpoint-5-ppo-and-speed-limits).
+Both pilots trained from scratch to step 2,152 and resumed to 4,098 with normal
+trainer/Editor exits. Duplicate re-exports are byte-identical. Evaluator, ROS
+ONNX Runtime 1.9 and Unity Inference Engine CPU match 20 fixtures per encoder,
+including both branch outcomes. The 29 affected Noetic tests, required Pyright,
+Python parsing and Unity compilation passed. SIGTERM cancellation saved a
+checkpoint and closed both owned processes normally.
+
+Initial throughput was 123.9 agent steps/s for CNN and 355.1 for MLP. ROS CPU
+p99 inference was 0.159/0.123 ms on 200 warmed batch-one calls. These are systems
+measurements, not policy-quality results. Captured CNN layouts all chose Wait;
+eight numerical stress cases per encoder supplement twelve real communicator
+samples. The numerical cases are not physical navigation scenarios.
+
+Use the separate `ROS1/build/ppo-pilot-venv`: Python 3.10.12, official trainer
+source `a2777719560e4676be99e2ea128c5eb1fbeb3dbb` (reports 1.2.0.dev0),
+PyTorch 2.5.1+cu124, NumPy 1.23.5 and ONNX Runtime 1.19.2. Unity 4.1.0 and
+communicator 1.5.0 connected successfully. The older Python 3.11 environment
+was not changed. Keep `ppo-pilot-check/environment.freeze.txt`, source pins,
+models/checkpoints and all attempt logs. `cnn-probe-01` failed on an unsupported
+context-manager call; the explicit-close fix passed in `cnn-probe-02`.
+
+**Checkpoint 3 decisions still required.** Agree with the traffic teammate on
+instantaneous collider velocity before extending the shared snapshot. The pilot
+uses a 64×64 collider-AABB projection and a fixed signed velocity fixture;
+it does not implement live shared voxel/velocity sensing or select the final
+coverage. Measure real generation and transport cost, compare Unity/ROS tensors,
+and test all four planners. Live Move/Wait with the STOP handshake is Checkpoint 4.
+No long curriculum training or candidate deployment is justified by this pilot.
+
+Unity CPU parity exits consistently report one persistent native allocation.
+Explicit worker/tensor disposal and a stack-enabled diagnostic did not identify
+its owner; functional outputs still matched and the Editor exited 0. Preserve
+`unity-allocation-diagnostic.log` and the diagnostic source. Enable tracing before
+package/model initialization for the next investigation. Existing API/service
+warnings also remain. Do not claim long-running embedded Unity inference is
+allocation-free.
 
 Both deployed model copies retain SHA-256
 `efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`:
@@ -28,12 +55,10 @@ Both deployed model copies retain SHA-256
 - `ROS1/package/models/ppo_avoidance.onnx`
 - `Unity/Assets/PPO/Resources/DroneAvoidance_round6.onnx`
 
-For Checkpoint 2 first inspect the existing ignored training environment;
-`ROS1/build/avoidance-gpu-venv/bin/python` could not import `mlagents_envs`
-during Checkpoint 1 inspection. That was not needed for baseline callbacks or
-live ROS inference. Verify the trainer/package/PyTorch/CUDA versions before
-starting the Linux pilot. Do not replace Round 6 or advance other checkpoints
-as part of that setup.
+The [Checkpoint 1 replay](verification.md#ppo-refactor-checkpoint-1) and
+[historical 2 m/s loop](verification.md#checkpoint-5-ppo-and-speed-limits)
+remain baseline evidence. No new loaded mission was needed for Checkpoint 2's
+isolated training/inference path.
 
 ## Decisions for later PPO checkpoints
 
@@ -117,33 +142,32 @@ the load attached.
 
 ## Workspace
 
-Snapshot: 2026-12-20. Checkpoint 1 was implemented and verified from
-`03e0049` on `feat/milestone2` and committed as `fb54d56`. The tracker
-records that verified implementation revision.
-No branch switch, merge, push or model replacement is part of this checkpoint.
+Snapshot: 2026-12-20. Checkpoint 2 was implemented and verified from
+`2274a2d` on `feat/milestone2`. Its scoped commit follows the verification
+update; record that implementation hash with the next documentation update.
+Checkpoint 1 is `fb54d56`, with tracker update `2274a2d`.
 
-Two pre-existing design changes remain staged and are excluded from the
-checkpoint commit: `docs/DESIGN.md` and `docs/.impeccable/design-full.md`.
-The pre-existing PPO plan/handoff and related documentation edits were preserved
-and updated with the checkpoint results.
+The pre-existing `docs/DESIGN.md` and `docs/.impeccable/design-full.md` remain
+staged and are excluded from checkpoint commits. Preserve their staged state.
 
-Keep `ROS1/build/ppo-refactor-check/` with both loaded trial folders, original
-PPO sources/configurations, replay scripts, observations/actions, compilation
-logs and replay summaries. The disposable isolated Unity project was removed;
-the original project's lock remains untouched. Task-owned ROS and Editor
-processes shut down. Recheck live ports and ownership before the next launch.
-The user's Noetic container remains available and was not stopped.
-Earlier repair evidence remains under `ROS1/build/starvation-check/`.
+Keep ignored `ROS1/build/ppo-pilot-check/`, `ppo-pilot-results/`, the pinned
+`ml-agents-release23/` checkout, `ppo-python/`, `ppo-pilot-venv/` and dependency
+cache. They contain commands, configs, source hashes, model/optimizer states,
+measurements, real and numerical fixtures, export results, a failed probe and
+allocation diagnostics. The disposable `ppo-pilot-unity` copy was removed;
+the original Unity lock remains untouched. All task-owned processes shut down.
+The task-created broken user-bin Python shim was removed; setup now uses
+`uv python install --no-bin`. No user environment was replaced.
 
-Use the [verification procedures](PLAN.md#verification-procedures). Noetic runs
-in Distrobox `ros-noetic`; CPU PPO uses `ROS1/build/ppo-deps`. Read trial helpers
-before execution. Use a fresh isolated Unity copy if the original project is
-locked and leave user processes alone. The replay notes explain how to restore
-baseline sources into a disposable copy without retaining legacy production code.
+Earlier evidence remains under `ROS1/build/ppo-refactor-check/` and
+`ROS1/build/starvation-check/`. Noetic remains in Distrobox `ros-noetic`, with
+CPU PPO dependencies in `ROS1/build/ppo-deps`. Read helpers before launch,
+recheck live ports/ownership, and use a fresh isolated Unity copy when the
+original is locked. No branch switch, merge or push occurred.
 
 Keep unrelated issues separate: the second Firefox viewer failure remains
-unexplained, heuristic path lengths vary and cross-machine database exchange is
-unverified. No training, publication or broad benchmark campaign was run here.
+unexplained, heuristic path lengths vary and cross-machine database exchange
+is unverified. No publication or broad benchmark campaign was run.
 
 ## Previous work
 

@@ -193,6 +193,15 @@ Unity training measures angles clockwise about +Y, so the bearing and turn chang
 are marked `steering`; Unity accepts them only as a level, constant-speed chain
 that switches to or from vertical motion through a confirmed STOP.
 
+The opt-in Checkpoint 2 pilot is separate from warehouse navigation.
+`headless.py --pilot cnn|mlp` selects two training arenas with
+`DronePolicyPilotAgent`; normal startup retains `DroneAvoidanceAgent` and Round 6.
+`PilotGridSensorComponent` sends uncompressed signed CHW arrays, avoiding camera
+rendering and image compression. Its collider-AABB projection and signed velocity
+fixture only establish the encoder/transport path. `ppo_pilot_policy.py` validates
+hybrid exports for the evaluator and CPU comparison and has no command authority.
+See the [provisional contract and commands](operations.md#experimental-ppo-training-pilot).
+
 Planning status also reports cumulative `planning_metrics` for completed planner
 calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full
 local-goal wrapper call, including inner search/map synchronization. Each call is

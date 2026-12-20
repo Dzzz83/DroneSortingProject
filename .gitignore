@@ -47,6 +47,7 @@ mono_crash.*
 
 # ML-Agents training output
 Training/results/
+Unity/.ppo-launch.lock
 Unity/Assets/ML-Agents/
 Unity/Assets/ML-Agents.meta
 

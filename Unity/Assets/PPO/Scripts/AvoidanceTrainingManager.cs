@@ -29,6 +29,14 @@ namespace DroneSorting.PPO
             // and mlagents-learn times out waiting for the environment.
             Application.runInBackground = true;
 
+            string pilotMode = System.Environment.GetEnvironmentVariable("PPO_PILOT");
+            bool policyPilot = pilotMode == "cnn" || pilotMode == "mlp";
+            if (policyPilot)
+            {
+                arenaCount = 2;
+                Random.InitState(17);
+            }
+
             int columns = Mathf.CeilToInt(Mathf.Sqrt(arenaCount));
             for (int i = 0; i < arenaCount; i++)
             {
@@ -38,7 +46,7 @@ namespace DroneSorting.PPO
                 var arena = go.AddComponent<AvoidanceArena>();
                 arena.size = arenaSize;
                 arena.index = i;
-                arena.Build();
+                arena.Build(policyPilot);
                 arenas.Add(arena);
             }
 

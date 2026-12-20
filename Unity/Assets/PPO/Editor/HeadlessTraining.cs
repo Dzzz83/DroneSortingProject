@@ -19,9 +19,18 @@ namespace DroneSorting.PPO.EditorTools
         // Play breaks the trainer connection, so wait (across reloads) until compiling stops.
         static HeadlessTraining()
         {
+            EditorApplication.update += StopWhenRequested;
             if (!SessionState.GetBool(Pending, false)) return;
             quietSince = EditorApplication.timeSinceStartup;
             EditorApplication.update += PlayWhenSettled;
+        }
+
+        private static void StopWhenRequested()
+        {
+            string stopFile = System.Environment.GetEnvironmentVariable("PPO_STOP_FILE");
+            if (string.IsNullOrEmpty(stopFile) || !System.IO.File.Exists(stopFile)) return;
+            EditorApplication.isPlaying = false;
+            EditorApplication.Exit(0);
         }
 
         public static void Run() => Begin("Assets/PPO/AvoidanceTraining.unity");

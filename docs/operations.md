@@ -501,3 +501,65 @@ in the overall planning time. Both modes report `expanded`. D* Lite also
 reports `changed_edges`, `synchronization_seconds`, `repair_seconds` and
 `reset_reason`. Dashboard diagnostics accept both the new fields and older
 status messages. See [grid results](verification.md#checkpoint-3-grid-planners).
+
+## Experimental PPO training pilot
+
+Checkpoint 2 uses an isolated Linux trainer and a disposable Unity project.
+Round 6 and `warehouse.launch` do not select the pilot adapter or agent.
+Use Python 3.10.12, the pinned [pilot requirements](../Training/ppo_avoidance/requirements-pilot.txt)
+and Unity 6000.6.0f1. The pinned source reports package version `1.2.0.dev0`; keep its revision
+alongside that version. The existing Windows `headless.sh` remains available;
+Linux uses `headless.py`. Setup with the installed `uv` tool:
+
+```bash
+uv python install 3.10.12 --no-bin --install-dir ROS1/build/ppo-python
+uv venv --cache-dir ROS1/build/ppo-uv-cache --python ROS1/build/ppo-python/cpython-3.10.12-linux-x86_64-gnu/bin/python3.10 ROS1/build/ppo-pilot-venv
+uv pip install --cache-dir ROS1/build/ppo-uv-cache --python ROS1/build/ppo-pilot-venv/bin/python -r Training/ppo_avoidance/requirements-pilot.txt
+```
+
+Create a disposable copy of `Unity` under ignored `ROS1/build/`, preserving
+Assets, Packages, ProjectSettings and their metadata. Never remove the original
+project lock. A copied Temp/lock directory may be removed only in the disposable
+copy, after confirming no Editor owns it. Pass that copy with `--project`.
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py train --project ROS1/build/ppo-pilot-unity --output ROS1/build/ppo-pilot-check/cnn-start --pilot cnn --run-id cnn-pilot
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py train --project ROS1/build/ppo-pilot-unity --output ROS1/build/ppo-pilot-check/mlp-start --pilot mlp --run-id mlp-pilot
+```
+
+Each attempt needs a fresh `--output`. Training needs a new `--run-id` unless
+`--resume` is specified; keep `--results-dir` consistent when resuming. To extend
+a finished pilot, copy `ppo_pilot.yaml` to ignored build output, increase
+`max_steps`, and pass it with `--config` and `--resume`. Two arenas, a 1,024-step
+buffer and 128-sample batches are systems probes, not curriculum training.
+The launcher owns its two child processes, requests an Editor exit using a
+per-attempt stop file, and saves logs, commands, package versions, wall time,
+peak summed process RSS and sampled task compute VRAM in `run.json`.
+Summed RSS can double-count shared pages; VRAM is sampled, not an allocation trace.
+
+`--pilot cnn` uses five uncompressed CHW channels at 64×64, in world-aligned
+ROS horizontal coordinates: columns X = Unity X, rows Y = Unity Z. Channels
+are collider-AABB occupancy, loaded restriction, signed X/Y velocity and validity.
+Velocities currently carry the explicit fixed signed transport fixture
+(-0.5, +0.75), not measured moving obstacles. Occupancy is an approximation
+for this encoder pilot. Real voxel sensing, coverage and velocity costs belong
+to Checkpoint 3. This input contract remains provisional.
+
+Both pilot agents observe a 28-value vector: clockwise goal bearing sin/cos,
+clamped distance/20, heading X/Y, speed scaled from 0.3–2 m/s, measured horizontal
+velocity/2, previous turn and Move/Wait, and 18 trip-memory values.
+`--pilot mlp` appends three 16-direction clearance frames (76 values total).
+Both use one continuous clockwise turn and one discrete branch: 0 Wait, 1 Move.
+Pilot waiting applies immediately in the arena; the live STOP/restart handshake
+is deferred to Checkpoint 4. No pilot model may replace Round 6 on these checks.
+
+`probe.py` captures signed observations from the real Unity communicator and
+runs the evaluator's strict pilot adapter. `PilotParity.Run` compares those
+fixtures with Unity Inference Engine CPU outputs. `verify_export.py` loads
+one saved checkpoint, exports twice and compares deterministic CPU decisions.
+`stress_fixtures.py` supplements communicator samples with clearly marked
+numerical cases to exercise both branch outputs; those cases are not physical
+navigation scenarios. `verify_cpu.py` replays the fixtures without a trainer
+in the sourced ROS CPU environment.
+See [Checkpoint 2 verification](verification.md#ppo-pilot-checkpoint-2) for the
+commands actually run, measurements and remaining limits.

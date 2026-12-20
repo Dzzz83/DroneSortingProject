@@ -31,7 +31,7 @@ namespace DroneSorting.PPO
         private AvoidanceLayout layout;
         private AvoidanceRouteField routes;
 
-        public void Build()
+        public void Build(bool policyPilot = false)
         {
             float half = size * 0.5f;
             CreateBox("Floor", new Vector3(0f, -0.05f, 0f), new Vector3(size, 0.1f, size), new Color(0.35f, 0.35f, 0.38f));
@@ -55,10 +55,10 @@ namespace DroneSorting.PPO
 
             layout = new AvoidanceLayout(this, obstacles);
             routes = new AvoidanceRouteField(transform, size);
-            CreateAgent();
+            CreateAgent(policyPilot);
         }
 
-        private void CreateAgent()
+        private void CreateAgent(bool policyPilot)
         {
             GameObject drone = GameObject.CreatePrimitive(PrimitiveType.Cube);
             drone.name = "DroneAgent";
@@ -70,14 +70,30 @@ namespace DroneSorting.PPO
             drone.SetActive(false);
 
             var parameters = drone.AddComponent<BehaviorParameters>();
-            parameters.BehaviorName = DroneAvoidanceAgent.BehaviorNameValue;
-            parameters.BrainParameters.VectorObservationSize = DroneAvoidanceAgent.ObservationSize;
+            bool cnn = System.Environment.GetEnvironmentVariable("PPO_PILOT") == "cnn";
+            parameters.BehaviorName = policyPilot ? "DronePolicyPilot" : DroneAvoidanceAgent.BehaviorNameValue;
+            parameters.BrainParameters.VectorObservationSize = policyPilot
+                ? (cnn ? DronePolicyPilotAgent.VectorSize : DronePolicyPilotAgent.StackedSize)
+                : DroneAvoidanceAgent.ObservationSize;
             parameters.BrainParameters.NumStackedVectorObservations = 1;
-            parameters.BrainParameters.ActionSpec = Unity.MLAgents.Actuators.ActionSpec.MakeContinuous(1);
+            parameters.BrainParameters.ActionSpec = policyPilot
+                ? new Unity.MLAgents.Actuators.ActionSpec(1, new[] { 2 })
+                : Unity.MLAgents.Actuators.ActionSpec.MakeContinuous(1);
 
-            var droneAgent = drone.AddComponent<DroneAvoidanceAgent>();
-            droneAgent.course = this;
-            droneAgent.MaxStep = maxEpisodeSteps;
+            if (policyPilot)
+            {
+                if (cnn) drone.AddComponent<PilotGridSensorComponent>();
+                var agent = drone.AddComponent<DronePolicyPilotAgent>();
+                agent.course = this;
+                agent.cnn = cnn;
+                agent.MaxStep = 256;
+            }
+            else
+            {
+                var agent = drone.AddComponent<DroneAvoidanceAgent>();
+                agent.course = this;
+                agent.MaxStep = maxEpisodeSteps;
+            }
 
             var requester = drone.AddComponent<DecisionRequester>();
             requester.DecisionPeriod = 5; // 50 Hz physics / 5 = 10 Hz, the ROS decision rate.

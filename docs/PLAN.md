@@ -1,6 +1,6 @@
 # PPO refactor and dynamic obstacle training
 
-**2026-12-20 · 1 of 6 PPO checkpoints verified.** The
+**2026-12-20 · 2 of 6 PPO checkpoints verified.** The
 [completed command-starvation repair](#prevent-command-starvation-during-loaded-navigation)
 remains below for reference. Its movement guarantees still apply.
 
@@ -28,7 +28,7 @@ arrive, then fine-tune from a compatible checkpoint if necessary.
 | Checkpoint | Status | Verified commit |
 | --- | --- | --- |
 | [1. Round 6 baseline and refactor](#ppo-1) | Verified | `fb54d56` |
-| [2. Training and inference pilot](#ppo-2) | Not started | — |
+| [2. Training and inference pilot](#ppo-2) | Verified | — |
 | [3. Shared sensing and grid selection](#ppo-3) | Not started | — |
 | [4. Dynamic scenarios and Move/Wait](#ppo-4) | Not started | — |
 | [5. Curriculum training](#ppo-5) | Not started | — |
@@ -91,26 +91,43 @@ Checkpoint implementation and verification are committed as `fb54d56`.
 
 ## Checkpoint 2. Prove the training and inference path on this laptop
 
-- [ ] In `Training/ppo_avoidance/`, support Linux headless runs alongside
+Implementation sequence: establish a separate compatible Python/trainer/CUDA
+environment; add Linux headless launch and a small, opt-in hybrid-action pilot;
+compare CNN and stacked-clearance MLP training, resume and ONNX export; verify
+signed observations and matching actions in Unity, the evaluator and ROS CPU
+inference. Keep pilot models/results under ignored build output and Round 6
+unchanged. Shared warehouse sensing and live Move/Wait control remain later
+checkpoints.
+
+- [x] In `Training/ppo_avoidance/`, support Linux headless runs alongside
   the Windows helper. Verify the installed Unity ML-Agents package against
   the Python trainer, PyTorch and CUDA. Record versions and commands.
   Start with a small arena count and buffer on the 6 GiB RTX 3060 and
   16 GB host. Check clean shutdown, separate run IDs, checkpoint resume
   and deterministic ONNX export before committing to long runs.
-- [ ] Prototype a small CNN for five spatial channels plus a vector encoder
+- [x] Prototype a small CNN for five spatial channels plus a vector encoder
   for goal bearing and distance, heading, configured speed (0.3–2 m/s),
   measured movement, previous actions and trip memory. Verify signed
   velocities survive the input path. Test one continuous turn and one
   discrete Move/Wait branch through Unity, `evaluate.py` and ROS CPU ONNX
   Runtime. Check tensor names, shapes, branch decoding and invalid values.
   Resolve encoder or export incompatibilities here.
-- [ ] Compare throughput, peak RAM/VRAM and inference latency with a small
+- [x] Compare throughput, peak RAM/VRAM and inference latency with a small
   stacked-clearance MLP in a short pilot. Use measured steps per second to
   estimate training time. Keep Round 6 as the deployment baseline.
 
 **Acceptance.** A Linux GPU pilot saves and resumes training. The exported
 policy produces matching deterministic turns and Move/Wait decisions in
 the evaluator and ROS on shared fixtures. Both pilot measurements are saved.
+
+Verified 2026-12-20: both GPU pilots saved at step 2,152 and resumed to
+4,098; duplicate exports were byte-identical; evaluator, ROS CPU and Unity CPU
+matched 20 fixtures per encoder, including both branches. The 29 affected tests,
+required typecheck, Python parsing and Unity compilation passed. Cancellation
+saved a checkpoint and closed both child processes normally. Measurements and
+limits, including the unresolved Unity allocation warning, are in
+[verification](verification.md#ppo-pilot-checkpoint-2). Record the scoped
+implementation commit in the tracker with the next documentation update.
 
 <a id="ppo-3"></a>
 
