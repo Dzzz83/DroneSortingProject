@@ -28,7 +28,7 @@ arrive, then fine-tune from a compatible checkpoint if necessary.
 | Checkpoint | Status | Verified commit |
 | --- | --- | --- |
 | [1. Round 6 baseline and refactor](#ppo-1) | Verified | `fb54d56` |
-| [2. Training and inference pilot](#ppo-2) | Verified | — |
+| [2. Training and inference pilot](#ppo-2) | Verified | `1dc6547` |
 | [3. Shared sensing and grid selection](#ppo-3) | Not started | — |
 | [4. Dynamic scenarios and Move/Wait](#ppo-4) | Not started | — |
 | [5. Curriculum training](#ppo-5) | Not started | — |
@@ -126,8 +126,8 @@ matched 20 fixtures per encoder, including both branches. The 29 affected tests,
 required typecheck, Python parsing and Unity compilation passed. Cancellation
 saved a checkpoint and closed both child processes normally. Measurements and
 limits, including the unresolved Unity allocation warning, are in
-[verification](verification.md#ppo-pilot-checkpoint-2). Record the scoped
-implementation commit in the tracker with the next documentation update.
+[verification](verification.md#ppo-pilot-checkpoint-2). The verified implementation
+is committed as `1dc6547`.
 
 <a id="ppo-3"></a>
 

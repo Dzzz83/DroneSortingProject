@@ -143,8 +143,8 @@ the load attached.
 ## Workspace
 
 Snapshot: 2026-12-20. Checkpoint 2 was implemented and verified from
-`2274a2d` on `feat/milestone2`. Its scoped commit follows the verification
-update; record that implementation hash with the next documentation update.
+`2274a2d` on `feat/milestone2` and committed as `1dc6547`. The tracker
+records that verified implementation revision.
 Checkpoint 1 is `fb54d56`, with tracker update `2274a2d`.
 
 The pre-existing `docs/DESIGN.md` and `docs/.impeccable/design-full.md` remain
