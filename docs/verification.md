@@ -2,7 +2,8 @@
 
 ## PPO dynamic Move/Wait Checkpoint 4
 
-2026-12-21 · `feat/milestone2`, based on `f20c013`. Round 6 remains deployed and
+2026-12-21 · Checkpoint 4 is committed as `fb0495f` on `feat/milestone2`,
+based on `f20c013`. Round 6 remains deployed and
 both model copies retain SHA-256
 `efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
 Scene/prefab assets, package mechanics, safety budgets and movement authority are

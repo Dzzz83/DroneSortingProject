@@ -34,7 +34,7 @@ arrive, then fine-tune from a compatible checkpoint if necessary.
 | [1. Round 6 baseline and refactor](#ppo-1) | Verified | `fb54d56` |
 | [2. Training and inference pilot](#ppo-2) | Verified | `1dc6547` |
 | [3. Shared sensing and grid selection](#ppo-3) | Verified | `fae4a0c` |
-| [4. Dynamic scenarios and Move/Wait](#ppo-4) | Verified | — |
+| [4. Dynamic scenarios and Move/Wait](#ppo-4) | Verified | `fb0495f` |
 | [5. Curriculum training](#ppo-5) | Not started | — |
 | [6. Comparison and deployment decision](#ppo-6) | Not started | — |
 

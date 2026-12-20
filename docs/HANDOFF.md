@@ -2,7 +2,7 @@
 
 ## Resume here — 2026-12-21
 
-**Checkpoint 4 is verified. Resume at Checkpoint 5.** Four of six PPO checkpoints
+**Checkpoint 4 is verified (`fb0495f`). Resume at Checkpoint 5.** Four of six PPO checkpoints
 are complete on `feat/milestone2`. Round 6 stays deployed. The original staged
 `docs/DESIGN.md` and `docs/.impeccable/design-full.md` are preserved and excluded
 from the checkpoint commit. Nothing was pushed.
