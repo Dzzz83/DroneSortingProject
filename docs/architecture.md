@@ -58,7 +58,10 @@ duration at the selected speed. Connected bends and reversals do not rotate
 the vehicle. Vertical legs are separate. A final altitude or destination
 piece carries `finish` so Unity can distinguish completion from starvation.
 
-At 50 Hz ROS tries up to four pieces per update, each at most 40 ms. At
+The movement owner checks deadlines at 50 Hz and also wakes on changed valid
+feedback, new occupancy/course/mission input and planner completion. Wakeups
+coalesce; status remains at most 50 Hz and optional diagnostics at most 2 Hz.
+Each update tries up to four pieces, each at most 40 ms. At
 2 m/s three full pieces span 24 cm and 120 ms. ROS limits outstanding
 travel to 24 cm and eight pieces, reserving 80 ms for delivery and frame
 scheduling within the 200 ms lifetime. Unity independently caps the queue
@@ -73,8 +76,29 @@ decision period is 0.1 simulated seconds. Each action turns at most 12 degrees
 use measured ROS positions. Clearance and the next leg start at the approved
 queue tip. Within the final metre a fully clear sweep can align directly to
 the goal. ROS freshness and command expiry still use their original clocks.
-The controller rechecks pending deadlines after planning before extending a
-chain. A missed deadline requires STOP and a measured restart.
+One bounded worker owns mutable planner state for all four modes. It receives
+shallow map snapshots whose current and remembered evidence grids are immutable;
+it cannot publish or authorize movement. One job may run with one replaceable
+pending request. Grid routes are prefetched within 0.24 seconds of the approved
+route endpoint, planning from that exact join point. Reactive calls use measured
+physical pose at the existing route/decision boundary and freeze the approved tip
+until the proposal is ready. Heuristic observations use a separate latest-value
+mailbox; its wall-clock progress accounting does not block movement. PPO retains
+its simulation-time decision clock and makes no catch-up turns. The immutable
+request keeps the mission target separate from the execution goal's float32-pinned
+altitude so heuristic observations do not reset their destination/latched state.
+Blocked-side holds retain the existing active recovery clock; other safety holds
+pause heuristic progress accounting.
+
+The controller accepts proposals only for the current request, target, session,
+reset, assembly and exact approved anchor, within the original 0.35 s plan age.
+STOP/cancellation invalidates pending results; reactive state resets before the
+next job if a canceled call could have mutated it. Ordinary STOP retains grid
+search memory. Every piece still requires fresh occupancy, course and feedback,
+loaded sweeps through all outstanding bends, and current queue/deadline checks.
+A missed deadline requires STOP and a measured restart. Shutdown sends STOP before
+a bounded worker join; a blocked daemon cannot publish a late result or keep the
+movement owner waiting.
 
 Unity checks sequence, session, connector, speed, direction and expiry.
 It sweeps each actual displacement separately even when a frame crosses a
@@ -167,6 +191,16 @@ calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full
 local-goal wrapper call, including inner search/map synchronization. Each call is
 logged once; repeated status publications do not add to the totals. Occupancy
 ingestion, movement execution and logging lie outside this timing boundary.
+Discarded completed proposals still count once. Planning logs include the ROS
+request time and worker start/end from the monotonic performance clock; these
+are separate from Unity simulation time and observer receipt time.
+`execution_metrics` reports changed feedback count, maximum callback lock wait,
+queue/planning waits and feedback-to-next-command wall latency (sample count,
+total and maximum). The latency starts at the most recent changed valid feedback,
+so it includes planning, queue eligibility and scheduling waits; it is not an
+isolated transport measurement or proof that refill was already eligible.
+Queue wait reasons distinguish piece capacity, lead distance and authorization
+lifetime. These counters add no per-feedback log stream.
 
 ## Incremental grid replanning
 

@@ -1,24 +1,83 @@
-# Handoff — four-planner warehouse navigation
+# Handoff — prevent command starvation
 
 ## Resume here — 2026-12-20
 
-**Reached the end of the 12-checkpoint plan.** All acceptance boxes
-remain open for the user. The user lifted the per-checkpoint pause.
-No further campaign, training, publication, commit or branch switch is
-authorized by this work.
+**Worker and feedback-refill repair implemented and verified.** See [PLAN.md](PLAN.md),
+[DEBUG.md](DEBUG.md) and [fresh verification](verification.md#command-starvation-repair).
+The movement owner stays responsive during planning; safety budgets and the
+Unity protocol remain unchanged. Grid continuation is prefetched from an exact
+join point, while reactive calls retain their measured decision boundary.
 
-Start with `git status -sb`, `AGENTS.md`, [project context](project_context.md)
-and the [working agreement](PLAN.md#goal-and-working-agreement). Stay on
-`feat/milestone2`. HEAD `90ba2fd` contains checkpoints 5 and 6. Checkpoints
-7–12 are **uncommitted in this checkout**, including untracked history tools,
-migrations, benchmark scripts and tests. Preserve tracked and untracked work.
-Only `docs/DESIGN.md` and `docs/.impeccable/design-full.md` were staged for
-the Impeccable repair. Keep that staging separate.
+All seven final-source loaded ROS/Unity trials passed physical and speed checks,
+with zero starvation, observed contact or detachment, and no extra recovery stops.
+The 178 affected tests, 98 unchanged supplementary tests and required Pyright
+check passed in Noetic. Preserve all fourteen attempts (thirteen accepted and the
+interrupted heuristic regression attempt), source snapshots and timing reductions.
+These samples do not establish reliability under arbitrary scheduling delays.
 
-**Review checkpoints 10–12** using the [verification record](verification.md#checkpoints-10-to-12-dashboard-integration)
-and screenshots under ignored `ROS1/build/integration-check/`. Preserve
-the five trial folders and their local source snapshots. The trials are
-individual integration checks. They do not replace the frozen pilot.
+The container initially could not start (`newuidmap: Could not set caps`);
+after the user started it in VS Code, sourced Noetic became accessible and its
+system Python verified NumPy 1.17.4. Host-shim checks preceded these real-environment
+checks and do not substitute for them. Fresh physical trials are recorded under
+`ROS1/build/starvation-check/`; see verification for final results and limits.
+
+Keep speed, the 200 ms lifetime, 80 ms reserve, 0.24 m lead and eight-piece limit
+unchanged. No capacity increase is proposed. The movement loop uses coalesced
+input/completion wakeups plus periodic deadline checks; status remains capped at
+50 Hz. Worker proposals have no movement authority. Late, canceled, mismatched or
+expired proposals cannot bypass fresh sweeps or measured STOP/restart.
+
+## Evidence to keep
+
+- Fresh repair evidence: `ROS1/build/starvation-check/`, including
+  `timing-summary.json`, per-trial `planning-summary.json` and all raw traces.
+  Final trials are the four D* Lite `*-02` controls, `astar06-02`,
+  `heuristic06-03` and `ppo06-01`. The disposable Unity copy was removed.
+- `heuristic06-01` was deliberately stopped after a target/float32 altitude
+  mismatch reset its observation state. The focused reproduction failed before
+  the fix and passed after it. A second regression preserves active recovery
+  time during blocked-side holds. `heuristic06-02` passed before that clock fix;
+  `heuristic06-03` verifies the final code. No policy tuning or training changed.
+
+The original investigation examined nine saved runs. The three starvation
+events span two earlier failed speed trials. Both reached the destination with
+the load attached.
+
+- `ROS1/build/benchmark-check/pilot/1.2mps-002-dstar_lite/` contains the
+  82.84 ms planning call at sequence 706 and a separate feedback gap at
+  1134. The pilot predates controller diagnostics.
+- `ROS1/build/integration-check/dstar_lite/` shows 79.98 ms of motion
+  consumed by an 83.35 ms Unity step at sequence 225. No new plan ran
+  during the gap. The cause of the timing spikes remains unknown.
+- Preserve the ignored source snapshots, physical and observer traces,
+  ROS logs and speed summaries. See [verification](verification.md) for
+  earlier checks. The A* diagnostics-off control cannot establish D* Lite
+  overhead. Use matched trials and separate simulation and wall clocks.
+
+## Workspace
+
+Stay on `feat/milestone2`. HEAD and the local origin tracking ref matched
+[`215e0e5`](https://github.com/Dzzz83/DroneSortingProject/commit/215e0e5512a2674b6d8878f0cf3fe2938e58db80).
+All [12 prior checkpoints](CHECKPOINTS.md) were implemented and pushed.
+User acceptance remains open. Preserve the two separately staged Impeccable
+files, `docs/DESIGN.md` and `docs/.impeccable/design-full.md`. The repair code
+and documentation changes remain unstaged, including the new worker, regression
+fixtures and the pre-existing untracked checkpoint archive. Keep these local
+files available to the next chat.
+
+- Use the [verification procedures](PLAN.md#verification-procedures).
+  Noetic runs in Distrobox `ros-noetic`. PPO uses the existing ignored
+  `ROS1/build/ppo-deps`. Read trial helpers before execution. Check Unity
+  and port ownership first. Earlier runs used Unity 6000.6.0f1 with an
+  isolated project because the original Editor was open. The temporary
+  copy was removed. Use `--project` with a fresh isolated copy if needed.
+  Leave user processes alone.
+- Keep other issues separate. The second Firefox viewer failure remains
+  unexplained, heuristic path lengths vary and cross-machine database
+  exchange is unverified. No training, publication or broad benchmark
+  campaign is part of this repair.
+
+## Previous work
 
 - [Live Monitor, Run Analysis and Diagnostics](operations.md#live-analysis-and-diagnostics)
   use the ROS process on port 10002. To see planner inspection enable
@@ -26,15 +85,15 @@ individual integration checks. They do not replace the frozen pilot.
   movement commands were introduced.
 - [History, saved analysis and Comparison](operations.md#offline-dashboard)
   use `ROS1/tools/dashboard_history.py` on host port 10003. The ignored
-  history environment includes aiohttp and psycopg. Start PostgreSQL,
-  migrate, and import selected records to review them. The disposable
-  verification database is separate from any teammate's service.
-- History v1 records physical outcomes. Benchmark reports include speed
-  acceptance. Keep these verdicts separate. The new D* Lite run arrived
-  at 0.6 m/s with one starvation at 9.819 Unity seconds. Its speed check
-  failed. The cause is unresolved. The pilot's two earlier passes at that
-  target do not establish reliability. Inspect the recorded timing before
-  drawing conclusions or planning further experiments.
+  history environment includes aiohttp and psycopg. The temporary
+  servers, test databases and isolated Unity copy were removed. For
+  saved runs, use the [database setup](operations.md#local-experiment-history)
+  and import selected exchange files.
+- For a review without PostgreSQL, open `ROS1/build/benchmark-check/pilot/report.json`
+  in Comparison on the offline server. Expect 15/16 combined passes.
+  Version 1 history shows all 16 physical arrivals. Both views were
+  verified. All 21 exchanged records matched across two local databases.
+  Exchange between physical machines remains unverified.
 - Live curves use wall time. Saved motion samples use Unity time. Version
   1 contains aggregate turns and no exact physical clearance. The optional
   PPO display measures forward travel limits. See [definitions](operations.md#run-record-version-1).
@@ -58,33 +117,16 @@ For checkpoint 7 see [local history](operations.md#local-experiment-history)
 and [commands and evidence](verification.md#checkpoint-7-local-history).
 The loaded A* trial passed through a PostgreSQL outage. Retry, exchange
 between two separate local installations, backup restore and retention
-checks passed. A second physical machine remains unverified. Keep
-`ROS1/build/history-check/astar01` and `export/` local. The test databases
+checks passed. Keep the local evidence under
+`ROS1/build/history-check/astar01` and `export/`. The test databases
 and temporary Unity copy were removed. No permanent service was started.
-
-Preserve the [movement contracts](architecture.md#planning-and-movement).
-Dynamic obstacles and simulation replay are outside the current plan.
-
-## Workspace
 
 - Impeccable Doctor returned zero findings after the local repair. The user
   chose manual checks and code-first builds. The ignored local config and
   refreshed metadata stay in `.impeccable/`. The [compact guide](DESIGN.md)
-  links to the [full original](.impeccable/design-full.md) in Git. The original
+  links to the [staged original](.impeccable/design-full.md). The original
   predates Live Monitor. For current layout and behavior use [PRODUCT.md](PRODUCT.md),
-  the dashboard sources and [checkpoint 9 evidence](verification.md#checkpoint-9-live-monitor).
-
-- Stay on `feat/milestone2`. Start with `git status -sb`. The checkpoint 2
-  commit includes the plan and both checkpoints on top of `aa31012`.
-  PR [#13](https://github.com/Dzzz83/DroneSortingProject/pull/13) at `a5af1d0`
-  was applied with integration fixes. Do not reapply it. The pretrained model
-  is unchanged.
-- Noetic runs in Distrobox here. The [PPO launch instructions](../README.md#setup-and-commands)
-  use the ignored `ROS1/build/ppo-deps` already installed on this machine.
-  Other modes work without ONNX Runtime. Unity 6000.6.0f1 was tested in an
-  isolated copy because the original Editor was open. The copy and temporary
-  runner were removed. Recheck live state before running anything and leave
-  user-owned sessions alone.
+  the dashboard sources and [integration evidence](verification.md#checkpoints-10-to-12-dashboard-integration).
 
 ## Historical baseline
 

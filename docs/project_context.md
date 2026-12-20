@@ -7,10 +7,10 @@ The dashboard is optional. See [operations](operations.md) for launch commands.
 
 [Checkpoint 1](verification.md#checkpoint-1-local-baselines) added PPO as a
 fourth startup mode. All four passed loaded baseline trials at 0.4 m/s.
-[Checkpoint 2](PLAN.md#2-share-constant-speed-movement-and-loaded-clearance)
-shares constant-speed steering across all modes. [Checkpoint 3](PLAN.md#3-upgrade-a-and-d-lite)
+[Checkpoint 2](CHECKPOINTS.md#2-share-constant-speed-movement-and-loaded-clearance)
+shares constant-speed steering across all modes. [Checkpoint 3](CHECKPOINTS.md#3-upgrade-a-and-d-lite)
 adds diagonal search and level shortcuts to A* and D* Lite. PPO also steers
-diagonally. [Checkpoint 4](PLAN.md#4-upgrade-rule-based-avoidance) adds
+diagonally. [Checkpoint 4](CHECKPOINTS.md#4-upgrade-rule-based-avoidance) adds
 goal-relative steering to the heuristic. See [grid verification](verification.md#checkpoint-3-grid-planners).
 [Checkpoint 5](verification.md#checkpoint-5-ppo-and-speed-limits) checks
 PPO timing and the common speed settings. See [trial commands](operations.md#automated-speed-trials).
@@ -19,7 +19,15 @@ PPO timing and the common speed settings. See [trial commands](operations.md#aut
 and [benchmark reports](operations.md#repeatable-benchmarks) are available
 through host tools. The [live dashboard](operations.md#live-analysis-and-diagnostics)
 runs independently of the [offline dashboard](operations.md#offline-dashboard).
-See [integration evidence](verification.md#checkpoints-10-to-12-dashboard-integration).
+See [integration evidence](verification.md#checkpoints-10-to-12-dashboard-integration)
+for the five earlier loaded trials and [handoff](HANDOFF.md) for the starvation
+repair and remaining timing uncertainty. The local evidence directories below are ignored by Git.
+
+| Review task | Local evidence |
+| --- | --- |
+| Compare the dashboard with the frozen pilot | `ROS1/build/benchmark-check/pilot/report.json`, `attempts.csv` and `summary.csv` |
+| Inspect live and saved views | `ROS1/build/integration-check/*.png` and the per-planner trial folders |
+| Try a version 1 import | `ROS1/build/history-check/export/` |
 
 See [verification](verification.md) for course revisions and earlier results,
 [planning comparison](planning-comparison.md) for timing limits and
@@ -37,7 +45,8 @@ See [verification](verification.md) for course revisions and earlier results,
 | Occupancy heuristic | `mapping/heuristic_planner.py`; goal bearing and latched bypass decisions without graph search |
 | Experimental PPO | `mapping/ppo_planner.py`, `ROS1/package/models/ppo_avoidance.onnx`, [setup](../README.md#setup-and-commands) |
 | PPO training and evaluation | `Unity/Assets/PPO/`, `Training/ppo_avoidance/`, optional Windows ROS container in `ROS1/docker/` |
-| Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py` |
+| Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py`. Feedback wakes bounded refill; periodic deadlines/status remain 50 Hz. |
+| Route proposal worker | `control/planning_worker.py`; owns mutable planner state and immutable map snapshots, with no command authority. See [architecture](architecture.md#planning-and-movement). |
 | Legacy ramps | `control/speed_profile.py` and Unity profile decoding, unused by warehouse.launch |
 | Trajectory protocol | `control/approved_trajectory.py`, `trajectory_execution.py`, `path_approval.py`, `axial_motion.py` |
 | Unity occupancy/fixture | `Unity/Assets/Scripts/Sensors/LocalOccupancyPublisher.cs` |
@@ -85,7 +94,10 @@ paths use `Unity/Assets/Scripts/`. Scene: `Unity/Assets/Scenes/TwoWarehouseDeliv
 Use sourced Noetic and its `/usr/bin/python3` with NumPy for buffered tests.
 `ROS1/tests/test_occupancy.py` and `test_occupancy_controller.py` cover the new input
 and command boundary; retained clearance/planner/trajectory/mission/camera tests
-protect reusable behavior. Required Python typecheck is
+protect reusable behavior. `test_planning_worker.py` covers bounded requests,
+errors and shutdown; controller fixtures cover blocked planning, fresh refill
+and late results. See [repair verification](verification.md#command-starvation-repair).
+Required Python typecheck is
 `bash ROS1/scripts/run_typecheck.sh`. Compile C# in Unity 6000.6.0f1 and validate
 scene references. Physical acceptance requires ROS/Unity together.
 

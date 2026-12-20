@@ -181,7 +181,7 @@ reliable performance ranking. The report also retains the earlier accepted pair.
 Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
 mode uses occupancy corridors and bypass memory without A* fallback. See
-[the active plan](docs/PLAN.md) for the checkpoint sequence.
+[the checkpoint archive](docs/CHECKPOINTS.md) for the original sequence.
 
 The launch argument `speed` sets travel speed in m/s (default 0.4, maximum 2).
 Use **0.6 m/s** for a shared comparison. All eight attempts at that target
@@ -194,6 +194,11 @@ establish reliability. PPO circled Warehouse B at 2 m/s. Speeds above
 All modes turn without braking between connected level segments. Vertical
 movement requires a separate chain. If approved movement runs out, Unity
 holds position until ROS confirms STOP and restarts from the measured pose.
+Route planning now runs in one bounded worker. The movement owner continues
+checking the existing route and wakes on useful feedback to refill promptly;
+status remains capped at 50 Hz. Safety budgets and STOP/restart rules are unchanged.
+See [planning and movement](docs/architecture.md#planning-and-movement) and the
+[starvation repair verification](docs/verification.md#command-starvation-repair).
 Use matching ROS and Unity sources. Older executors report
 `constant_chain_unavailable` in ROS and cannot start the current workflow.
 

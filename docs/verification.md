@@ -1,8 +1,154 @@
 # Verification and recorded results
 
+## Command starvation repair
+
+2026-12-20 · `feat/milestone2`, based on `215e0e5` with local changes.
+[Plan](PLAN.md), [diagnosis](DEBUG.md) and [worker ownership](architecture.md#planning-and-movement).
+Keep raw evidence under ignored `ROS1/build/starvation-check/`. Each trial saves
+configuration, source hashes/snapshots, ROS/Unity logs, independent physical
+samples, observer traces, speed acceptance and a version 1 run record.
+
+**Implementation and checks.** Planning moved out of the movement/feedback lock
+to one worker for all four modes. Grid prefetch joins only at the exact approved
+endpoint; reactive decisions use measured pose at their existing boundary.
+The mission target is kept separate from the execution goal's applied float32
+altitude, preserving heuristic observation/recovery state.
+Useful input/completion wakeups replenish the queue without increasing status
+or diagnostics rates. Fresh sweeps, the 200 ms lifetime, 80 ms reserve, 0.24 m
+lead, eight-piece limit and all STOP/reset/restart checks remain unchanged.
+Canceled speculative calls also discard local-goal bookkeeping that could have
+advanced from a join point never reached. Ordinary STOP retains grid memory.
+
+Before repair, a blocked-planner fixture kept feedback blocked for at least
+50 ms until release. Final regressions cover responsive feedback and STOP while
+planning is blocked, grid refill on the existing route, CPU-bound Python search,
+immutable evidence snapshots, exact joins, late/expired results, errors, bounded
+shutdown, changed targets, resets, missing/repeated/out-of-order feedback,
+recorded 83.35/107 ms gaps and a 250 ms pause. Separate regressions preserve
+the heuristic mission target across float32 altitude pinning and keep blocked-side
+holds accumulating recovery time. Callback fixtures verify protocol
+recovery; they do not establish physical execution. Deterministic event-loop
+fixtures issue eligible pieces before the next periodic tick while emitting no
+additional status. Existing corners, reversal, altitude, expiry and final-dwell
+checks remain in the command/protocol suites.
+
+Sourced Noetic `/usr/bin/python3` verified NumPy **1.17.4**. The container first
+failed to start with `newuidmap: Could not set caps`; after the user started it
+in VS Code, required checks ran successfully. Host-shim checks were preliminary.
+The final **178** controller, PPO, worker and trajectory tests passed. Another
+**98** planner, clearance, dashboard observer/metrics and trial-analysis tests
+passed in Noetic; their target modules stayed unchanged after that run. Required
+`bash ROS1/scripts/run_typecheck.sh` reports **0 errors, 0 warnings**. All six
+changed Python files parsed with Python 3.8 syntax. `git diff --check` passed.
+
+With the setup/PYTHONPATH from [the plan](PLAN.md#verification-procedures), include
+`ROS1/tests` and `ROS1/tools`, then run:
+
+```bash
+/usr/bin/python3 -m unittest -b test_ppo_planner test_occupancy_controller test_planning_worker test_trajectory_execution test_approved_trajectory
+```
+
+The supplementary modules were `test_local_planner`, `test_local_goals`,
+`test_dstar_lite`, `test_heuristic_planner`, `test_clearance`,
+`test_dashboard_metrics`, `test_dashboard_observer`,
+`test_planning_trial_analysis` and `test_speed_trial_analysis`.
+
+**Coupled trials.** Unity **6000.6.0f1**, saved `TwoWarehouseDelivery` scene,
+fixture-attached load, Noetic, existing PPO model/dependencies, no scene, policy
+or capacity changes. The original Unity project had a lock, so trials used the
+isolated `ROS1/build/starvation-check/unity-project`. This disposable copy was
+removed after trials. Its initial compilation emitted existing deprecated-API
+warnings, with no C# compilation errors. The original project and user processes
+are left alone.
+
+During verification, `heuristic06-01` was stopped by the agent
+after repeated motion near the last obstacle showed little net progress. Its
+closed failed traces are retained (Editor exit -11 after SIGTERM). A focused
+fixture reproduced recovery count resetting from 2 to 0 when worker observation
+switched between the pinned execution altitude and the mission target. The
+request now carries the unchanged mission target separately. This changes no
+heuristic tuning. The isolated copy's stale lock was then removed only after
+confirming that trial Editor exited; one restart was refused at preflight before
+creating a new attempt folder. Final trials use `dstar06-{on,off}-02`,
+`dstar12-{on,off}-02`, `astar06-02`,
+`ppo06-01` and `heuristic06-03`. The passing `heuristic06-02` preceded the separate
+blocked-side clock fix; that run had no blocked-side HOLD result. Earlier passing
+attempts retain their original source snapshots; they are additional evidence,
+not the matched final matrix.
+
+**Results.** All seven final-source trials passed physical and speed acceptance
+together, with zero starvation, executor rejection, observed contact or detachment.
+Every run arrived at the ROS goal with the load attached, completed stopped dwell
+and ended with an empty queue. The two measured stops per run are altitude alignment
+and final arrival; there were no extra recovery stops. ROS, Unity, scene and model
+source hashes match across this final matrix. Logged planning calls match final
+controller totals in all fourteen closed attempts, including the interrupted one.
+
+| Final attempt | Applied m | Moving m/s | Stops | Physical + speed |
+| --- | ---: | ---: | ---: | --- |
+| dstar06-on-02 | 81.966 | 0.59984 | 2 | Pass |
+| dstar06-off-02 | 81.965 | 0.59975 | 2 | Pass |
+| dstar12-on-02 | 82.341 | 1.19963 | 2 | Pass |
+| dstar12-off-02 | 82.341 | 1.19949 | 2 | Pass |
+| astar06-02 | 82.048 | 0.59989 | 2 | Pass |
+| heuristic06-03 | 100.926 | 0.59980 | 2 | Pass |
+| ppo06-01 | 94.505 | 0.59989 | 2 | Pass |
+
+**Timing.** Source gaps below are between adjacent moving Unity feedback stamps;
+they are not observer-to-controller transport latency. Callback lock wait and
+feedback-to-next-command latency use the controller's wall clock. Stationary time
+uses Unity simulation seconds, excluding final verification dwell. The latency
+starts at the most recent changed feedback and can include queue eligibility,
+planning and scheduling waits; it is not an isolated measure of eligible-refill
+delay. See the event-loop fixtures for the controlled pre-periodic-tick check.
+Counters and closed-trace reductions are in `timing-summary.json`; per-attempt
+`planning-summary.json` files check the existing planning log/totals contract.
+
+| D* Lite attempt | Moving source gap max ms | Callback lock max ms | Feedback → issue mean/max ms | Stationary simulation s |
+| --- | ---: | ---: | ---: | ---: |
+| dstar06-on-02 | 44 | 18.91 | 0.97 / 14.47 | 0.050 |
+| dstar06-off-02 | 40 | 10.15 | 0.91 / 21.68 | 0.065 |
+| dstar12-on-02 | 36 | 10.81 | 0.81 / 19.51 | 0.064 |
+| dstar12-off-02 | 36 | 8.66 | 0.83 / 9.52 | 0.067 |
+
+The earlier failed 0.6 m/s diagnostics run recorded four stops and 0.543 simulated
+seconds stationary; the failed 1.2 m/s pilot recorded four stops and 0.295 seconds.
+Both final matched pairs had two stops, no starvation and less stationary time.
+Routes and scheduling differ, so these observations do not isolate a causal
+performance gain. The diagnostics-on/off samples do not establish diagnostic
+overhead. The historical Unity timing spikes did not recur at the same magnitude
+in the final matrix; their cause remains unknown.
+
+**Attempts and limits.** Fourteen physical attempts were retained: thirteen passed
+and one was deliberately interrupted to investigate the heuristic regression.
+Each D* Lite speed/diagnostics configuration passed twice (the earlier revision
+and the final revision). A* passed twice; heuristic passed twice plus the
+interrupted attempt; PPO passed once. One restart was refused at preflight due to
+the isolated copy's stale lock, before a new attempt folder was created. The final
+matrix above is the evidence for the final code; earlier snapshots remain separate.
+Finite queues still require STOP when useful feedback or safe continuation does
+not return within the remaining authorization budget. A few passing runs do not
+establish reliability under arbitrary scheduling delays. No capacity, speed,
+lifetime, safety reserve or verifier threshold was increased. Autonomous pickup,
+package release/placement and exact minimum physical clearance are outside this
+loaded-navigation repair.
+
+Example executed host command (each output folder is unique):
+
+```bash
+python3 ROS1/tools/run_speed_trial.py dstar_lite ROS1/build/starvation-check/dstar06-on-01 --speed 0.6 --diagnostics --project ROS1/build/starvation-check/unity-project
+```
+
+Use `--speed 1.2` for `dstar12-*`, omit `--diagnostics` for `*-off-*`, and
+select `astar`, `heuristic` or `ppo` at 0.6 m/s for their smoke trials.
+`analyze_planning_trial.py <folder>` checks logged calls against final totals.
+
+
 ## Checkpoints 10 to 12 dashboard integration
 
-2026-12-20 · `feat/milestone2` at `90ba2fd` plus local changes. See
+2026-12-20 · Trials ran on `feat/milestone2` at `90ba2fd` with local changes.
+Checkpoints 7–12 were subsequently committed and pushed as `215e0e5`.
+Use each trial’s source snapshot for its exact inputs. See
 [operating instructions](operations.md#live-analysis-and-diagnostics) and
 [offline setup](operations.md#offline-dashboard). Evidence is under ignored
 `ROS1/build/integration-check/`. The original Unity project had a lock.

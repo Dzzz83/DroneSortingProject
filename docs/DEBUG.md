@@ -1,63 +1,97 @@
-# Heuristic short-leg speed limitation
+# D* Lite command starvation
 
 ## Problem and scope
 
-The user reports heuristic travel is slower than A* and D* Lite and suspects
-0.25 m planner spacing. The user authorized longer safe heuristic legs, focused
-checks and one ROS/Unity physical trial after reviewing the diagnosis and plan.
+Earlier loaded D* Lite runs reached the destination but failed constant-speed
+verification when Unity exhausted unfinished motion. The worker/refill repair is
+implemented; fresh acceptance evidence is in [verification](verification.md#command-starvation-repair).
 
 ## Reproduction
 
-Existing same-source speed-profile runs on the original warehouse layout recorded
-heuristic at 310.600 s and 0.548 m/s peak, versus A* at 122.358 s and 1.731 m/s
-and D* Lite at 122.187 s and 1.727 m/s. See
-[verification](verification.md#smooth-speed-ceiling--implemented-and-accepted-2026-12-14).
-These are single runs on the earlier layout, not a matched baseline for the
-current rearranged course. The new acceptance trial passed on that course.
+The failure is intermittent. See [integration](verification.md#checkpoints-10-to-12-dashboard-integration)
+and [pilot](verification.md#checkpoint-8-benchmark-pilot). Under `ROS1/build`,
+inspect `integration-check/dstar_lite` and `benchmark-check/pilot/1.2mps-002-dstar_lite`.
+Align `observations.jsonl` with `physical.jsonl` and `ros.log` using trajectory
+sequence and timestamps. Keep Unity simulation time separate from wall time.
 
 ## Evidence and investigation
 
-- `ROS1/package/config/navigation.yaml` sets heuristic `step_m: 0.25`.
-- Before repair, `mapping/heuristic_planner.py:HeuristicPlanner.plan` returned one
-  axial leg bounded by that step for forward and lateral movement.
-- `control/motion_controller.py` finishes a ramped leg before selecting a new
-  route and passes distance to its endpoint into `speed_profile.next_segment`.
-- `control/speed_profile.py` makes each leg end at rest, with acceleration
-  1 m/s² and braking 1.5 m/s². From rest, a 0.25 m leg permits a calculated
-  peak of sqrt(1.2 × 0.25) = 0.548 m/s, matching the recorded peak.
-- A*/D* Lite route geometry uses `mapping/grid_geometry.py:merge_straight_legs`;
-  the shared 0.25 m occupancy resolution does not require stopping at every cell.
+Before repair, the shared ROS controller checked at 50 Hz. In
+`control/motion_controller.py`, `update` held the feedback lock across planning
+and refill. In `control/trajectory_execution.py`, `prepare_movement` still
+counts motion from
+the last reported position through all outstanding endpoints. The 200 ms
+limit in `control/approved_trajectory.py` includes 80 ms for transport.
+That leaves at most 120 ms of travel. Adding a full 40 ms piece requires
+at most 80 ms outstanding. Old feedback can therefore prevent refill
+even while Unity consumes the queue.
+
+| Speed | Unity time | Last sequence | Evidence |
+| --- | --- | --- | --- |
+| 0.6 m/s | 9.819 s | 225 | Call count stayed at 3. Feedback stamps jumped 83 ms from 224 to 225. At 224, 58 ms remained plus 40 ms sent. ROS reported four queue waits. At 225, 79.98 ms remained before an 83.35 ms simulation step. |
+| 1.2 m/s | 28.494 s | 706 | Call 17 took 82.84 ms immediately after 706. Feedback continued during planning. Commands 707 and 708 were issued 106 and 107 ms after 706, only about 5 and 4 ms before starvation. Unity reported 708 as invalid_chain after stopping. |
+| 1.2 m/s | 45.360 s | 1134 | Call count stayed at 27. Feedback stamps jumped 107 ms with 89.6 ms initially queued. ROS issued STOP 1135 before starvation. Unity advanced 60.55 ms with about 35 ms left and acknowledged STOP later. |
+
+In `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs`, `AdvanceTrajectory`
+stops unfinished movement on exhaustion. `StopTrajectory` clears the chain
+direction, so late continuations fail validation until STOP and restart.
 
 ## Current conclusion
 
-The short heuristic leg combined with braking to rest at every endpoint explains
-its recorded speed cap. Grid resolution alone is not the cause. Route choices,
-turns and holds can also affect total duration; this does not quantify their
-individual contributions to the old total duration. New-layout timing is recorded
-separately below.
+Two failures followed gaps in Unity status production and large simulation
+steps. The third involved synchronous planning blocking feedback processing
+and leaving too little time for refill. The exact callback schedule and
+cause of the Unity timing spikes are unknown. The pilot predates controller
+diagnostics. Their contribution to the integration result is unmeasured.
 
 ## Repair
 
-Implemented forward extension up to 4 m, matching the runtime grid planners'
-local-goal radius. Each extension checks the whole loaded sweep against current
-evidence and stops at blocked/unknown space or the destination. Lateral bypasses
-remain short; opening/divergence exits can extend forward again. The shared
-controller, speed ramps, fresh stopping-sweep approval and STOP protocol are
-unchanged. A*/D* Lite sources and scene geometry are unchanged.
+Planning now runs on one bounded worker with consistent immutable evidence
+snapshots and worker-owned planner state. Grid routes are prefetched from their
+exact join point. Movement continues only on the existing checked route while
+planning runs; reactive decisions freeze the approved tip at their boundary.
+Cancellation, changed identity and expired proposals cannot extend movement.
+Useful feedback wakes the sole movement owner; periodic checks and status remain
+50 Hz. Command expiry, fresh loaded sweeps, queue limits, STOP acknowledgements
+and measured recovery are unchanged. See [architecture](architecture.md#planning-and-movement).
+
+A controlled pre-repair fixture held planning and observed feedback blocked for
+at least 50 ms until planning was released. Its replacement proves feedback and
+STOP remain responsive during blocked planning, and grid modes refill an eligible
+piece on their existing route. A separate CPU-bound Python planner fixture checks
+that the callback returns while planning is still active; this does not establish
+thread scheduling under every load. Deterministic wakeup fixtures issue eligible
+movement before the next periodic tick without publishing another status.
+Missing-feedback fixtures never infer motion or create refill budget.
+
+During coupled verification, `heuristic06-01` made little net progress near the
+last obstacle and was stopped. The worker had observed the float32-pinned route
+goal while controller observations used the original mission target. A focused
+test confirmed this difference reset latched side/recovery state (recoveries
+2 → 0). Requests now carry the mission target separately, matching the original
+observation contract. A second focused check found blocked-side holds paused
+the recovery clock; the original exception for `heuristic_sides_blocked` is now
+preserved. Keep the interrupted trace; final-source attempts and
+remaining uncertainty are reported in verification.
 
 ## Verification and continuation
 
-107 focused Noetic tests passed (88 planner/clearance/controller/profile/execution/
-launch checks, then 19 heuristic controller checks). ROS `/usr/bin/python3` NumPy
-was verified as 1.17.4. Required Pyright reported zero errors/warnings.
-`ROS1/build/milestone2/heuristic-long-legs/heuristic01/` records a Unity startup
-exit before physical sampling; it is not a navigation result. The fresh retry
-under `heuristic02/` passed recorder, physical and speed-profile acceptance:
-167.494 s loaded duration, 88.700 m, 1.643 m/s executor peak, zero contacts,
-detachment, multi-axis samples, underruns, rejections or profile violations,
-stopped/empty arrival. Runtime/config/scene hashes matched; the scene is unchanged.
-This is one accepted run on a changed layout, not a matched timing comparison.
-Three affected Python files parsed; focused same-agent review found no further
-issues. See [full trial results](verification.md#longer-safe-heuristic-legs--2026-12-14).
-The previous assembly-transition investigation was resolved; its controller
-boundary regression evidence remains recorded in [verification](verification.md).
+Reviewed five integration traces and four D* Lite pilot traces. Maximum
+moving status stamp gaps were 38–55 ms in the seven passing runs. The
+passing 1.2 m/s D* Lite run included a 79.48 ms plan. Timing relative to
+the queue matters. Source hashes matched the current executor, authorization
+and Unity subscriber. The pilot controller matched 90ba2fd and differs
+from 215e0e5 only in optional diagnostics.
+
+Fresh trials ran in unique ignored folders under `ROS1/build/starvation-check/`.
+All seven final-source trials passed physical and speed checks with zero starvation
+and no extra recovery stops. Thirteen of fourteen retained attempts passed; the
+interrupted heuristic attempt exposed the repaired observation-state regression.
+See verification for source versions, timing comparisons and the retained traces.
+Planning logs record ROS request time and worker start/end on the monotonic
+performance clock. Navigation metrics distinguish callback lock wait,
+feedback-to-next-command wall latency and queue/planning waits. Existing observer
+receipt times and Unity simulation/UTC samples remain separate observations;
+they do not directly measure controller receipt or command transport. Compare
+matched diagnostics-on/off attempts before attributing residual timing spikes.
+No safety or queue-capacity increase is part of this repair.

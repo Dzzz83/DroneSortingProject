@@ -281,7 +281,8 @@ class ControllerTests(unittest.TestCase):
         from drone_sorting.control.motion_controller import MotionController
         params = {'~destination': [6.0, 6.0, 3.0], '~algorithm': 'ppo', '~motion_profile': 'constant',
                   '~ppo': dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)}
-        patches = [patch('rospy.get_param', side_effect=lambda name, default=None: params.get(name, default)),
+        from planning_fixtures import InlinePlanningWorker
+        patches = [patch('drone_sorting.control.motion_controller.PlanningWorker', InlinePlanningWorker), patch('rospy.get_param', side_effect=lambda name, default=None: params.get(name, default)),
                    patch('rospy.Publisher'), patch('rospy.Subscriber'), patch('rospy.loginfo'),
                    patch('rospy.get_time', return_value=100.0),
                    patch.object(ppo_planner, 'OnnxPolicy', return_value=lambda values: 0.)]

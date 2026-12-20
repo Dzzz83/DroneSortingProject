@@ -443,6 +443,15 @@ synchronization and repair, but excludes occupancy ingestion, map-memory lookup,
 movement approval/execution, logging and metric aggregation. Direct vertical
 alignment does not invoke the route planner and is not counted.
 
+Planning runs in one bounded worker; `waiting_for_plan` means a proposal is
+pending while already authorized motion may still be executing. That reason alone
+does not establish a physical pause. Completed discarded proposals still count
+once. The movement owner wakes on useful feedback and retains periodic deadline
+checks; status stays capped at 50 Hz. `execution_metrics` reports queue/planning
+waits, callback lock wait and wall time from the most recent changed feedback to
+the next command. See [metric limits and worker ownership](architecture.md#planning-and-movement)
+and [repair trials](verification.md#command-starvation-repair).
+
 For a recorded trial with `ros.log` and `observations.jsonl`, summarize the calls
 and verify that they match the final controller totals:
 
@@ -457,7 +466,7 @@ process lifetime and reset with a fresh ROS process, not on routine STOPs.
 Algorithm selection is read once at startup (`astar` by default). Tuning is in
 `ROS1/package/config/navigation.yaml`; speed remains a launch argument. Heuristic
 mode uses occupancy corridors and bypass memory without A* fallback. See
-[the active plan](PLAN.md) for checkpoint acceptance and experiment scope.
+[the checkpoint archive](CHECKPOINTS.md) for the original acceptance criteria and experiment scope.
 
 The heuristic uses `heuristic.step_m: 0.25` along the goal bearing or the chosen
 bypass direction. The default `opening_m` requires 0.5 m of measured lateral

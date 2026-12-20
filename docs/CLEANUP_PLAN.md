@@ -14,7 +14,7 @@ and recordings were not pushed. The user permits their deletion without uploadin
 them; this plan selects that option for confirmed obsolete experiment evidence.
 Deletion cannot be reversed from Git for ignored files.
 
-This is the cleanup/refactor companion to [PLAN](PLAN.md), which describes the
+This is the cleanup/refactor companion to [the checkpoint archive](CHECKPOINTS.md), which describes the
 occupancy and mission implementation. This document supersedes earlier instructions
 to preserve old demos, sensing studies and the force-driven bench in the working
 branch. The new occupancy runtime is implemented locally. Reusable agent skills are

@@ -1,4 +1,5 @@
 """Single movement publisher for occupancy-based kinematic warehouse navigation."""
+from copy import copy
 import json
 import math
 import threading
@@ -7,7 +8,7 @@ import time
 from types import SimpleNamespace
 import rospy
 from std_msgs.msg import String, Bool
-from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
+from drone_sorting.control.approved_trajectory import ApprovedTrajectoryStream, InsufficientTrajectoryTime
 from drone_sorting.control.diagnostics import Diagnostics
 from drone_sorting.control.axial_motion import axial_direction
 from drone_sorting.control.path_approval import PathApproval
@@ -18,11 +19,9 @@ from drone_sorting.interfaces.parameters import read_bool, read_float, read_floa
 from drone_sorting.interfaces.run_observation import RunObservation
 from drone_sorting.mapping.occupancy import OccupancyMap
 from drone_sorting.mapping.clearance import ObservedClearance
-from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
-from drone_sorting.mapping.local_goals import LocalGoalPlanner
-from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
+from drone_sorting.mapping.local_planner import VehicleEnvelope
 from drone_sorting.mapping.ppo_planner import PpoPlanner
-from drone_sorting.mapping.dstar_lite import DStarLite
+from drone_sorting.control.planning_worker import PlanningEngine, PlanningRequest, PlanningWorker
 
 class MotionController:
 
@@ -32,7 +31,6 @@ class MotionController:
             raise ValueError('algorithm must be astar, heuristic, dstar_lite or ppo')
         self.tuning = {}
         self.dstar_max_expansions = 4000
-        self.ppo_settings: dict = {}
         if self.algorithm == 'heuristic':
             defaults = dict(step_m=.25, opening_m=.5, divergence_m=2.5, recovery_s=30., maximum_recoveries=4)
             self.tuning = rospy.get_param('~heuristic', defaults)
@@ -68,7 +66,6 @@ class MotionController:
             # The policy was trained at 10 Hz decisions; pieces stay inside Unity's .25 m limit.
             if not .05 <= self.tuning['decision_s'] <= .3 or self.tuning['segment_m'] > .25:
                 raise ValueError('PPO decision period or segment length out of range')
-            self.ppo_settings = {key: self.tuning[key] for key in defaults}
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.map = OccupancyMap()
@@ -92,6 +89,21 @@ class MotionController:
         self.loaded_trial = read_bool('loaded_navigation', True)
         self.pending = None
         self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.planning_worker = PlanningWorker(
+            PlanningEngine(self.algorithm, self.tuning, self.speed, self.dstar_max_expansions), self.wake)
+        self.plan_request = None
+        self.plan_completion = None
+        self.plan_number = 0
+        self.reactive_generation = 0
+        self.plan_paused = True
+        self.route_target = None
+        self.closed = False
+        self.feedback_ready_wall = None
+        self.queue_wait_reasons = {}
+        self.execution_metrics = dict(feedback_updates=0, feedback_lock_max_s=0.,
+                                      refill_samples=0, refill_max_s=0., refill_total_s=0.,
+                                      queue_waits=0, planning_waits=0)
         self.course = None
         self.request = None
         self.command = None
@@ -109,7 +121,7 @@ class MotionController:
         self.planning_maximum_seconds = 0.0
         self.planning_results = dict(READY=0, HOLD=0, FAILED=0)
         self.planner_stats = None
-        self.route = ()
+        self.route: tuple = ()
         self.started = time.monotonic()
         self.terminal = None
         self.publisher = rospy.Publisher(ros_topics.APPROVED_TRAJECTORY, String, queue_size=8, tcp_nodelay=True)
@@ -125,10 +137,23 @@ class MotionController:
     def receive_grid(self, message):
         with self.lock:
             self.pending = message.data
+        self.wake.set()
 
     def receive_feedback(self, message):
+        received_wall = time.monotonic()
         with self.lock:
+            acquired_wall = time.monotonic()
+            previous = self.execution.status
             self.execution.receive_status(message.data, rospy.get_time(), session=self.map.session)
+            if self.execution.status == previous:
+                return
+            self.execution_metrics['feedback_updates'] += 1
+            self.execution_metrics['feedback_lock_max_s'] = max(
+                self.execution_metrics['feedback_lock_max_s'], acquired_wall - received_wall)
+            # Wall time measures scheduling only. It never advances physical pose
+            # or increases a command's simulation/authorization budget.
+            self.feedback_ready_wall = received_wall
+        self.wake.set()
 
     def receive_course(self, message):
         try:
@@ -145,6 +170,7 @@ class MotionController:
         except (ValueError, KeyError, TypeError):
             with self.lock:
                 self.course = None
+        self.wake.set()
 
     def receive_request(self, message):
         try:
@@ -155,6 +181,7 @@ class MotionController:
         except ValueError:
             with self.lock:
                 self.request = None
+        self.wake.set()
 
     def send(self, payload):
         if payload:
@@ -162,7 +189,23 @@ class MotionController:
             data['session'] = self.map.session
             self.publisher.publish(String(json.dumps(data)))
 
+    def cancel_planning(self, *, pause=True):
+        if self.plan_request is not None:
+            self.plan_request = None
+            self.plan_completion = None
+            self.planning_worker.cancel_pending()
+            self.reactive_generation += 1
+        if not pause:
+            return
+        self.plan_paused = True
+        if self.algorithm == 'heuristic':
+            self.planning_worker.observe((self.epoch, self.assembly, self.reactive_generation,
+                                          None, None, time.monotonic(), True))
+
     def hold(self, now, reason):
+        # Blocked sides are active recovery time in the existing heuristic.
+        self.cancel_planning(pause=reason != 'heuristic_sides_blocked')
+        self.route = ()
         self.send(self.execution.request_stop(self.map.reset_sequence, now))
         return reason
 
@@ -179,16 +222,19 @@ class MotionController:
                     if reason == 'waiting_for_queue':
                         reason = 'MOVING'
                         break
-                if isinstance(self.planner, HeuristicPlanner) and reason not in (
-                    'MOVING', 'waiting_for_queue', 'heuristic_sides_blocked'
-                ):
-                    self.planner.pause()
+                if reason == 'waiting_for_queue':
+                    self.execution_metrics['queue_waits'] += 1
+                elif reason == 'waiting_for_plan':
+                    self.execution_metrics['planning_waits'] += 1
                 return reason
             except (ValueError, KeyError, TypeError, OverflowError) as error:
                 self.route = ()
                 return self.hold(rospy.get_time() if now is None else now, 'invalid_input: ' + str(error))
 
     def _update(self, now):
+        if self.closed:
+            return self.hold(now, 'shutdown')
+        self.collect_plans()
         if self.pending is not None:
             payload, self.pending = (self.pending, None)
             try:
@@ -203,11 +249,10 @@ class MotionController:
             if self.epoch is not None:
                 self.terminal = 'course_reset'
             self.epoch = epoch
-            if isinstance(self.planner, PpoPlanner):
-                self.planner.reset()
-            elif isinstance(self.planner, LocalGoalPlanner):
-                self.planner.reset('session_or_reset_changed')
-                self.planner_stats = None
+            self.cancel_planning()
+            self.reactive_generation += 1
+            self.planner = None
+            self.planner_stats = None
             self.execution.reset(self.map.reset_sequence)
             self.command = None
             self.route = ()
@@ -217,11 +262,10 @@ class MotionController:
             self.assembly = assembly
             self.route = ()
             self.last_plan = -math.inf
-            if isinstance(self.planner, (HeuristicPlanner, PpoPlanner)):
-                self.planner.reset()
-            elif isinstance(self.planner, LocalGoalPlanner):
-                self.planner.reset('assembly_changed')
-                self.planner_stats = None
+            self.cancel_planning()
+            self.reactive_generation += 1
+            self.planner = None
+            self.planner_stats = None
             if changed:
                 # Retire commands approved for the previous load before replanning.
                 self.send(self.execution.request_stop(self.map.reset_sequence, now, force=True))
@@ -241,10 +285,12 @@ class MotionController:
         readiness = self.execution.check_readiness(self.map.reset_sequence, now)
         self.send(readiness.stop_message)
         if readiness.confirmed_stop_position is not None:
+            self.cancel_planning()
             self.command = readiness.confirmed_stop_position
             self.route = ()
             self.last_plan = -math.inf
         if not readiness.is_ready or self.command is None:
+            self.cancel_planning()
             return 'awaiting_confirmed_stop'
         feedback = self.execution.status
         if feedback is None:
@@ -287,89 +333,88 @@ class MotionController:
                 max((b[5] for b in boxes)) + 0.25,
             )
             self.envelope = envelope
-            if self.algorithm == 'heuristic':
-                self.planner = HeuristicPlanner(self.map, envelope, self.tuning)
-            elif self.algorithm == 'ppo':
-                started = time.monotonic()
-                try:
-                    self.planner = PpoPlanner(self.map, envelope, {**self.ppo_settings, 'speed': self.speed})
-                finally:
-                    self.ppo_startup_seconds += time.monotonic() - started
-            elif self.algorithm == 'dstar_lite':
-                self.planner = LocalGoalPlanner(
-                    DStarLite(self.map, envelope, self.dstar_max_expansions), radius=4.0)
-            else:
-                self.planner = LocalGoalPlanner(LocalPlanner(self.map, envelope), radius=4.0)
-            # Only now: a planner that refuses this geometry keeps reporting why.
             self.geometry = boxes
             self.route = ()
-        if self.planner is None:
-            return self.hold(now, 'geometry_unavailable')
+        if self.route_target != target:
+            if self.route_target is not None:
+                self.cancel_planning()
+                self.route = ()
+                self.route_target = target
+                return self.hold(now, 'target_changed')
+            self.route_target = target
         # Preserve the applied float32 altitude for fixed-height connectors.
         if abs(self.command[2] - target[2]) < 1e-5:
             goal = (target[0], target[1], self.command[2])
         else:
             goal = (self.command[0], self.command[1], target[2])
-        if isinstance(self.planner, HeuristicPlanner):
-            self.planner.observe(physical, target, time.monotonic())
+        if self.algorithm == 'heuristic':
+            self.planning_worker.observe((self.epoch, self.assembly, self.reactive_generation,
+                                          physical, target, time.monotonic(), False))
         if self.execution.chain_finished:
             # The last altitude or destination piece must reach Unity before STOP.
             if not self.sweep_clear(physical, self.command):
                 return self.hold(now, 'fresh_stopping_sweep_blocked')
             return 'waiting_for_queue'
-        # Search routes stay intact until consumed or blocked. PPO updates its heading
-        # periodically. Every piece still receives a new local sweep authorization.
         plan_time = now
         decision_due = False
-        if isinstance(self.planner, PpoPlanner):
+        if self.algorithm == 'ppo':
             plan_time = feedback.get('simulation_time', math.nan)
             if (type(plan_time) not in (float, int) or not math.isfinite(plan_time)
                     or plan_time < 0 or plan_time < self.last_plan):
                 return self.hold(now, 'invalid_simulation_time')
-            # A clear final approach or altitude leg stays on its direct route.
-            if self.route and self.route[-1] != goal:
+            if self.route and self.route[-1] != goal and isinstance(self.planner, PpoPlanner):
                 decision_due = self.planner.decision_due(plan_time)
-        if len(self.route) < 2 or decision_due:
-            reactive = isinstance(self.planner, (HeuristicPlanner, PpoPlanner))
-            memory = self.map.current if reactive else self.map.memory()
-            if goal[:2] == self.command[:2] and goal[2] != self.command[2]:
-                route = (self.command, goal)
-            else:
-                planning_started = time.perf_counter()
-                if isinstance(self.planner, PpoPlanner):
-                    result = self.planner.plan(self.command, goal, plan_time, memory, physical=physical)
-                else:
-                    result = self.planner.plan(self.command, goal, now, memory)
-                self.planning_seconds = time.perf_counter() - planning_started
-                # Count completed planner calls, not repeated status publications.
-                # Logging and aggregation stay outside the timed planner boundary.
-                self.planning_calls += 1
-                self.planning_total_seconds += self.planning_seconds
-                self.planning_maximum_seconds = max(self.planning_maximum_seconds, self.planning_seconds)
-                self.planning_results[result.state] += 1
-                if isinstance(self.planner, LocalGoalPlanner):
-                    self.smoothing_seconds += result.smoothing_seconds
-                    search = self.planner.planner
-                    stats = dict(search.stats) if isinstance(search, DStarLite) else dict(expanded=result.expanded)
-                    self.planner_stats = dict(
-                        **stats, call=self.planning_calls, raw_path=result.raw_path,
-                        smoothed_path=result.path, smoothing_seconds=result.smoothing_seconds,
-                    )
-                call = dict(
-                    call=self.planning_calls, algorithm=self.algorithm,
-                    seconds=self.planning_seconds, state=result.state, reason=result.reason,
-                )
-                if isinstance(self.planner, PpoPlanner):
-                    call.update(simulation_time=plan_time, physical=physical,
-                                decision=self.planner.decisions, heading_rad=self.planner.heading)
-                rospy.loginfo('Planning call: %s', json.dumps(call))
+        vertical = goal[:2] == self.command[:2] and goal[2] != self.command[2]
+        if vertical:
+            self.route = (self.command, goal)
+        else:
+            reactive = self.algorithm in ('heuristic', 'ppo')
+            needs_route = (len(self.route) < 2 or decision_due
+                           or (reactive and self.plan_request is not None))
+            # Prefetch grid routes from the exact join point, never from an
+            # estimated physical pose. Reactive decisions use the measured pose
+            # at their existing boundary and freeze the approved tip meanwhile.
+            remaining_route = sum(math.dist(a, b) for a, b in
+                                  zip((self.command, *self.route[1:]), self.route[1:]))
+            prefetch = (not reactive and len(self.route) >= 2 and self.route[-1] != goal
+                        and remaining_route <= self.speed * .24)
+            if (needs_route or prefetch) and self.plan_request is None:
+                anchor = self.route[-1] if prefetch and not needs_route else self.command
+                self.plan_number += 1
+                self.plan_request = PlanningRequest(
+                    number=self.plan_number, identity=(self.epoch, self.assembly, target),
+                    anchor=anchor, goal=goal, target=target, physical=physical,
+                    plan_time=plan_time, requested_time=now, observed_time=time.monotonic(),
+                    local_map=copy(self.map), envelope=self.envelope,
+                    reactive_generation=self.reactive_generation, paused=self.plan_paused)
+                self.plan_paused = False
+                self.planning_worker.submit(self.plan_request)
+                self.collect_plans()
+            completion = self.plan_completion
+            if needs_route and completion is not None:
+                request = completion.request
+                if (request.identity != (self.epoch, self.assembly, target)
+                        or request.anchor != self.command or request.goal != goal):
+                    self.cancel_planning()
+                    return self.hold(now, 'obsolete_plan')
+                if not 0 <= now - request.requested_time <= ApprovedTrajectoryStream.PLAN_AGE:
+                    return self.hold(now, 'planner_proposal_expired')
+                self.plan_request = self.plan_completion = None
+                result = completion.result
                 if result.state == 'FAILED':
                     self.terminal = result.reason
                 if result.state != 'READY':
                     return self.hold(now, result.reason)
-                route = result.path
-            self.route = route
-            self.last_plan = plan_time
+                if len(result.path) < 2 or result.path[0] != self.command:
+                    return self.hold(now, 'invalid_planner_anchor')
+                self.route = result.path
+                self.last_plan = request.plan_time
+            elif needs_route:
+                # Keep a still-valid queue alive, but do not extrapolate at a
+                # route/decision boundary. Expiry and STOP are checked above.
+                if not self.sweep_clear(physical, self.command):
+                    return self.hold(now, 'fresh_stopping_sweep_blocked')
+                return 'waiting_for_plan'
         route = self.route
         while len(route) > 1 and self.command == route[1]:
             route = route[1:]
@@ -417,15 +462,67 @@ class MotionController:
                 PathApproval(now, self.map.stamp, self.map.reset_sequence),
                 axial=not steering, steering=steering, finish=finish,
             )
-        except InsufficientTrajectoryTime:
+        except InsufficientTrajectoryTime as error:
+            self.queue_wait_reasons[str(error)] = self.queue_wait_reasons.get(str(error), 0) + 1
             return 'waiting_for_queue'
         except ValueError:
             return self.hold(now, 'axis_change_or_stop_required')
         self.send(payload)
+        if self.feedback_ready_wall is not None:
+            delay = time.monotonic() - self.feedback_ready_wall
+            self.execution_metrics['refill_samples'] += 1
+            self.execution_metrics['refill_total_s'] += delay
+            self.execution_metrics['refill_max_s'] = max(self.execution_metrics['refill_max_s'], delay)
+            self.feedback_ready_wall = None
         self.command = next_point
         if next_point == endpoint:
             self.route = route[1:]
         return 'MOVING'
+
+    def collect_plans(self):
+        """Count completed calls, including discarded proposals, exactly once."""
+        error = self.planning_worker.take_observation_error()
+        if error is not None:
+            identity, detail = error
+            if identity == (self.epoch, self.assembly, self.reactive_generation):
+                self.terminal = 'planner_observation_error: ' + detail
+        for completion in self.planning_worker.take():
+            result = completion.result
+            self.planning_seconds = completion.seconds
+            self.planning_calls += 1
+            self.planning_total_seconds += completion.seconds
+            self.planning_maximum_seconds = max(self.planning_maximum_seconds, completion.seconds)
+            self.planning_results[result.state] += 1
+            self.ppo_startup_seconds += completion.startup_seconds
+            self.smoothing_seconds += result.smoothing_seconds
+            call = dict(call=self.planning_calls, algorithm=self.algorithm,
+                        seconds=completion.seconds, state=result.state, reason=result.reason,
+                        request_ros_time=completion.request.requested_time,
+                        worker_start_wall=completion.started_wall,
+                        worker_end_wall=completion.started_wall + completion.seconds)
+            if self.algorithm == 'ppo' and completion.planner is not None:
+                call.update(simulation_time=completion.request.plan_time,
+                            physical=completion.request.physical,
+                            decision=completion.planner.decisions, heading_rad=completion.planner.heading)
+            rospy.loginfo('Planning call: %s', json.dumps(call))
+            if self.plan_request == completion.request:
+                self.plan_completion = completion
+                if result.state == 'FAILED':
+                    self.terminal = result.reason
+                self.planner = completion.planner
+                self.planner_stats = completion.stats
+                if self.planner_stats is not None:
+                    self.planner_stats['call'] = self.planning_calls
+
+    def close(self):
+        """STOP is serialized by the movement owner before bounded worker shutdown."""
+        try:
+            with self.lock:
+                self.closed = True
+                self.hold(rospy.get_time(), 'shutdown')
+        finally:
+            self.wake.set()
+            self.planning_worker.close()
 
     def sweep_clear(self, physical, next_point):
         """Certify each unfinished leg, including in-transit bends, on the latest grid."""
@@ -446,15 +543,30 @@ class MotionController:
         return all(clearance.sweep_free(a, b) for a, b in zip(path, path[1:]))
 
     def run(self):
-        rate = rospy.Rate(50)
+        try:
+            self._run()
+        finally:
+            self.close()
+
+    def _run(self):
         previous = None
-        while not rospy.is_shutdown():
+        next_status_wall = time.monotonic()
+        while not rospy.is_shutdown() and not self.closed:
+            # Clear before work so feedback arriving during an update is retained.
+            # Event coalescing bounds redundant work; deadlines still get 50 Hz
+            # checks when no callback or planner completion arrives.
+            self.wake.clear()
             reason = self.update()
             if reason != previous:
                 routine = ('MOVING', 'waiting_for_queue')
                 if reason not in routine or previous not in routine:
                     rospy.loginfo('Navigation: %s', reason)
                 previous = reason
+            wall = time.monotonic()
+            if wall < next_status_wall:
+                self.wake.wait(next_status_wall - wall)
+                continue
+            next_status_wall = wall + .02
             stamp = rospy.get_time()
             stage = 'ARRIVED' if self.terminal == 'ARRIVED' else 'FAILED' if self.terminal else 'NAVIGATING'
             status = dict(
@@ -462,6 +574,7 @@ class MotionController:
                 speed_ceiling=self.speed, motion_profile=self.motion_profile,
                 target_speed=self.speed if self.execution.stream.in_motion else 0.,
                 planning_seconds=self.planning_seconds, occupancy_stamp=self.map.stamp,
+                execution_metrics=dict(self.execution_metrics, queue_wait_reasons=dict(self.queue_wait_reasons)),
                 planning_metrics=dict(
                     calls=self.planning_calls, total_seconds=self.planning_total_seconds,
                     smoothing_seconds=self.smoothing_seconds,
@@ -477,4 +590,4 @@ class MotionController:
             self.status.publish(String(json.dumps(status)))
             if self.diagnostics:
                 self.diagnostics.publish(self, stamp, reason)
-            rate.sleep()
+            self.wake.wait(max(0., next_status_wall - time.monotonic()))
