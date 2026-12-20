@@ -7,6 +7,10 @@ both model copies retain SHA-256
 `efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
 The pilot is opt-in and has no ROS movement authority. See the
 [commands and provisional contract](operations.md#experimental-ppo-training-pilot).
+Implementation is committed as `1dc6547`, with tracker/handoff update
+`cd7ae3b`. The subsequent chat-switch documentation update changes no runtime
+source, model or environment configuration. Results below are the completed
+Checkpoint 2 runs, reused without rerunning tests, training or inference.
 
 **Environment.** A separate ignored `ROS1/build/ppo-pilot-venv` uses CPython
 **3.10.12**, ML-Agents/ML-Agents Envs **1.2.0.dev0** from official source

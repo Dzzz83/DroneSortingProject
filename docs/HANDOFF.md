@@ -2,9 +2,18 @@
 
 ## Resume here — 2026-12-20
 
-**Next task: implement [Checkpoint 3](PLAN.md#ppo-3).** Checkpoints 1 and 2
-are verified; the remaining four have not started. Stay on `feat/milestone2`
-and preserve the staged design files.
+**Stopped after Checkpoint 2.** Checkpoints 1 and 2 are verified; the remaining
+four have not started. [Checkpoint 3](PLAN.md#ppo-3) is the next planned step.
+This chat-switch preparation starts no implementation; wait for the user's
+next instruction. Stay on `feat/milestone2` and preserve the staged design files.
+
+For a fresh chat, read `AGENTS.md`, [project context](project_context.md), the
+[active tracker and Checkpoint 3](PLAN.md#ppo-checkpoint-tracker), and
+[Checkpoint 2 evidence](verification.md#ppo-pilot-checkpoint-2). If asked to
+continue, first inspect `LocalOccupancyPublisher.cs`, ROS `mapping/occupancy.py`
+and the current traffic implementation. Resolve how scripted movers expose
+instantaneous velocity, including pauses and turns, before changing the shared
+snapshot. The teammate's velocity contract has not been agreed or verified here.
 
 Checkpoint 2 added a Linux process owner (`Training/ppo_avoidance/headless.py`),
 a pinned trainer environment, two opt-in encoder agents and a strict hybrid
@@ -67,8 +76,9 @@ isolated training/inference path.
   waits. A small static slowdown is acceptable for substantial dynamic
   gains. The 5% tolerance and curriculum thresholds are provisional.
 - Train a lightweight CNN + MLP from scratch with continuous steering and
-  constant-speed Move/Wait. Pilot Linux training and CPU inference first.
-  The existing headless helper targets Windows. GPU training is unverified.
+  constant-speed Move/Wait. The short Linux GPU and CPU-inference pilots passed;
+  long curriculum training and real voxel/velocity generation costs remain
+  unverified. Linux uses `headless.py`; the Windows `headless.sh` is retained.
 - Share local occupancy and instantaneous obstacle velocity across all four
   planners. Benchmark 16 m coverage first, then 12 m if needed. Coordinate
   warehouse changes with the teammate building traffic. Use independent
@@ -142,20 +152,31 @@ the load attached.
 
 ## Workspace
 
-Snapshot: 2026-12-20. Checkpoint 2 was implemented and verified from
-`2274a2d` on `feat/milestone2` and committed as `1dc6547`. The tracker
-records that verified implementation revision.
+Snapshot: 2026-12-20. Branch `feat/milestone2`; checkpoint tracker revision
+`cd7ae3b`. Use `git status -sb` and `git log` for the latest documentation
+commit and upstream state.
+Checkpoint 2 is `1dc6547`, with tracker/handoff update `cd7ae3b`;
 Checkpoint 1 is `fb54d56`, with tracker update `2274a2d`.
+The user requested publication of the checkpoint work and chat-switch notes
+to `origin/feat/milestone2`. Preserve the current branch and verify the upstream
+state before resuming work.
 
 The pre-existing `docs/DESIGN.md` and `docs/.impeccable/design-full.md` remain
 staged and are excluded from checkpoint commits. Preserve their staged state.
+This chat-switch update changes only `docs/HANDOFF.md`, `docs/PLAN.md`,
+`docs/project_context.md` and `docs/verification.md`; they are committed
+together for the requested push. No runtime code or model edits are pending. Previous test/compile
+results remain applicable; no tests or training were rerun for this update.
 
 Keep ignored `ROS1/build/ppo-pilot-check/`, `ppo-pilot-results/`, the pinned
 `ml-agents-release23/` checkout, `ppo-python/`, `ppo-pilot-venv/` and dependency
 cache. They contain commands, configs, source hashes, model/optimizer states,
 measurements, real and numerical fixtures, export results, a failed probe and
-allocation diagnostics. The disposable `ppo-pilot-unity` copy was removed;
-the original Unity lock remains untouched. All task-owned processes shut down.
+allocation diagnostics. Their directories and the retained environment/source
+checkout were rechecked during chat-switch preparation. Both disposable Unity
+copies remain absent. The recorded Checkpoint 2 cleanup confirmed task Editors
+exited, port 5004 was free and the original Unity lock was preserved; these are
+cleanup observations, not a fresh guarantee about live processes or ports.
 The task-created broken user-bin Python shim was removed; setup now uses
 `uv python install --no-bin`. No user environment was replaced.
 

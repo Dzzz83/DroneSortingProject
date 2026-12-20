@@ -4,6 +4,10 @@
 [completed command-starvation repair](#prevent-command-starvation-during-loaded-navigation)
 remains below for reference. Its movement guarantees still apply.
 
+Chat-switch continuation: Checkpoint 2 is complete; Checkpoint 3 remains
+unstarted. Read [HANDOFF](HANDOFF.md) for the current commit, preserved local
+changes and the traffic-velocity prerequisite before continuing on user request.
+
 ## Goal and scope
 
 Reach the destination with the load attached and no contact. Among successful

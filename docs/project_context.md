@@ -5,6 +5,16 @@ is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The drone starts with a
 fixture-attached package and navigates the static staggered yard from A to B.
 The dashboard is optional. See [operations](operations.md) for launch commands.
 
+The active [PPO plan](PLAN.md#ppo-checkpoint-tracker) has **2 of 6 checkpoints
+verified**: Round 6 refactoring (`fb54d56`) and the Linux GPU/inference pilot
+(`1dc6547`, tracker update `cd7ae3b`). The next planned step is
+[shared sensing and grid selection](PLAN.md#ppo-3), which has not started.
+Round 6 remains deployed; the pilot's AABB grid and signed velocity fixture
+are not live shared sensing. Start with the [handoff](HANDOFF.md) for workspace
+state, prerequisites and the unresolved Unity allocation warning. See
+[pilot evidence](verification.md#ppo-pilot-checkpoint-2) for measured limits.
+The numbered checkpoints below describe the earlier navigation sequence.
+
 The starvation repair is complete and pushed as [`03e0049`](https://github.com/Dzzz83/DroneSortingProject/commit/03e0049dfc9c80161a169287f28c7c10e5ab664e).
 One worker owns planning; feedback wakes the movement owner without changing safety
 budgets. All seven final-source loaded trials passed. See
