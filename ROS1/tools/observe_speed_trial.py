@@ -33,7 +33,9 @@ def write_rows():
             data = json.loads(payload)
             if kind == 'occupancy':
                 output.with_name('latest-occupancy.json').write_text(payload)
-                data = dict(stamp=data['stamp'], sequence=data['sequence'], session=data['session'])
+                data = dict(stamp=data['stamp'], sequence=data['sequence'], session=data['session'],
+                            shape=data['shape'], version=data.get('version', 1),
+                            capture_ms=data.get('capture_ms'), payload_bytes=len(payload.encode('utf-8')))
             with output.open('a') as stream:
                 stream.write(json.dumps(dict(kind=kind, received=received, data=data)) + '\n')
         except (ValueError, TypeError, KeyError, OSError):

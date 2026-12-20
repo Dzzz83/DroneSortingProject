@@ -1,5 +1,142 @@
 # Verification and recorded results
 
+## PPO shared sensing Checkpoint 3
+
+2026-12-20 · Implementation on `feat/milestone2`, based on `947a69a`.
+Checkpoint 3 is verified; **12 m is selected**. Round 6 model copies retain SHA-256
+`efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
+No planner policy, package workflow, command authority or safety budget changed.
+The user clarified that the teammate builds scene content; movement/sensing code
+belongs here. Scene/prefab assets were not edited.
+
+**Shared contract.** Version 2 transports full 3D occupancy plus little-endian
+uint16 references into a validated instantaneous ROS world velocity table.
+Static/free entry 0 is valid zero; entry 1 is unknown zero. Saturation stays
+occupied with unknown velocity. Scripted translation reports exact current
+velocity at turns and pauses; Rigidbody fallback reads collider-centre point
+velocity. Overlaps select greatest 3D speed with a stable entity-ID tie break.
+The five unscaled CHW channels use spatial ROS Y/X: raw occupancy, loaded
+restriction, signed ROS X/Y m/s and validity. Footprint edges are conservative;
+current immutable evidence is shared across all modes. Velocity is never retained
+in search memory. See [contract](architecture.md#occupancy-transport) and
+[scene setup/commands](operations.md#shared-sensing-and-scene-movers).
+
+**Equivalence and CPU.** Unity `SharedSensingVerification.Run` passed 36 fixtures
+at 64/48/32 cells: moving, arrival, pause, turn, disabled, unequal and equal-speed
+overlaps, tiny nonzero velocity, query saturation, thin grid boundary and three
+fixed warehouse positions. Every optimized voxel state and selected velocity
+matched the reference per-voxel capture. ROS decoded the same snapshots and
+matched every five-channel float32 value exactly. The Noetic hybrid CPU adapter
+also ran the real-grid pilot export on the 64-cell fixtures after 20 warmups and
+200 calls per fixture; its timing excludes sensing and planning. Full data is in
+`fixtures-08.json`, `fixtures-08.log` and `parity-08.json` under
+`ROS1/build/shared-sensing-check/`.
+
+**Capture repair and failed attempt.** Before culling, D* Lite and A* passed
+loaded trials, but `heuristic64-01` failed speed acceptance with one starvation
+at sequence 4394 near ROS `(33.96,118.80,2.8)`. Physical arrival, attachment,
+contact and dwell checks passed. Captures around the event took 61–64 ms;
+feedback gaps reached 77 ms and refill sequences 4395/4396 were issued only
+~8 ms before the queue drained. This predates the subsequent default-setting
+source copy by ~9.6 s; no Play-mode script reload was logged. The traces show
+late refill relative to remaining motion, not each scheduler/transport delay.
+
+A clear 1 m chunk now certifies its contained voxels free. Any overlap or
+saturation retains the original per-voxel queries, preserving nonconvex mesh
+surface behavior and all collision geometry. Fixed warehouse 64-cell captures
+took 5.1/11.5/15.2 ms versus 30.4/29.7/60.7 ms for reference queries in the
+same Editor. These are individual fixed-scene samples, not live percentiles.
+`heuristic64-02` passed with zero starvation: capture p99 fell from 62.2 to
+20.7 ms, acquisition-to-observer p99 from 66.0 to 26.0 ms, and maximum source
+feedback gap from 77 to 41 ms. However, optimized `ppo64-01` arrived physically but
+failed with one starvation
+at sequence 1638 near ROS `(39.10,81.97,2.8)`. A 13.4 ms worker call coincided
+with ~34 ms capture and refill issued ~5 ms before queue exhaustion. Neither
+trace isolates every scheduling/transport delay. Thus 16 m is rejected rather
+than selecting only passing attempts. The planned 12 m fallback was verified. All four final-source 12 m trials passed; their runtime source/model/scene hash
+dictionaries match exactly.
+No queue, lifetime, reserve, lead, speed or STOP changes were used.
+
+**Selected 12 m coupled results.** Each ran at 0.6 m/s with diagnostics. All
+four passed physical and speed acceptance, with continuous attachment, no
+observed contact, zero starvation/rejections, stopped dwell and an empty queue.
+Observer issue lists were empty.
+
+| Mode | Duration, s | Capture p99, ms | Acquisition age p99, ms | Max source feedback gap, ms | Worker p99, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A* | 141.84 | 12.61 | 16.10 | 32 | 31.04 |
+| D* Lite | 141.79 | 11.08 | 14.58 | 31 | 37.14 |
+| Heuristic | 172.90 | 13.09 | 16.35 | 26 | 2.21 |
+| Round 6 PPO | 159.76 | 11.39 | 14.83 | 31 | 3.48 |
+
+Payloads were at most 224,496 JSON bytes. The PPO worker p99 (3.48 ms) uses the
+deployed Round 6 planner; candidate shared-encoder live planning remains
+Checkpoint 4. The 48-cell hybrid CPU inference p99 stayed below 0.17 ms, below
+the provisional 5 ms target. The selected range freezes 5×48×48 unscaled float32
+spatial input, 0.25 m cells and the existing turn/Move/Wait meanings. Four short
+static trials do not establish reliability under arbitrary delays or traffic.
+Nine coupled attempts were preserved: seven passed, and the two 16 m starvation
+failures failed acceptance despite physical arrival. This is not a paired policy
+comparison or an improvement claim. Raw and aggregate timing reductions live in
+`*/sensing-summary.json` and `shared-sensing-check/sensing-summary.json`.
+
+**Real-grid GPU costs.** All four attempts saved/exported checkpoints and both
+owned processes exited 0. The first unculled two-arena pilot used minibatch 128 /
+buffer 1024, measured 26.4 agent steps/s and 6.91 GiB summed RSS, and recorded
+548.4 MiB host swap-out (global counters cannot attribute this to the task).
+The second used one arena, minibatch 64 / buffer 512: 24.9 steps/s, 6.93 GiB
+RSS, peak 44.2 MiB task swap and 47.8 MiB host swap-out. Its task paging was a
+brief first-update burst, then flat. These findings prompted resource sampling
+and the reduced configuration before considering a smaller range.
+
+The optimized one-arena run `train64-03` saved at step 4,148 with 54.9 agent
+steps/s, 6.89 GiB peak summed RSS, zero sampled task swap and zero host swap-out;
+host swap-in was 2.19 MiB. Summed RSS can double-count shared pages. Keep
+`run.json`, `resources.jsonl`, config, logs and `ROS1/build/shared-sensing-results/`.
+The 48-cell, one-arena run `train48-01` also saved at step 4,148 with normal
+exits: 79.3 steps/s, 6.89 GiB peak RSS, 182 MiB sampled GPU memory, zero task swap
+and zero host swap-out (0.36 MiB host swap-in). The fallback export passed the
+same ROS CPU checks, with p99 below 0.17 ms across matching fixtures. Unity CPU
+matched all 12 48-cell action fixtures, including signed actual collider grids
+and synthetic navigation vectors; it still reported one persistent allocation.
+
+The sampled short runs establish systems feasibility, not long-run memory
+stability or policy quality. Earlier pilots and their failures remain preserved.
+
+**Checks and limits.** The 134 occupancy/controller tests and 113 affected
+planner/worker/trajectory tests passed in sourced Noetic with NumPy 1.17.4.
+The five shared projection/validation tests were rerun after strengthening
+malformed-payload and asymmetric axis-order fixtures. The six CPU-adapter tests also passed, for 253 affected
+Noetic tests in total.
+Required Pyright reported 0 errors/warnings after the adapter extension; all ten
+changed Python files parsed with Python 3.8 grammar. The tracked shared-sensing
+YAML parses to exactly the measured trainer settings. Unity compiled and
+executed the fixture controls. Failed
+fixture attempts 01–04 (sandbox licensing, project lock and compilation) are
+retained; 05–08 passed progressively broader controls. Existing Unity API/service
+warnings and the prior inference-allocation uncertainty are not claimed fixed.
+Traffic motion is validated in controlled fixtures; no moving warehouse course,
+predictive safety, live Move/Wait or policy improvement is claimed here.
+
+Reproduction uses a closed isolated project, the pinned Checkpoint 2 environment,
+and fresh output paths (the 48-cell fallback uses a new run ID, not a resumed
+64-cell CNN checkpoint):
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py train --project ROS1/build/shared-sensing-check/unity --output NEW_TRAIN_OUTPUT --pilot cnn --shared-grid 48 --arenas 1 --config Training/ppo_avoidance/ppo_shared_sensing.yaml --run-id NEW_RUN_ID --results-dir ROS1/build/shared-sensing-results
+/usr/bin/python3 Training/ppo_avoidance/verify_shared_sensing.py ROS1/build/shared-sensing-check/fixtures-08.json NEW_PARITY_REPORT --model ROS1/build/shared-sensing-results/shared-grid-48-01/DronePolicyPilot.onnx --actions-output NEW_ACTION_FIXTURES
+python3 ROS1/tools/analyze_sensing_trial.py CLOSED_TRIAL_FOLDER
+```
+
+The parity command runs in sourced Noetic. Unity batch fixtures use
+`-batchmode -nographics -quit -executeMethod SharedSensingVerification.Run` with
+absolute `SHARED_SENSING_OUTPUT`, project and log paths. Trial commands use
+`run_speed_trial.py MODE NEW_OUTPUT --speed 0.6 --project ISOLATED_PROJECT --diagnostics`.
+Observer timing is receipt at the independent observer, not controller receipt;
+worker compute time excludes request queue delay. Acquisition age includes
+capture, serialization and transport. Per-attempt manifests/source hashes,
+physical traces, observer gaps and failed attempts are retained.
+
 ## PPO pilot Checkpoint 2
 
 2026-12-20 · `feat/milestone2`, based on `2274a2d`. Round 6 remains deployed;

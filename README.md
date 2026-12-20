@@ -28,9 +28,13 @@ retained package-facing RGB-D camera, YOLO localization, gripper operations
 and physical acknowledgements.
 
 Obstacle observations are ideal simulated occupancy, including behind walls.
-They are not camera/LiDAR measurements. The initial rolling grid is 8 × 8 × 6 m,
-with 0.25 m cells (32 × 32 × 24), requested at 10 Hz. ROS retains static map
-knowledge for search; immediate motion requires fresh free-space coverage of the
+They are not camera/LiDAR measurements. The rolling grid is 12 × 12 × 6 m,
+with 0.25 m cells (48 × 48 × 24), requested at 10 Hz. Version 2 snapshots
+also carry instantaneous collider velocity for all four planners. Checkpoint 3
+selected 12 m after 16 m trials failed the starvation gate; `DRONE_OCCUPANCY_SIDE=64`
+or `32` remains available for comparison. See the [sensing contract](docs/architecture.md#occupancy-transport)
+and [scene mover setup](docs/operations.md#shared-sensing-and-scene-movers).
+ROS retains last-seen occupancy for search; immediate motion requires fresh free-space coverage of the
 whole loaded stopping sweep. Vehicle orientation stays fixed during travel.
 The heuristic extends clear legs along the goal bearing up to 4 m, bounded by the destination
 and current loaded clearance. Its 0.25 m probe increment remains the lateral

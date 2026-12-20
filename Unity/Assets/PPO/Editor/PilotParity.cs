@@ -28,8 +28,11 @@ namespace DroneSorting.PPO.EditorTools
             foreach (var sample in fixtures.samples)
             {
                 using var vector = new Tensor<float>(new TensorShape(1, sample.vector.Length), sample.vector);
+                int side = sample.grid.Length == 0 ? 0 : (int)Math.Sqrt(sample.grid.Length / 5);
+                if (side != 0 && ((side != 48 && side != 64) || 5 * side * side != sample.grid.Length))
+                    throw new InvalidOperationException("Unsupported parity grid shape");
                 using var grid = sample.grid.Length == 0 ? null
-                    : new Tensor<float>(new TensorShape(1, 5, 64, 64), sample.grid);
+                    : new Tensor<float>(new TensorShape(1, 5, side, side), sample.grid);
                 using var mask = new Tensor<float>(new TensorShape(1, 2), new[] { 1f, 1f });
                 foreach (var input in model.inputs)
                 {

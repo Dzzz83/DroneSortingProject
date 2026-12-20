@@ -14,9 +14,13 @@ ROS coordinates are `(Unity x, Unity z, Unity y)` metres, with ROS Z up.
 | Field | Meaning |
 | --- | --- |
 | `frame`, `resolution` | `warehouse`, 0.25 metres |
-| `shape` | `[32,32,24]` in ROS X/Y/Z |
+| `version` | `2`; omitted/`1` is legacy occupancy-only input |
+| `shape` | `[48,48,24]` by default; version 2 also accepts `[32,32,24]` and `[64,64,24]`, in ROS X/Y/Z |
 | `origin` | Three integer indices on the fixed world lattice; metric lower corner is origin × resolution |
-| `states` | Base64 uint8 array, C order: index `(x*32+y)*24+z`; 1 free, 2 occupied |
+| `states` | Base64 uint8 array, C order: index `(x*shape[1]+y)*24+z`; 1 free, 2 occupied |
+| `velocity_indices` | Version 2: Base64 little-endian uint16, same voxel order as states |
+| `velocities` | Version 2: table of `{x,y,z,valid}`, ROS world m/s. Entry 0 is valid zero; entry 1 is invalid zero |
+| `capture_ms` | Diagnostic capture/encoding duration before JSON serialization; never authorizes movement |
 | `stamp` | UTC acquisition seconds before collision queries |
 | `session`, `reset_sequence`, `sequence` | Unity session, physical reset and monotonic capture sequence |
 | `loaded` | Actual gripper ownership |
@@ -24,11 +28,37 @@ ROS coordinates are `(Unity x, Unity z, Unity y)` metres, with ROS Z up.
 
 The rolling window is snapped to a fixed world lattice near the root. Unity checks
 collider overlap, including behind walls, ignores triggers and its owned assembly,
-and conservatively marks saturated queries occupied. A free cell is an ideal local
+and conservatively marks saturated queries occupied. A clear 1 m chunk skips
+its contained voxel queries; any overlap or saturation uses the original
+per-voxel checks. This reduces empty-space cost without changing occupied geometry. A free cell is an ideal local
 observation; outside the window is unknown. The package becomes an obstacle again
 when released. Thin colliders remain occupied even when no cell centre is inside. Box and
 convex-mesh interiors are solid; nonconvex triangle meshes contribute their
 surfaces, not a filled interior. Use box/convex colliders for solid exclusion.
+
+`LocalVoxelCapture` supplies both warehouse and opt-in training observations.
+Scripted movers expose `IObstacleVelocity.VelocityAt(worldPoint)` after updating
+position; physics movers use `Rigidbody.GetPointVelocity` at collider centres.
+The warehouse captures in LateUpdate, after scripted Update movement. Unowned
+colliders without either source are static. A disabled scripted mover is stopped.
+Among overlapping colliders choose the greatest 3D speed, breaking ties by
+Unity entity ID (stable within a run). Saturation/nonfinite velocity is unknown,
+while occupancy stays conservatively blocked. These are instantaneous samples,
+not predictions; a mover can still enter an approved path or hit a stopped drone.
+
+Each immutable current ROS evidence grid retains velocity references and the
+table alongside 3D occupancy. All planners receive this same map snapshot;
+existing planners retain their current algorithms. Search memory has last-seen occupancy
+only, never remembered velocity; it can retain an occupied moving-obstacle cell
+until free evidence replaces it. It does not predict traffic. Legacy snapshots carry no velocity validity.
+`occupancy_projection.py` and Unity `LocalGridProjection` project the loaded
+vertical span at measured altitude onto cell-centred horizontal candidate roots.
+Their unscaled float32 CHW channels are raw occupancy, loaded restriction,
+ROS X m/s, ROS Y m/s and validity, with spatial axes ROS Y then X.
+Restrictions include the full rectangular loaded footprint and margin; candidates
+whose footprint leaves evidence are restricted/invalid. Velocity is the fastest
+3D sample in the raw column (lowest Z on equal speeds); unknown samples clear
+validity. Static/free cells are zero. Full 3D evidence still owns safety checks.
 
 The adapter validates all dimensions, payload values, acquisition age, sequence,
 identity and geometry before replacement. Invalid input revokes current execution
@@ -149,7 +179,7 @@ session and reset. It expires after 1.5 wall seconds. The controller samples
 after the movement update, with no requests or commands from the display.
 Positions and assembly offsets use ROS XYZ metres, Z up. XY slices use
 global cell indices, X first, at the executor's altitude. States 0, 1 and 2
-mean unknown, free and occupied. The current grid is 32 cells wide and
+mean unknown, free and occupied. The default current grid is 48 cells wide and
 grid search memory is cropped to at most 96 cells per side. Neither the
 slice nor the route is part of history exchange. No Unity listener is needed.
 

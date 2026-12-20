@@ -15,7 +15,13 @@ class EvidenceGrid:
     and then converting that dictionary back into a dense clearance grid.
     """
 
-    def __init__(self, bounds, states, stamp):
+    def __init__(self, bounds, states, stamp, velocity_indices=None, velocities=None, velocity_valid=None):
+        self.velocity_indices = velocity_indices
+        self.velocities = velocities
+        self.velocity_valid = velocity_valid
+        for values in (velocity_indices, velocities, velocity_valid):
+            if values is not None:
+                values.setflags(write=False)
         self.bounds = bounds
         self.states = states
         self.stamp = stamp
@@ -73,10 +79,16 @@ class OccupancyMap:
             raise ValueError('occupancy must be an object')
         if data.get('frame') != 'warehouse' or data.get('resolution') != 0.25:
             raise ValueError('unsupported occupancy frame or resolution')
+        version = data.get('version', 1)
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError('unsupported occupancy version')
         shape = data['shape']
         origin = data['origin']
         if (
-            shape != [32, 32, 24]
+            not isinstance(shape, list)
+            or any(type(value) is not int for value in shape)
+            or shape not in ([[32, 32, 24]] if version == 1 else
+                             [[32, 32, 24], [48, 48, 24], [64, 64, 24]])
             or len(origin) != 3
             or any((type(v) is not int
             or abs(v) > 1000000 for v in origin))
@@ -100,12 +112,16 @@ class OccupancyMap:
         same_run = session == self.session and reset == self.reset_sequence
         if same_run and (sequence <= self.sequence or stamp < self.stamp):
             raise ValueError('out-of-order occupancy')
-        if not isinstance(data['states'], str) or len(data['states']) != 32768:
+        count = math.prod(shape)
+        if not isinstance(data['states'], str) or len(data['states']) != 4 * ((count + 2) // 3):
             raise ValueError('invalid occupancy payload length')
         raw = base64.b64decode(data['states'], validate=True)
         states = np.frombuffer(raw, dtype=np.uint8)
-        if states.size != 32 * 32 * 24 or not np.all((states == 1) | (states == 2)):
+        if states.size != count or not np.all((states == 1) | (states == 2)):
             raise ValueError('incomplete occupancy')
+        velocity_indices, velocities, velocity_valid = (None, None, None)
+        if version == 2:
+            velocity_indices, velocities, velocity_valid = self._decode_velocities(data, shape, states)
         boxes = tuple((tuple(box['bounds']) for box in data['geometry']))
         if (
             not boxes
@@ -120,7 +136,8 @@ class OccupancyMap:
             union = tuple(((min(a, c), max(b, d)) for (a, b), (c, d) in zip(self.bounds, bounds)))
             if math.prod((hi - lo + 1 for lo, hi in union)) > 8000000:
                 raise ValueError('occupancy memory bounds exceeded')
-        grid = EvidenceGrid(bounds, states.reshape(shape).copy(), stamp)
+        grid = EvidenceGrid(bounds, states.reshape(shape).copy(), stamp,
+                            velocity_indices, velocities, velocity_valid)
         if not same_run or self.boxes != boxes or self.loaded != data['loaded']:
             self._memory_grid = None
             self.bounds = None
@@ -145,6 +162,37 @@ class OccupancyMap:
             memory_states[region(self._memory_grid.bounds)] = self._memory_grid.states
         memory_states[region(bounds)] = grid.states
         self._memory_grid = EvidenceGrid(self.bounds, memory_states, stamp)
+
+    @staticmethod
+    def _decode_velocities(data, shape, states):
+        payload = data['velocity_indices']
+        count = math.prod(shape)
+        if not isinstance(payload, str) or len(payload) != 4 * ((2 * count + 2) // 3):
+            raise ValueError('invalid velocity index payload length')
+        indices = np.frombuffer(base64.b64decode(payload, validate=True), dtype='<u2')
+        samples = data['velocities']
+        if not isinstance(samples, list) or not 2 <= len(samples) <= 65535:
+            raise ValueError('invalid velocity table')
+        vectors, valid = [], []
+        for sample in samples:
+            if (not isinstance(sample, dict) or type(sample.get('valid')) is not bool
+                    or any(type(sample.get(axis)) not in (int, float)
+                           or not math.isfinite(sample[axis]) or abs(sample[axis]) > 1000
+                           for axis in ('x', 'y', 'z'))):
+                raise ValueError('invalid obstacle velocity')
+            vector = [sample[axis] for axis in ('x', 'y', 'z')]
+            if not sample['valid'] and any(vector):
+                raise ValueError('unknown velocity must be zero')
+            vectors.append(vector)
+            valid.append(sample['valid'])
+        if vectors[0] != [0, 0, 0] or not valid[0] or valid[1] or any(vectors[1]):
+            raise ValueError('invalid reserved velocity entries')
+        if indices.size != count or np.any(indices >= len(samples)):
+            raise ValueError('invalid velocity reference')
+        if np.any(indices[states == 1] != 0):
+            raise ValueError('free cells must have zero velocity')
+        return (indices.reshape(shape).copy(), np.array(vectors, dtype=np.float32),
+                np.array(valid, dtype=np.bool_))
 
     def fresh(self, now):
         return self.current is not None and 0 <= now - self.stamp <= self.settings.maximum_age

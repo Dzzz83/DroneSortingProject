@@ -1,12 +1,12 @@
 # PPO refactor and dynamic obstacle training
 
-**2026-12-20 · 2 of 6 PPO checkpoints verified.** The
+**2026-12-20 · 3 of 6 PPO checkpoints verified.** The
 [completed command-starvation repair](#prevent-command-starvation-during-loaded-navigation)
 remains below for reference. Its movement guarantees still apply.
 
-Chat-switch continuation: Checkpoint 2 is complete; Checkpoint 3 remains
-unstarted. Read [HANDOFF](HANDOFF.md) for the current commit, preserved local
-changes and the traffic-velocity prerequisite before continuing on user request.
+Chat-switch continuation: Checkpoint 3 is verified with 12 m sensing. Resume at
+Checkpoint 4 after reading [HANDOFF](HANDOFF.md), including the preserved 16 m
+failures, selected input contract and scene/code ownership.
 
 ## Goal and scope
 
@@ -18,8 +18,8 @@ dynamic improvement.
 
 Refactor PPO, its training tools and affected integration points. Extend
 shared sensing for all four planners. Leave other planning strategies alone.
-Coordinate with the teammate implementing warehouse traffic. Training can
-use independent moving colliders before the warehouse scene is ready.
+Coordinate with the teammate building the dynamic-obstacle scene; movement and
+sensing code belong here. Training can use independent moving colliders before the warehouse scene is ready.
 
 **Deferred** — Predictive safety and emergency evasion. Preserve fresh loaded
 sweep checks, queue limits, feedback, STOP and restart rules. A moving obstacle
@@ -33,7 +33,7 @@ arrive, then fine-tune from a compatible checkpoint if necessary.
 | --- | --- | --- |
 | [1. Round 6 baseline and refactor](#ppo-1) | Verified | `fb54d56` |
 | [2. Training and inference pilot](#ppo-2) | Verified | `1dc6547` |
-| [3. Shared sensing and grid selection](#ppo-3) | Not started | — |
+| [3. Shared sensing and grid selection](#ppo-3) | Verified | — |
 | [4. Dynamic scenarios and Move/Wait](#ppo-4) | Not started | — |
 | [5. Curriculum training](#ppo-5) | Not started | — |
 | [6. Comparison and deployment decision](#ppo-6) | Not started | — |
@@ -137,13 +137,14 @@ is committed as `1dc6547`.
 
 ## Checkpoint 3. Validate shared sensing and select the grid size
 
-- [ ] Agree with the teammate on how to read instantaneous world velocity
-  for moving colliders, including scripted turns and pauses. Extend
+- [x] Resolve ownership and define how to read instantaneous world velocity
+  for moving colliders, including scripted turns and pauses. The teammate builds
+  scene content; this repository owns the movement/velocity API. Extend
   `LocalOccupancyPublisher.cs` and ROS `mapping/occupancy.py` together.
   Version the snapshot and validate dimensions, payload lengths, timestamp,
   session, reset and sequence. Make occupancy and velocity available in the
   same local snapshot to every planner. Exclude future paths and global maps.
-- [ ] Use ROS (X,Y,Z) = Unity (X,Z,Y), metres and m/s, ROS Z up.
+- [x] Use ROS (X,Y,Z) = Unity (X,Z,Y), metres and m/s, ROS Z up.
   Project the loaded vertical span onto world-aligned horizontal cells.
   Encode raw occupancy, inflated loaded clearance restrictions, signed
   X and Y velocity and validity. Use zero velocity for static cells.
@@ -151,13 +152,13 @@ is committed as `1dc6547`.
   stable tie break. Treat missing evidence at footprint edges conservatively.
   Keep full 3D evidence for controller checks. Compare Unity and ROS tensors
   on fixed scenes, including turns, overlapping cells and grid boundaries.
-- [ ] Prefer 64 × 64 × 24 at 0.25 m and requested 10 Hz. Compare with
-  48 × 48 × 24 if needed. Unity currently queries each voxel, so the larger
-  grid quadruples cell queries over 32 × 32 × 24. Measure capture time,
+- [x] Benchmark 64 × 64 × 24 at 0.25 m and requested 10 Hz. Compare with
+  48 × 48 × 24 if needed. The reference capture queries each voxel, so the larger
+  grid quadruples those queries over 32 × 32 × 24. Measure capture time,
   transport, snapshot age, worker latency and feedback gaps in coupled
   trials across all modes. Separately benchmark training with real grid
   generation. Reduce arena count and batch sizes before reducing range.
-- [ ] Select 16 m if training fits without sustained swapping or memory
+- [x] Select 16 m if training fits without sustained swapping or memory
   failures and live runs sustain fresh sensing and movement without
   starvation or late commands. Otherwise verify 12 m against the same
   criteria. Investigate if both fail. Provisional CPU p99 targets are
@@ -167,6 +168,15 @@ is committed as `1dc6547`.
 **Acceptance.** Unity and ROS agree on the five channels, invalid snapshots
 are rejected and the selected grid passes the training and coupled checks
 above. Record the measured costs and the reason for the range choice.
+
+Verified 2026-12-20: selected **48×48×24 (12 m)** after two 16 m starvation
+failures. All four final-source loaded trials at 0.6 m/s with diagnostics passed
+physical/speed checks, with zero contact, detachment, starvation or rejection.
+36 Unity/ROS fixtures matched, the reduced-arena GPU pilot saved at step 4,148
+without sampled task swap/host swap-out, and 48-cell Unity/ROS CPU actions matched.
+The input is unscaled five-channel CHW in spatial ROS Y/X, with raw m/s velocity;
+hybrid turn/Move/Wait meanings are unchanged. The 253 affected Noetic tests,
+Pyright, parsing and Unity checks passed. See [full evidence and limits](verification.md#ppo-shared-sensing-checkpoint-3).
 
 <a id="ppo-4"></a>
 

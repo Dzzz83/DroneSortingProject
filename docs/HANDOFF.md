@@ -2,18 +2,53 @@
 
 ## Resume here — 2026-12-20
 
-**Stopped after Checkpoint 2.** Checkpoints 1 and 2 are verified; the remaining
-four have not started. [Checkpoint 3](PLAN.md#ppo-3) is the next planned step.
-This chat-switch preparation starts no implementation; wait for the user's
-next instruction. Stay on `feat/milestone2` and preserve the staged design files.
+**Checkpoint 3 is verified. Resume at Checkpoint 4.** Three of six PPO
+checkpoints are complete. Stay on `feat/milestone2` and preserve the staged
+design files. Read the [active plan](PLAN.md#ppo-4),
+[contract](architecture.md#occupancy-transport) and
+[Checkpoint 3 evidence](verification.md#ppo-shared-sensing-checkpoint-3).
 
-For a fresh chat, read `AGENTS.md`, [project context](project_context.md), the
-[active tracker and Checkpoint 3](PLAN.md#ppo-checkpoint-tracker), and
-[Checkpoint 2 evidence](verification.md#ppo-pilot-checkpoint-2). If asked to
-continue, first inspect `LocalOccupancyPublisher.cs`, ROS `mapping/occupancy.py`
-and the current traffic implementation. Resolve how scripted movers expose
-instantaneous velocity, including pauses and turns, before changing the shared
-snapshot. The teammate's velocity contract has not been agreed or verified here.
+**Selected input: 48×48×24 at 0.25 m (12 m), requested 10 Hz.** Version 2 shares
+3D occupancy and instantaneous ROS world velocity with every planner. The loaded
+projection is unscaled float32 5×48×48 CHW, spatial ROS Y/X: raw occupancy,
+restriction, signed X/Y m/s and validity. Footprint edges are conservative;
+velocity is current-only. Hybrid turn/Move/Wait meanings remain unchanged.
+Round 6 stays deployed; no planner algorithm, movement authority or safety
+budget changed. No scene/prefab asset was edited.
+
+The teammate builds scene content and places obstacles; code belongs here.
+`WaypointObstacleMover` supplies scripted translation/turn/pause velocity through
+`IObstacleVelocity`; Rigidbody fallback reads collider-centre velocity. See
+[scene setup and commands](operations.md#shared-sensing-and-scene-movers).
+The next checkpoint adds dynamic scenarios and live Wait via the STOP handshake.
+Traffic course acceptance, predictive safety and policy improvement are not
+established by this sensing checkpoint.
+
+**Why 12 m.** Two 16 m attempts starved despite physical arrival:
+`heuristic64-01` before empty-chunk culling and `ppo64-01` afterward. Culling
+preserves reference per-voxel evidence and reduced generation cost, but did not
+make 16 m pass all modes. Preserve those failures and passing controls. All four
+final-source 12 m trials (`astar48-01`, `dstar48-01`, `heuristic48-01`, `ppo48-01`)
+passed physical/speed acceptance at 0.6 m/s with diagnostics: zero observed
+contact, detachment, starvation or rejection; stopped dwell and empty queue.
+Runtime source/model/scene hashes match across the four trials.
+
+36 Unity/ROS fixtures matched, including reference queries, turns, pauses,
+overlaps, equal-speed ties, saturation, tiny velocity and warehouse positions.
+The 253 affected buffered Noetic tests, Pyright, Python parsing and Unity checks
+passed. The reduced one-arena 48-cell GPU pilot saved at step 4,148 with normal
+exits: 79.3 agent steps/s, 6.89 GiB summed RSS, 182 MiB GPU memory, zero sampled
+task swap and zero host swap-out. CPU inference p99 stayed below 0.17 ms;
+Unity CPU matched all 12 corresponding action fixtures. It still reported the
+existing persistent native allocation. Long-run memory stability is unverified.
+
+Keep ignored `ROS1/build/shared-sensing-check/` and
+`ROS1/build/shared-sensing-results/`: all nine coupled attempts (seven passing,
+two failed), four training runs, manifests/source hashes, configs, resource
+samples, tensors, models and logs. The disposable Unity copy is removed after
+checks; the original Unity lock is preserved. Recreate an isolated project for
+reruns. Use tracked `ppo_shared_sensing.yaml` with `--shared-grid 48 --arenas 1`;
+48-cell CNN runs require new IDs rather than resuming 64-cell checkpoints.
 
 Checkpoint 2 added a Linux process owner (`Training/ppo_avoidance/headless.py`),
 a pinned trainer environment, two opt-in encoder agents and a strict hybrid
@@ -42,13 +77,11 @@ was not changed. Keep `ppo-pilot-check/environment.freeze.txt`, source pins,
 models/checkpoints and all attempt logs. `cnn-probe-01` failed on an unsupported
 context-manager call; the explicit-close fix passed in `cnn-probe-02`.
 
-**Checkpoint 3 decisions still required.** Agree with the traffic teammate on
-instantaneous collider velocity before extending the shared snapshot. The pilot
-uses a 64×64 collider-AABB projection and a fixed signed velocity fixture;
-it does not implement live shared voxel/velocity sensing or select the final
-coverage. Measure real generation and transport cost, compare Unity/ROS tensors,
-and test all four planners. Live Move/Wait with the STOP handshake is Checkpoint 4.
-No long curriculum training or candidate deployment is justified by this pilot.
+**Checkpoint 3 is complete.** The original pilot still uses its AABB/signed
+fixture unless shared sensing is enabled. Use the selected 48-cell shared path
+for later work. 64/32 remain selectable for comparisons, with 64 explicitly
+failing the timing gate. No long curriculum training or candidate deployment is
+justified before Checkpoint 4's dynamic scenarios and live Move/Wait acceptance.
 
 Unity CPU parity exits consistently report one persistent native allocation.
 Explicit worker/tensor disposal and a stack-enabled diagnostic did not identify
@@ -79,9 +112,9 @@ isolated training/inference path.
   constant-speed Move/Wait. The short Linux GPU and CPU-inference pilots passed;
   long curriculum training and real voxel/velocity generation costs remain
   unverified. Linux uses `headless.py`; the Windows `headless.sh` is retained.
-- Share local occupancy and instantaneous obstacle velocity across all four
-  planners. Benchmark 16 m coverage first, then 12 m if needed. Coordinate
-  warehouse changes with the teammate building traffic. Use independent
+- Use the verified 12 m shared occupancy/velocity input across all four
+  planners; 16 m remains a failed comparison configuration. Coordinate
+  scene changes with the teammate building traffic objects. Use independent
   procedural scenarios for training and warehouse failures to guide iteration.
 - Defer predictive safety and emergency evasion. Preserve the existing
   movement authority, queue limits and STOP protocol. The repair below is
@@ -152,21 +185,17 @@ the load attached.
 
 ## Workspace
 
-Snapshot: 2026-12-20. Branch `feat/milestone2`; checkpoint tracker revision
-`cd7ae3b`. Use `git status -sb` and `git log` for the latest documentation
-commit and upstream state.
-Checkpoint 2 is `1dc6547`, with tracker/handoff update `cd7ae3b`;
-Checkpoint 1 is `fb54d56`, with tracker update `2274a2d`.
-The user requested publication of the checkpoint work and chat-switch notes
-to `origin/feat/milestone2`. Preserve the current branch and verify the upstream
-state before resuming work.
+Snapshot: 2026-12-20. Branch `feat/milestone2`; see the active tracker for
+Checkpoint 3's implementation commit. This checkpoint is committed locally;
+no push is part of this continuation. Checkpoint 2 is `1dc6547`, with tracker
+update `cd7ae3b`; Checkpoint 1 is `fb54d56`, with tracker update `2274a2d`.
+Use `git status -sb` and `git log` for the current commit/upstream state.
 
 The pre-existing `docs/DESIGN.md` and `docs/.impeccable/design-full.md` remain
-staged and are excluded from checkpoint commits. Preserve their staged state.
-This chat-switch update changes only `docs/HANDOFF.md`, `docs/PLAN.md`,
-`docs/project_context.md` and `docs/verification.md`; they are committed
-together for the requested push. No runtime code or model edits are pending. Previous test/compile
-results remain applicable; no tests or training were rerun for this update.
+staged and excluded from checkpoint commits. Preserve their staged state.
+Checkpoint 3 changed sensing, its experimental training/verification path and
+related documentation; its checks were run as recorded above. Model weights,
+scene/prefab assets and safety budgets remain unchanged.
 
 Keep ignored `ROS1/build/ppo-pilot-check/`, `ppo-pilot-results/`, the pinned
 `ml-agents-release23/` checkout, `ppo-python/`, `ppo-pilot-venv/` and dependency

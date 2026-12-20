@@ -5,14 +5,16 @@ is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The drone starts with a
 fixture-attached package and navigates the static staggered yard from A to B.
 The dashboard is optional. See [operations](operations.md) for launch commands.
 
-The active [PPO plan](PLAN.md#ppo-checkpoint-tracker) has **2 of 6 checkpoints
-verified**: Round 6 refactoring (`fb54d56`) and the Linux GPU/inference pilot
-(`1dc6547`, tracker update `cd7ae3b`). The next planned step is
-[shared sensing and grid selection](PLAN.md#ppo-3), which has not started.
-Round 6 remains deployed; the pilot's AABB grid and signed velocity fixture
-are not live shared sensing. Start with the [handoff](HANDOFF.md) for workspace
-state, prerequisites and the unresolved Unity allocation warning. See
-[pilot evidence](verification.md#ppo-pilot-checkpoint-2) for measured limits.
+The active [PPO plan](PLAN.md#ppo-checkpoint-tracker) has **3 of 6 checkpoints
+verified**: Round 6 refactoring, the Linux GPU/inference pilot, and
+[shared sensing with 12 m coverage](verification.md#ppo-shared-sensing-checkpoint-3).
+The next step is [dynamic scenarios and Move/Wait](PLAN.md#ppo-4).
+Round 6 remains deployed. Version 2 shares instantaneous collider velocity and
+full 3D occupancy; 36 tensor fixtures, a real-grid GPU pilot and all four final
+loaded trials passed. The 16 m attempts include two starvation failures and
+remain recorded. Start with the [handoff](HANDOFF.md) for source/evidence state
+and the unresolved Unity allocation warning. The original pilot retains its
+AABB/signed fixture unless real shared sensing is enabled.
 The numbered checkpoints below describe the earlier navigation sequence.
 
 The starvation repair is complete and pushed as [`03e0049`](https://github.com/Dzzz83/DroneSortingProject/commit/03e0049dfc9c80161a169287f28c7c10e5ab664e).
@@ -61,12 +63,14 @@ See [verification](verification.md) for course revisions and earlier results,
 | Occupancy heuristic | `mapping/heuristic_planner.py`; goal bearing and latched bypass decisions without graph search |
 | Experimental PPO | `mapping/ppo_planner.py` owns trip/navigation state; `mapping/ppo_policy.py` owns Round 6 sensing, encoding and ONNX inference. Model: `ROS1/package/models/ppo_avoidance.onnx`, [setup](../README.md#setup-and-commands) |
 | PPO training and evaluation | `Unity/Assets/PPO/`: `AvoidanceArena` owns episode setup, `AvoidanceLayout` generates obstacles, `AvoidanceRouteField` supplies training reward distance. Evaluation in `Training/ppo_avoidance/`; optional Windows ROS container in `ROS1/docker/` |
-| PPO encoder/trainer pilot | `Training/ppo_avoidance/headless.py`, `ppo_pilot.yaml`, `probe.py`, `verify_export.py`, `verify_cpu.py`, `stress_fixtures.py`; Unity `DronePolicyPilotAgent`, `PilotGridSensorComponent`, Editor `PilotParity`; ROS `mapping/ppo_pilot_policy.py`. [Commands and provisional contract](operations.md#experimental-ppo-training-pilot). Never selected by warehouse launch. |
+| PPO encoder/trainer pilot | `Training/ppo_avoidance/headless.py`, `ppo_pilot.yaml`, `ppo_shared_sensing.yaml`, `probe.py`, `verify_export.py`, `verify_cpu.py`, `stress_fixtures.py`; Unity `DronePolicyPilotAgent`, `PilotGridSensorComponent`, Editor `PilotParity`; ROS `mapping/ppo_pilot_policy.py`. [Commands and provisional contract](operations.md#experimental-ppo-training-pilot). Never selected by warehouse launch. |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py`. Feedback wakes bounded refill; periodic deadlines/status remain 50 Hz. |
 | Route proposal worker | `control/planning_worker.py`; owns mutable planner state and immutable map snapshots, with no command authority. See [architecture](architecture.md#planning-and-movement). |
 | Legacy ramps | `control/speed_profile.py` and Unity profile decoding, unused by warehouse.launch |
 | Trajectory protocol | `control/approved_trajectory.py`, `trajectory_execution.py`, `path_approval.py`, `axial_motion.py` |
-| Unity occupancy/fixture | `Unity/Assets/Scripts/Sensors/LocalOccupancyPublisher.cs` |
+| Unity occupancy/fixture | `Unity/Assets/Scripts/Sensors/LocalOccupancyPublisher.cs`; shared `LocalVoxelCapture.cs` and `LocalGridProjection.cs`, ROS `mapping/occupancy_projection.py` |
+| Scene obstacle motion | `Unity/Assets/Scripts/Warehouse/WaypointObstacleMover.cs`; implements the `IObstacleVelocity` contract in `LocalVoxelCapture.cs` |
+| Shared sensing checks | `Unity/Assets/Editor/SharedSensingVerification.cs`, `Training/ppo_avoidance/verify_shared_sensing.py`, `ROS1/tests/test_occupancy_projection.py`, `ROS1/tools/analyze_sensing_trial.py` |
 | Unity startup/geometry | `Warehouse/WarehouseSetup.cs`, `VehicleGeometry.cs` |
 | Execution/feedback | `ROS/DroneCommandSubscriber.cs`, `DroneStatePublisher.cs`, `DroneTelemetryPublisher.cs`, `Warehouse/WarehouseCourse.cs` |
 | Package RGB-D | `Sensors/DroneRgbCamera.cs`, `RgbDepthCapture.cs`, `RenderedCaptureScheduler.cs`, `ROS/DroneCameraPublisher.cs`, `DroneCameraMessages.cs` |
@@ -95,7 +99,9 @@ paths use `Unity/Assets/Scripts/`. Scene: `Unity/Assets/Scenes/TwoWarehouseDeliv
   fixed. All modes share level constant-speed steering, including reversals.
   Vertical movement, queue starvation and invalidation require confirmed STOP
   and restart from feedback. Unity advertises `constant_chain_v1`.
-- Ideal grid: 32 × 32 × 24 at .25 m, snapped world origin, requested 10 Hz.
+- Ideal grid: default 48 × 48 × 24 at .25 m, snapped world origin, requested 10 Hz.
+  Version 2 adds instantaneous ROS world velocity; 64/32-cell horizontal ranges
+  remain selectable for comparison; 64 failed the timing gate.
   Explicit occupancy includes behind walls. Memory aids search; only fresh local
   free evidence authorizes the entire loaded stopping sweep. See [architecture](architecture.md).
 - Preserve session/reset/order/expiry/STOP handshakes, physical collision checking,

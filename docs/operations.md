@@ -563,3 +563,64 @@ navigation scenarios. `verify_cpu.py` replays the fixtures without a trainer
 in the sourced ROS CPU environment.
 See [Checkpoint 2 verification](verification.md#ppo-pilot-checkpoint-2) for the
 commands actually run, measurements and remaining limits.
+
+
+## Shared sensing and scene movers
+
+The scene teammate places obstacles and world-space waypoint objects. The code
+owns motion and sensing. Attach `WaypointObstacleMover` to an obstacle root with
+solid child colliders, assign ordered waypoint Transforms outside that hierarchy,
+and set `speed` (m/s), `pauseSeconds` (simulation seconds), and `loop`.
+The mover translates without rotation, stops at each waypoint for at least the
+arrival frame, then pauses before starting the next leg. Disabling it stops its
+velocity. Re-enabling restarts the waypoint index; it does not teleport/reset
+position. Keep physics bodies on these scripted objects kinematic, and do not
+attach competing movement scripts. Future rotating scripted movers must implement
+`IObstacleVelocity.VelocityAt` with the collider-centre point velocity.
+
+The verified default is 48×48×24 (12 m). `DRONE_OCCUPANCY_SIDE=64` or `32` selects comparison coverage. All four startup modes
+receive the same version 2 snapshot. No new policy or Move/Wait controller is
+selected. The [transport contract](architecture.md#occupancy-transport) defines
+coordinates, overlap selection, unknown velocity and the five unscaled channels.
+
+Run the batch Editor method `SharedSensingVerification.Run` on a closed/isolated
+project with `SHARED_SENSING_OUTPUT` set to an absolute new JSON path. It checks
+scripted movement/pauses/turns and emits collider fixtures at 64, 48 and 32 cells.
+Compare all channels in sourced Noetic:
+
+```bash
+/usr/bin/python3 Training/ppo_avoidance/verify_shared_sensing.py FIXTURES.json REPORT.json
+```
+
+For a short GPU cost pilot, use a fresh run ID and the pinned Checkpoint 2
+trainer environment; `--shared-grid 48` replaces the signed/AABB fixture with
+real 3D voxel capture and loaded projection:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py train --project ISOLATED_PROJECT --output ROS1/build/shared-sensing-check/train-48 --pilot cnn --shared-grid 48 --arenas 1 --config Training/ppo_avoidance/ppo_shared_sensing.yaml --run-id shared-grid-48
+```
+
+Use `--arenas 1` with a copied config containing smaller minibatches/buffers
+if memory pressure appears before reducing coverage. The manifest records shared
+sensor source hashes, peak task swap, resources and host swap-in/out deltas.
+`resources.jsonl` retains timestamped task RSS/swap and host swap counters. Host swap counters include other processes. Trial observer occupancy rows
+record dimensions, version, capture duration and payload bytes. Reduce a closed
+trial with `python3 ROS1/tools/analyze_sensing_trial.py TRIAL_FOLDER`; receipt minus
+acquisition stamp includes generation, serialization and transport. Fixed-scene
+parity and a successful pilot alone do not establish physical navigation safety.
+
+
+The selected shared-sensing input is 5×48×48 CHW, unscaled float32 at
+0.25 m/cell; the original pilot remains 5×64×64 unless `--shared-grid` is set.
+Both explicit shapes are validated by the CPU adapter. The 64-cell warehouse
+configuration failed the Checkpoint 3 starvation gate and is comparison-only. The navigation vector
+remains the pilot's 28 values, including world steering heading (the vehicle
+itself does not yaw). One continuous coefficient in [-1,1] requests clockwise
+Unity turns up to 120 degrees/s; branch 0 requests Wait and branch 1 Move at
+configured constant speed. Live Wait/STOP integration remains Checkpoint 4.
+For a Unity CPU parity run, pass `--actions-output NEW_JSON` to
+`verify_shared_sensing.py`, import the matching ONNX into the isolated project's
+Assets, and run `DroneSorting.PPO.EditorTools.PilotParity.Run` with
+`PPO_PARITY_MODEL` (asset-relative path) and `PPO_PARITY_FIXTURES` (absolute JSON).
+The helper accepts 48/64-cell fixtures; an existing native-allocation warning
+remains unresolved. These checks do not establish allocation-free long runs.

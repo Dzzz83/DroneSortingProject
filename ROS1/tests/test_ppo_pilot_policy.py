@@ -36,6 +36,21 @@ class PilotPolicyTests(unittest.TestCase):
         self.assertEqual(feed['obs_0'][0, 3, 0, 0], .75)
         np.testing.assert_array_equal(feed['action_masks'], [[1., 1.]])
 
+    def test_shared_48_model_requires_matching_spatial_shape(self):
+        self.session.get_inputs.return_value = [tensor('obs_0', (5, 48, 48)), tensor('obs_1', (28,))]
+        policy = ppo_pilot_policy.PilotPolicy('unused')
+        self.assertEqual(policy.side, 48)
+        vector = np.zeros((1, 28), dtype=np.float32)
+        grid = np.zeros((1, 5, 48, 48), dtype=np.float32)
+        grid[0, 2, 12, 18] = -.75
+        policy([vector, grid])
+        self.assertEqual(self.session.run.call_args[0][1]['obs_0'][0, 2, 12, 18], -.75)
+        with self.assertRaises(ValueError):
+            policy([vector, np.zeros((1, 5, 64, 64))])
+        self.session.get_inputs.return_value = [tensor('obs_0', (5, 47, 47)), tensor('obs_1', (28,))]
+        with self.assertRaises(ValueError):
+            ppo_pilot_policy.PilotPolicy('unused')
+
     def test_stacked_mlp_does_not_require_a_grid(self):
         self.session.get_inputs.return_value = [tensor('obs_0', (76,)), tensor('action_masks', (2,))]
         policy = ppo_pilot_policy.PilotPolicy('unused')

@@ -73,7 +73,8 @@ hashes = {os.path.relpath(path, root): hashlib.sha256(path.read_bytes()).hexdige
     run_id=str(args.run_id or uuid.uuid4()), algorithm=algorithm, speed=args.speed, motion_profile="constant",
     experiment_id=str(args.experiment or uuid.uuid4()), developer=args.developer,
     started_at=datetime.now(timezone.utc).isoformat(), scenario='TwoWarehouseDelivery',
-    load='fixture-attached', ros='noetic', os=platform.platform(),
+    load='fixture-attached', occupancy_side=os.environ.get('DRONE_OCCUPANCY_SIDE', '48'),
+    ros='noetic', os=platform.platform(),
     hardware=platform.machine() + ' ' + next((line.split(':', 1)[1].strip()
         for line in Path('/proc/cpuinfo').read_text().splitlines() if line.startswith('model name')), 'unknown'),
     scene_sha256=hashes[os.path.relpath(scene, root)],

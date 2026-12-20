@@ -27,6 +27,8 @@ def main():
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True, help='New directory for this attempt')
     parser.add_argument('--pilot', choices=('cnn', 'mlp'))
+    parser.add_argument('--shared-grid', choices=('48', '64'), help='Opt-in real voxel CNN sensing (Checkpoint 3)')
+    parser.add_argument('--arenas', type=int, choices=(1, 2), help='Pilot arena count; defaults to 2')
     parser.add_argument('--run-id')
     parser.add_argument('--results-dir', type=Path, default=Path('ROS1/build/ppo-pilot-results'))
     parser.add_argument('--config', type=Path, default=Path('Training/ppo_avoidance/ppo_pilot.yaml'))
@@ -39,6 +41,10 @@ def main():
         parser.error('--project must name an existing Unity project')
     if (project / 'Temp/UnityLockfile').exists():
         parser.error('Project is locked; use a closed or isolated project')
+    if args.arenas and not args.pilot:
+        parser.error('--arenas requires --pilot')
+    if args.shared_grid and args.pilot != 'cnn':
+        parser.error('--shared-grid requires --pilot cnn')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
     if args.mode == 'train' and not args.run_id:
@@ -69,6 +75,12 @@ def main():
     output = args.output.resolve()
     stop_file = output / 'stop.request'
     env = dict(os.environ, PYTHONUNBUFFERED='1', PPO_STOP_FILE=str(stop_file))
+    env.pop('PPO_ARENAS', None)
+    if args.arenas:
+        env['PPO_ARENAS'] = str(args.arenas)
+    env.pop('PPO_SHARED_GRID', None)
+    if args.shared_grid:
+        env['PPO_SHARED_GRID'] = args.shared_grid
     if args.pilot:
         env['PPO_PILOT'] = args.pilot
     else:
@@ -78,10 +90,12 @@ def main():
                       '-logFile', str(output / 'unity.log')]
     versions = {name: importlib.metadata.version(name)
                 for name in ('mlagents', 'mlagents-envs', 'torch', 'numpy', 'onnx', 'onnxruntime')}
-    report = dict(command=command, editor_command=editor_command, pilot=args.pilot,
+    report = dict(command=command, editor_command=editor_command, pilot=args.pilot, shared_grid=args.shared_grid, arenas=args.arenas or (2 if args.pilot else None),
                   python=sys.version, versions=versions, peak_summed_rss_bytes=0,
-                  peak_compute_vram_mib=0, timed_out=False, forced_editor_shutdown=False)
+                  peak_compute_vram_mib=0, peak_task_swap_bytes=0, timed_out=False, forced_editor_shutdown=False)
+    swap_start = psutil.swap_memory()
     sources = [*Path(__file__).parent.glob('*.py'), *project.glob('Assets/PPO/**/*.cs'),
+               *project.glob('Assets/Scripts/Sensors/*.cs'),
                Path('ROS1/package/python/drone_sorting/mapping/ppo_pilot_policy.py')]
     report['source_sha256'] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
                                for path in sources}
@@ -109,13 +123,21 @@ def main():
                         processes.extend([process, *process.children(recursive=True)])
                     except psutil.NoSuchProcess:
                         pass
-                rss = 0
+                rss, task_swap = 0, 0
                 pids = {process.pid for process in processes}
                 for process in processes:
                     try:
                         rss += process.memory_info().rss
+                        task_swap += process.memory_full_info().swap
                     except psutil.NoSuchProcess:
                         pass
+                swap = psutil.swap_memory()
+                report['peak_task_swap_bytes'] = max(report['peak_task_swap_bytes'], task_swap)
+                with (output / 'resources.jsonl').open('a') as resources:
+                    resources.write(json.dumps(dict(wall_seconds=time.monotonic() - started,
+                        summed_rss_bytes=rss, task_swap_bytes=task_swap,
+                        host_swap_in_bytes=swap.sin - swap_start.sin,
+                        host_swap_out_bytes=swap.sout - swap_start.sout)) + '\n')
                 report['peak_summed_rss_bytes'] = max(report['peak_summed_rss_bytes'], rss)
                 gpu = subprocess.run(['nvidia-smi', '--query-compute-apps=pid,used_memory',
                                       '--format=csv,noheader,nounits'], capture_output=True, text=True)
@@ -153,6 +175,9 @@ def main():
                         editor.kill()
                         editor.wait(timeout=10)
                 report['editor_exit'] = editor.returncode
+            swap_end = psutil.swap_memory()
+            report['host_swap_in_bytes'] = swap_end.sin - swap_start.sin
+            report['host_swap_out_bytes'] = swap_end.sout - swap_start.sout
             report['wall_seconds'] = time.monotonic() - started
             (output / 'run.json').write_text(json.dumps(report, indent=2) + '\n')
     if report.get('trainer_exit') != 0 or report.get('editor_exit') != 0:

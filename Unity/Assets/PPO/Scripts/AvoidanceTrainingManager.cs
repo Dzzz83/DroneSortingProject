@@ -33,7 +33,11 @@ namespace DroneSorting.PPO
             bool policyPilot = pilotMode == "cnn" || pilotMode == "mlp";
             if (policyPilot)
             {
+                string configuredArenas = System.Environment.GetEnvironmentVariable("PPO_ARENAS");
                 arenaCount = 2;
+                if (configuredArenas != null && (!int.TryParse(configuredArenas, out arenaCount) ||
+                    (arenaCount != 1 && arenaCount != 2)))
+                    throw new System.InvalidOperationException("PPO_ARENAS must be 1 or 2.");
                 Random.InitState(17);
             }
 

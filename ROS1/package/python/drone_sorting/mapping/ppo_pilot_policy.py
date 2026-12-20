@@ -17,9 +17,10 @@ class PilotPolicy:
                                                 providers=['CPUExecutionProvider'])
         self.inputs = self.session.get_inputs()
         shapes = [tuple(value.shape[1:]) for value in self.inputs if value.name != 'action_masks']
-        if sorted(shapes, key=len) not in ([(28,), (5, 64, 64)], [(76,)]):
+        if sorted(shapes, key=len) not in ([(28,), (5, 64, 64)], [(28,), (5, 48, 48)], [(76,)]):
             raise ValueError('Unsupported pilot observation contract')
         self.cnn = len(shapes) == 2
+        self.side = next((shape[1] for shape in shapes if len(shape) == 3), None)
         outputs = {value.name: tuple(value.shape[1:]) for value in self.session.get_outputs()}
         self.outputs = ['deterministic_continuous_actions', 'deterministic_discrete_actions']
         if any(outputs.get(name) != (1,) for name in self.outputs):
