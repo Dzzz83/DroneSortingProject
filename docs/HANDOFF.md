@@ -2,8 +2,8 @@
 
 ## Resume here — 2026-12-20
 
-**Checkpoint 3 is verified. Resume at Checkpoint 4.** Three of six PPO
-checkpoints are complete. Stay on `feat/milestone2` and preserve the staged
+**Checkpoint 3 is verified (`fae4a0c`). Resume at Checkpoint 4.** Three of six
+PPO checkpoints are complete. Stay on `feat/milestone2` and preserve the staged
 design files. Read the [active plan](PLAN.md#ppo-4),
 [contract](architecture.md#occupancy-transport) and
 [Checkpoint 3 evidence](verification.md#ppo-shared-sensing-checkpoint-3).

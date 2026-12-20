@@ -3,7 +3,7 @@
 ## PPO shared sensing Checkpoint 3
 
 2026-12-20 · Implementation on `feat/milestone2`, based on `947a69a`.
-Checkpoint 3 is verified; **12 m is selected**. Round 6 model copies retain SHA-256
+Checkpoint 3 is committed as `fae4a0c`; **12 m is selected**. Round 6 model copies retain SHA-256
 `efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
 No planner policy, package workflow, command authority or safety budget changed.
 The user clarified that the teammate builds scene content; movement/sensing code
