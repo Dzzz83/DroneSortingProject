@@ -2,6 +2,8 @@
     <arg name="diagnostics" default="false" />
     <arg name="dashboard" default="false" />
     <arg name="algorithm" default="astar" />
+    <arg name="ppo_contract" default="round6" />
+    <arg name="ppo_model" default="$(find drone_sorting)/models/ppo_avoidance.onnx" />
     <arg name="speed" default="0.4" />
     <include file="$(find drone_sorting)/launch/unity_endpoint.launch" />
     <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
@@ -11,7 +13,8 @@
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
         <param name="motion_profile" value="constant" />
-        <param name="ppo/model" value="$(find drone_sorting)/models/ppo_avoidance.onnx" />
+        <param name="ppo_contract" value="$(arg ppo_contract)" />
+        <param name="ppo/model" value="$(arg ppo_model)" />
         <param name="speed" value="$(arg speed)" />
         <rosparam param="destination">[34.0, 119.5, 2.8]</rosparam>
     </node>

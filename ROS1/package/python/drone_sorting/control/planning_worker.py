@@ -11,6 +11,7 @@ from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.local_planner import LocalPlanner, PlanResult
 from drone_sorting.mapping.ppo_planner import PpoPlanner
+from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,8 @@ class PlanningEngine:
                 self.planner = HeuristicPlanner(local_map, request.envelope, self.tuning)
             elif self.algorithm == 'ppo':
                 started = time.perf_counter()
-                self.planner = PpoPlanner(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
+                planner_type = MoveWaitPlanner if self.tuning.get('contract') == 'shared_move_wait_v1' else PpoPlanner
+                self.planner = planner_type(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
                 startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'dstar_lite':
                 self.planner = LocalGoalPlanner(DStarLite(local_map, request.envelope, self.max_expansions), radius=4.)
@@ -103,6 +105,8 @@ class PlanningEngine:
                 planner.observe(request.physical, request.target, request.observed_time)
         evidence = local_map.current if reactive else local_map.memory()
         started = time.perf_counter()
+        if isinstance(planner, MoveWaitPlanner) and request.paused:
+            planner.pause()
         if isinstance(planner, PpoPlanner):
             result = planner.plan(request.anchor, request.goal, request.plan_time, evidence, physical=request.physical)
         else:

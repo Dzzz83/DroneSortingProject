@@ -83,6 +83,8 @@ namespace DroneSorting.PPO
             return best;
         }
 
+        public void ResetRemaining(Vector3 start) => lastRoute = RouteLength(start);
+
         public float RemainingDistance(Vector3 position)
         {
             float length = RouteLength(position);

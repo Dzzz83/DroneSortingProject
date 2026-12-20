@@ -223,7 +223,7 @@ Unity training measures angles clockwise about +Y, so the bearing and turn chang
 are marked `steering`; Unity accepts them only as a level, constant-speed chain
 that switches to or from vertical motion through a confirmed STOP.
 
-The opt-in Checkpoint 2 pilot is separate from warehouse navigation.
+The original opt-in Checkpoint 2 encoder pilot remains available.
 `headless.py --pilot cnn|mlp` selects two training arenas with
 `DronePolicyPilotAgent`; normal startup retains `DroneAvoidanceAgent` and Round 6.
 `PilotGridSensorComponent` sends uncompressed signed CHW arrays, avoiding camera
@@ -231,6 +231,56 @@ rendering and image compression. Its collider-AABB projection and signed velocit
 fixture only establish the encoder/transport path. `ppo_pilot_policy.py` validates
 hybrid exports for the evaluator and CPU comparison and has no command authority.
 See the [provisional contract and commands](operations.md#experimental-ppo-training-pilot).
+
+The shared candidate is explicitly selected with `ppo_contract:=shared_move_wait_v1`
+and a matching `ppo_model`; the default remains Round 6. `MoveWaitPlanner` uses
+current version 2 48×48×24 evidence, the 28-value navigation vector and five
+48-cell channels. Navigation velocity is measured displacement per simulation
+second between decisions. The world steering heading is independent of fixed
+vehicle yaw. Every 0.1 simulation seconds it chooses a turn of up to 12 degrees
+and branch 0 Wait or 1 Move; configured speed must be 0.3–2 m/s. Its adapter
+rejects other tensor shapes and incompatible decision timing. Both actions
+continue through the last-metre connector; only Move can request that connector,
+and the normal loaded sweep still approves every issued piece.
+
+An intentional wait is a HOLD proposal with reason `ppo_wait`. The movement
+owner consumes that proposal, clears the route and requests the existing STOP.
+It requires matching stopped feedback with an empty queue before reanchoring to
+the measured pose. Wait decisions continue at the simulation-time cadence after
+confirmation. The worker retains heading, trail and decision state during these
+waits; a completed proposal must be consumed before the cached-wait shortcut.
+External holds retain their separate reasons, and canceled speculative work is
+reset through the existing generation protocol. Safety holds cannot add extra
+turn budgets between decisions. Intentional waits exclude their elapsed time
+from the 30-second movement-stall rule; unsuccessful Move attempts still count.
+The existing 600-second wall-time mission timeout also bounds waiting. Stale
+sensing, contact, missing attachment, target changes and shutdown still require
+STOP. No velocity prediction, enlarged approval lifetime or queue exception is
+introduced.
+
+`headless.py --pilot cnn --shared-grid 48 --dynamic` opts into these training
+semantics. The arena first accepts a seeded static layout and builds its route
+field without movers, then creates seeded ground-supported human/forklift boxes.
+`DynamicAvoidanceScenario` covers crossings, head-on encounters, overtaking,
+temporary blockages, waypoint turns and mixed encounters. `PilotObstacleMotion`
+is driven at each agent action/physics step, reports instantaneous world m/s,
+and never reacts to the drone. Static layout random-call order is preserved
+when the dynamic option is absent. The dynamic arena uses 2.8 m cruise height.
+
+`MoveWaitEpisode` charges 0.01 reward per elapsed simulation second during both
+movement and waiting, including terminal steps. It grants 0.02 per metre of new
+best static navigable progress, +1 for arrival, −1 for contact/timeout and −0.02
+per rejected movement step. Returning to an old best distance earns no progress.
+There is no distance-travelled or proximity penalty. Success uses the training
+1 m goal radius; live navigation completes the exact destination connector.
+An 80 ms stationary transition represents STOP/ack/restart overhead when the
+branch changes. Repeated actions do not restart this clock. This is a timing
+approximation, not a transport model. Episodes end on contact, arrival or 300
+simulation seconds. `LoadedTrainingContact` separates the physical loaded box
+(shared extents minus the 0.25 m margin) from approval checks. Static box sweeps
+and relative segment/AABB tests detect translating-proxy contact between
+decisions, including during Wait. The training fixture is a model of the load;
+physical warehouse checks use the actual attached package.
 
 Planning status also reports cumulative `planning_metrics` for completed planner
 calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full

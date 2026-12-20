@@ -1,5 +1,109 @@
 # Verification and recorded results
 
+## PPO dynamic Move/Wait Checkpoint 4
+
+2026-12-21 · `feat/milestone2`, based on `f20c013`. Round 6 remains deployed and
+both model copies retain SHA-256
+`efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
+Scene/prefab assets, package mechanics, safety budgets and movement authority are
+unchanged. The explicit `shared_move_wait_v1` candidate adds 48-cell hybrid
+inference under the existing worker and controller. See
+[contract](architecture.md#planning-and-movement) and
+[commands](operations.md#dynamic-training-and-live-movewait).
+
+**Seeded training controls.** `DynamicScenarioVerification.Run` compiled in Unity
+6000.6.0f1 and passed 37 assertions (`fixtures-02.json`/`.log`). It replayed 300
+physics steps for each of seeds 12–17: crossing, head-on, overtaking, temporary
+blockage, waypoint turn and mixed traffic. Each replay matched sizes, speeds,
+pauses, paths and every sampled position. Six static layout seeds 101–106 also
+replayed start/goal, obstacle geometry and traffic after reset; each start had a
+finite static route. Controls cover swept contact during movement and waiting
+between decisions, pause/turn/reset velocity, 80 ms transition timing, repeated
+actions, long waiting, rejection counts and the 300-second timeout.
+Fixture attempt 01 failed because `100 × 0.08f` stopped fractionally short of an
+8 m waypoint; the arrival control now advances 0.081 s. No production velocity
+semantics were weakened. Its failed log is preserved.
+
+**Reward controls.** At identical 20 m new-best progress and a safe goal outcome,
+a 25 s wait route scored 1.15 versus 1.00 for a 40 s detour; a 20 s detour scored
+1.20 versus 1.10 for a 30 s wait route. Moving and waiting pay the same elapsed
+simulation-time cost, including terminal steps. A first 20→15→20 m loop scored
+0.08; repeating it reduced the cumulative score to 0.06. These are deterministic
+reward-accounting controls, not learned trajectories. Contact and timeout carry
+negative terminal rewards; rejected motion is penalized separately. Static
+route guidance is built before adding traffic and never enters live sensing.
+
+**Real agent.** The pinned Checkpoint 2 environment ran `scenario-check` with one
+CNN/shared-48/dynamic arena. Both `agent-check-01` and `agent-check-02` exited
+trainer/client and Editor normally. In each attempt, eval seed 2 produced a
+stationary agent hit by an overtaking proxy at decision 14. Reset replay matched
+every navigation/grid tensor hash, terminal decision and reward (−1.0004).
+The second attempt consumes the stats side channel and directly asserts
+ContactRate=1 in both episodes; the first retained harmless unconsumed-stats
+warnings. Reports, logs, manifests/source hashes and sampled resources are
+retained. No weights were trained and no GPU-quality claim is made.
+
+**Coupled warehouse.** `run_move_wait_trial.py` used real loaded occupancy,
+feedback, approvals, execution, attachment/contact observations and the physical
+recorder; only policy actions were scripted. The target was nearby ROS
+`(34,53,2.8)` at 0.6 m/s, with Move → 35 s Wait → Move → 2 s Wait → Move.
+`live-01` physically passed with waits 35.04/1.98 s and zero executor failures.
+However, its planning logs exposed state loss: the cached-Wait shortcut canceled
+an unconsumed asynchronous completion, retaining at most 27 decisions despite
+384 policy calls. Its initial summary predates the retained-state check;
+`summary-reviewed.json` now rejects it. This is preserved as failed behavioral
+acceptance. The controller now consumes pending completions before using cached
+Wait. A deferred-worker regression checks state and generation continuity.
+External safety holds also preserve the turn cadence instead of granting an
+extra 100 ms turn budget between decisions.
+
+Corrected final-source `live-02` passed: 383 decisions were retained, waits were
+34.919/1.948 s, all four restarts (including initial and altitude handshakes)
+matched stopped feedback poses, and every stopped-wait sample had an empty queue
+and unchanged position. The actual package remained attached after fixture
+attachment. No contact, starvation or unexpected stop/rejection was observed.
+The final position was `(34,53,2.79999995)`, stopped with an empty queue after the
+recorder's two-second final dwell. Physical, command/feedback and controller
+traces, planning logs, source hashes and both summaries are under
+`ROS1/build/dynamic-navigation-check/`.
+
+**ROS checks.** 192 buffered tests passed in sourced Noetic `/usr/bin/python3`
+with explicitly verified NumPy 1.17.4: `test_ppo_move_wait`, `test_ppo_planner`,
+`test_planning_worker`, `test_occupancy_controller`, `test_trajectory_execution`
+and `test_approved_trajectory`. The eleven candidate tests cover >30 s waits,
+active movement stall, signed navigation/velocity encoding, final-approach Wait
+and blocked connectors, fixed timing/encoder/speed contracts, stale inputs,
+contact/mission timeout, cancellation/late completion, STOP/restart anchors and
+the asynchronous Wait regression. Required Pyright reported zero errors and
+warnings. All eight changed Python files parsed with Python 3.8 grammar;
+`warehouse.launch` parsed as XML. Unity compiled all affected C# and ran both
+fixture and coupled entry points. The focused self-review checked the shared
+sensor/action frames, worker cancellation, STOP ownership, serialized references
+and final diff.
+
+Reproduction (fresh paths, closed isolated Unity project):
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py scenario-check --project ISOLATED_PROJECT --output NEW_CHECK_OUTPUT --pilot cnn --shared-grid 48 --arenas 1 --dynamic NEW_REPLAY_REPORT.json
+python3 ROS1/tools/run_move_wait_trial.py NEW_TRIAL_OUTPUT --project ISOLATED_PROJECT
+distrobox enter --name ros-noetic -- bash ROS1/build/ppo-refactor-check/noetic_python.sh -m unittest -b test_ppo_move_wait test_ppo_planner test_planning_worker test_occupancy_controller test_trajectory_execution test_approved_trajectory
+bash ROS1/scripts/run_typecheck.sh
+```
+
+The Noetic test wrapper is retained from Checkpoint 1 and sources the documented
+workspace/package paths. Unity fixture flags and environment are in the
+[operations section](operations.md#dynamic-training-and-live-movewait).
+
+**Limits.** The 80 ms training transition is a representative stationary delay,
+not a transport model or worst-case guarantee. Training models a loaded box;
+only the coupled warehouse run uses the actual package. Training success uses
+a 1 m radius; live success finishes the exact connector. Scripted acceptance on
+a short static segment is not a full warehouse traffic trial or a learned-policy
+comparison. No curriculum training, policy-quality claim, model promotion,
+predictive safety or emergency evasion occurred. The earlier persistent native
+allocation in Unity CPU inference remains unresolved and was not exercised by
+this checkpoint's training agent and scripted ROS adapter.
+
 ## PPO shared sensing Checkpoint 3
 
 2026-12-20 · Implementation on `feat/milestone2`, based on `947a69a`.

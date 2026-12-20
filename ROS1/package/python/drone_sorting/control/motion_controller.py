@@ -21,6 +21,7 @@ from drone_sorting.mapping.occupancy import OccupancyMap
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import VehicleEnvelope
 from drone_sorting.mapping.ppo_planner import PpoPlanner
+from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
 from drone_sorting.control.planning_worker import PlanningEngine, PlanningRequest, PlanningWorker
 
 class MotionController:
@@ -55,6 +56,9 @@ class MotionController:
         if self.algorithm == 'ppo':
             defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
             self.tuning = rospy.get_param('~ppo', defaults)
+            contract = rospy.get_param('~ppo_contract', 'round6')
+            if contract not in ('round6', 'shared_move_wait_v1'):
+                raise ValueError('Invalid PPO contract')
             if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
                 raise ValueError('Invalid PPO tuning keys')
             if not isinstance(self.tuning['model'], str) or not self.tuning['model']:
@@ -66,6 +70,7 @@ class MotionController:
             # The policy was trained at 10 Hz decisions; pieces stay inside Unity's .25 m limit.
             if not .05 <= self.tuning['decision_s'] <= .3 or self.tuning['segment_m'] > .25:
                 raise ValueError('PPO decision period or segment length out of range')
+            self.tuning['contract'] = contract
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.map = OccupancyMap()
@@ -204,7 +209,7 @@ class MotionController:
 
     def hold(self, now, reason):
         # Blocked sides are active recovery time in the existing heuristic.
-        self.cancel_planning(pause=reason != 'heuristic_sides_blocked')
+        self.cancel_planning(pause=reason not in ('heuristic_sides_blocked', 'ppo_wait'))
         self.route = ()
         self.send(self.execution.request_stop(self.map.reset_sequence, now))
         return reason
@@ -362,8 +367,15 @@ class MotionController:
             if (type(plan_time) not in (float, int) or not math.isfinite(plan_time)
                     or plan_time < 0 or plan_time < self.last_plan):
                 return self.hold(now, 'invalid_simulation_time')
-            if self.route and self.route[-1] != goal and isinstance(self.planner, PpoPlanner):
+            if isinstance(self.planner, PpoPlanner):
                 decision_due = self.planner.decision_due(plan_time)
+                if (isinstance(self.planner, MoveWaitPlanner) and self.planner.intentional_wait
+                        and not decision_due and self.plan_request is None):
+                    return self.hold(now, 'ppo_wait')
+                if self.route and self.route[-1] == goal:
+                    # Round 6 keeps its established final connector. The candidate
+                    # continues to decide, including Wait, through final approach.
+                    decision_due = decision_due and isinstance(self.planner, MoveWaitPlanner)
         vertical = goal[:2] == self.command[:2] and goal[2] != self.command[2]
         if vertical:
             self.route = (self.command, goal)

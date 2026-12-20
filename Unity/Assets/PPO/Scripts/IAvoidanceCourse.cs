@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace DroneSorting.PPO
 {
-    public enum AvoidanceOutcome { Goal, Timeout }
+    public enum AvoidanceOutcome { Goal, Timeout, Contact }
 
     /// <summary>
     /// What a DroneAvoidanceAgent flies in: gives each episode a start and goal, and

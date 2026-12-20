@@ -1,10 +1,73 @@
 # Handoff — PPO refactor and dynamic obstacle training
 
-## Resume here — 2026-12-20
+## Resume here — 2026-12-21
 
-**Checkpoint 3 is verified (`fae4a0c`). Resume at Checkpoint 4.** Three of six
-PPO checkpoints are complete. Stay on `feat/milestone2` and preserve the staged
-design files. Read the [active plan](PLAN.md#ppo-4),
+**Checkpoint 4 is verified. Resume at Checkpoint 5.** Four of six PPO checkpoints
+are complete on `feat/milestone2`. Round 6 stays deployed. The original staged
+`docs/DESIGN.md` and `docs/.impeccable/design-full.md` are preserved and excluded
+from the checkpoint commit. Nothing was pushed.
+
+Read [active plan](PLAN.md#ppo-5),
+[Checkpoint 4 evidence](verification.md#ppo-dynamic-movewait-checkpoint-4),
+[behavior contract](architecture.md#planning-and-movement) and
+[commands](operations.md#dynamic-training-and-live-movewait).
+`shared_move_wait_v1` is an explicit candidate contract with a matching model;
+warehouse launch still defaults to Round 6. The candidate uses the selected
+28-vector + 5×48×48 input, 10 Hz simulation decisions, signed world velocity,
+constant speed and the existing loaded approval/STOP protocol. It honors Wait
+through final approach, keeps deciding during waits, excludes intentional waits
+from the 30-second movement stall, and retains the 600-second wall mission limit.
+Restart requires stopped feedback, empty queue, measured pose and fresh clearance.
+No movement lifetime, reserve, lead, queue limit or safety exception changed.
+
+`headless.py --pilot cnn --shared-grid 48 --dynamic --arenas 1` selects seeded
+warehouse-inspired static layouts plus non-reactive human/forklift proxies:
+crossings, head-on traffic, overtaking, temporary blockages, turns and mixed
+encounters. `PilotObstacleMotion` reports `IObstacleVelocity` at physics actions;
+the warehouse teammate still places scene content using `WaypointObstacleMover`.
+Training models an 80 ms stationary branch-transition delay, charges equal elapsed
+time during Move and Wait, rewards only new best static route progress, penalizes
+rejection/contact/timeout and ends on arrival/contact/300 simulation seconds.
+Relative loaded sweeps catch contact between decisions, including while waiting.
+
+**Evidence.** 37 Unity controls passed. Seeded layouts and all six traffic patterns
+replayed, reset cleared motion, and reward controls preferred a 25 s wait route
+over a 40 s detour and a 20 s detour over a 30 s wait route. Repeated loops could
+not re-earn progress. The real communicator control replayed the same stationary
+14-decision contact episode twice with identical tensors, reward −1.0004 and
+ContactRate=1. The final coupled loaded trial retained 383 decisions, with waits
+34.92 s and 1.95 s, acknowledged restart anchors, zero contact/detachment/
+starvation/rejection, and stopped arrival at nearby ROS `(34,53,2.8)` with an
+empty queue. The 192 affected buffered Noetic tests, Pyright, eight Python 3.8
+parses, launch XML parse and Unity compilation passed.
+
+Keep ignored `ROS1/build/dynamic-navigation-check/`: fixture attempts 01/02,
+both real-agent replay checks, both coupled attempts, source hashes, raw physical
+and command/feedback traces, summaries and final source/completion records.
+Fixture 01 failed a floating-point arrival control; 02 passed. `live-01` physically
+passed but logs exposed a completed-Wait shortcut canceling the unconsumed worker
+proposal and resetting planner state (27 retained decisions versus 384 calls).
+The new asynchronous regression and retained-state gate catch it; its original
+summary is preserved and `summary-reviewed.json` rejects it. Corrected `live-02`
+passes that gate. The isolated Unity copy is disposable after source consistency
+and process-exit checks; preserve the original project's lock and all evidence.
+
+**Next.** Implement Checkpoint 5's staged curriculum and seeded evaluations using
+new run IDs and recorded configs/contracts. Start from random weights; no
+Checkpoint 4 model was trained or deployed. The existing shared-sensing export
+is a systems pilot, not a candidate with demonstrated quality. Preserve all
+Checkpoint 2/3 evidence and the unresolved Unity native-inference allocation
+warning. The 80 ms delay is representative, not measured transport equivalence.
+Reward detour comparisons are accounting controls, not learned physical routes.
+The coupled test uses scripted actions on a short static warehouse segment,
+not the full traffic course. Predictive safety and emergency evasion remain
+deferred; moving obstacles can still hit a stopped drone or enter approved paths.
+
+## Completed Checkpoint 3 context — 2026-12-20
+
+**Checkpoint 3 is verified (`fae4a0c`).** This is the sensing baseline retained
+for the completed Checkpoint 4 work above. Stay on `feat/milestone2` and preserve the staged
+design files. Read the [sensing plan](PLAN.md#ppo-3),
 [contract](architecture.md#occupancy-transport) and
 [Checkpoint 3 evidence](verification.md#ppo-shared-sensing-checkpoint-3).
 
@@ -20,7 +83,7 @@ The teammate builds scene content and places obstacles; code belongs here.
 `WaypointObstacleMover` supplies scripted translation/turn/pause velocity through
 `IObstacleVelocity`; Rigidbody fallback reads collider-centre velocity. See
 [scene setup and commands](operations.md#shared-sensing-and-scene-movers).
-The next checkpoint adds dynamic scenarios and live Wait via the STOP handshake.
+Checkpoint 4 above adds dynamic scenarios and live Wait via the STOP handshake.
 Traffic course acceptance, predictive safety and policy improvement are not
 established by this sensing checkpoint.
 
@@ -80,8 +143,8 @@ context-manager call; the explicit-close fix passed in `cnn-probe-02`.
 **Checkpoint 3 is complete.** The original pilot still uses its AABB/signed
 fixture unless shared sensing is enabled. Use the selected 48-cell shared path
 for later work. 64/32 remain selectable for comparisons, with 64 explicitly
-failing the timing gate. No long curriculum training or candidate deployment is
-justified before Checkpoint 4's dynamic scenarios and live Move/Wait acceptance.
+failing the timing gate. Long curriculum training and candidate deployment follow the active
+Checkpoint 5/6 gates; the shared-sensing export alone does not justify them.
 
 Unity CPU parity exits consistently report one persistent native allocation.
 Explicit worker/tensor disposal and a stack-enabled diagnostic did not identify

@@ -7,12 +7,16 @@ namespace DroneSorting.PPO
 {
     /// <summary>Opt-in training/inference feasibility probe; never used by the warehouse.
     /// Turn is clockwise about Unity +Y; branch 0 waits and branch 1 moves.
-    /// This does not model the live STOP/restart handshake (Checkpoint 4).</summary>
+    /// Dynamic episodes model STOP/restart delay and physical loaded contact.</summary>
     public sealed class DronePolicyPilotAgent : Agent
     {
         public const int VectorSize = 28, StackedSize = VectorSize + 3 * SafetyBox.Directions;
         public IAvoidanceCourse course;
         public bool cnn;
+        public AvoidanceArena dynamicArena;
+        private readonly MoveWaitEpisode episode = new MoveWaitEpisode();
+        private bool freshDecision;
+        private double lastObservationTime;
         private readonly TrailMemory memory = new TrailMemory();
         private readonly float[] trail = new float[TrailMemory.Size];
         private readonly float[] travel = new float[SafetyBox.Directions];
@@ -33,6 +37,9 @@ namespace DroneSorting.PPO
             lastTurn = 0f;
             move = 0;
             hasDecided = false;
+            freshDecision = false;
+            lastObservationTime = Time.fixedTimeAsDouble;
+            if (dynamicArena) episode.Reset(remaining);
             measuredVelocity = Vector3.zero;
             lastMeasured = start;
             memory.Clear();
@@ -42,6 +49,7 @@ namespace DroneSorting.PPO
         public override void CollectObservations(VectorSensor sensor)
         {
             hasDecided = true;
+            freshDecision = true;
             Vector3 goal = course.GoalPosition - transform.position;
             goal.y = 0f;
             float bearing = Vector3.SignedAngle(heading, goal, Vector3.up) * Mathf.Deg2Rad;
@@ -52,7 +60,9 @@ namespace DroneSorting.PPO
             sensor.AddObservation(heading.x);
             sensor.AddObservation(heading.z);
             sensor.AddObservation((speed - .3f) / 1.7f);
-            measuredVelocity = (transform.position - lastMeasured) / .1f;
+            double elapsed = Time.fixedTimeAsDouble - lastObservationTime;
+            measuredVelocity = elapsed > 1e-6 ? (transform.position - lastMeasured) / (float)elapsed : Vector3.zero;
+            lastObservationTime = Time.fixedTimeAsDouble;
             lastMeasured = transform.position;
             sensor.AddObservation(measuredVelocity.x / 2f);
             sensor.AddObservation(measuredVelocity.z / 2f);
@@ -73,6 +83,11 @@ namespace DroneSorting.PPO
         public override void OnActionReceived(ActionBuffers actions)
         {
             if (!hasDecided) return;
+            if (dynamicArena)
+            {
+                DynamicAction(actions);
+                return;
+            }
             lastTurn = Mathf.Clamp(actions.ContinuousActions[0], -1f, 1f);
             move = actions.DiscreteActions[0];
             heading = Quaternion.Euler(0f, lastTurn * 120f * Time.fixedDeltaTime, 0f) * heading;
@@ -86,6 +101,37 @@ namespace DroneSorting.PPO
                 AddReward(1f);
                 EndEpisode();
             }
+        }
+        private void DynamicAction(ActionBuffers actions)
+        {
+            float seconds = Time.fixedDeltaTime;
+            if (freshDecision)
+            {
+                lastTurn = Mathf.Clamp(actions.ContinuousActions[0], -1f, 1f);
+                move = actions.DiscreteActions[0];
+                episode.Choose(move);
+                // One 100 ms turn budget per decision, including while waiting.
+                heading = Quaternion.Euler(0f, lastTurn * 120f * .1f, 0f) * heading;
+                freshDecision = false;
+            }
+            Vector3 previous = transform.position;
+            dynamicArena.Traffic.Advance(seconds);
+            Vector3 next = previous + heading * speed * seconds;
+            bool rejected = episode.CanMove && SafetyBox.Blocked(next);
+            if (episode.CanMove && !rejected) transform.position = next;
+            remaining = course.RemainingDistance(transform.position);
+            AddReward(episode.Advance(seconds, remaining, rejected));
+            bool contact = dynamicArena.Traffic.Contact(previous, transform.position);
+            bool arrived = Vector3.Distance(transform.position, course.GoalPosition) <= 1f;
+            if (!contact && !arrived && !episode.TimedOut) return;
+            var outcome = contact ? AvoidanceOutcome.Contact : arrived ? AvoidanceOutcome.Goal : AvoidanceOutcome.Timeout;
+            AddReward(MoveWaitEpisode.TerminalReward(outcome));
+            var stats = Academy.Instance.StatsRecorder;
+            stats.Add("Avoidance/ElapsedSeconds", episode.Elapsed);
+            stats.Add("Avoidance/WaitingSeconds", episode.WaitingSeconds);
+            stats.Add("Avoidance/RejectedActions", episode.Rejections);
+            course.RecordOutcome(outcome, episode.Rejections);
+            EndEpisode();
         }
     }
 }

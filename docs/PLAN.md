@@ -1,12 +1,12 @@
 # PPO refactor and dynamic obstacle training
 
-**2026-12-20 · 3 of 6 PPO checkpoints verified.** The
+**2026-12-21 · 4 of 6 PPO checkpoints verified.** The
 [completed command-starvation repair](#prevent-command-starvation-during-loaded-navigation)
 remains below for reference. Its movement guarantees still apply.
 
-Chat-switch continuation: Checkpoint 3 is verified with 12 m sensing. Resume at
-Checkpoint 4 after reading [HANDOFF](HANDOFF.md), including the preserved 16 m
-failures, selected input contract and scene/code ownership.
+Chat-switch continuation: Checkpoint 4 is verified with seeded dynamic training
+and coupled Move/Wait acceptance. Resume at Checkpoint 5 after reading
+[HANDOFF](HANDOFF.md). Round 6 remains deployed; candidate quality is unverified.
 
 ## Goal and scope
 
@@ -34,7 +34,7 @@ arrive, then fine-tune from a compatible checkpoint if necessary.
 | [1. Round 6 baseline and refactor](#ppo-1) | Verified | `fb54d56` |
 | [2. Training and inference pilot](#ppo-2) | Verified | `1dc6547` |
 | [3. Shared sensing and grid selection](#ppo-3) | Verified | `fae4a0c` |
-| [4. Dynamic scenarios and Move/Wait](#ppo-4) | Not started | — |
+| [4. Dynamic scenarios and Move/Wait](#ppo-4) | Verified | — |
 | [5. Curriculum training](#ppo-5) | Not started | — |
 | [6. Comparison and deployment decision](#ppo-6) | Not started | — |
 
@@ -182,19 +182,19 @@ Pyright, parsing and Unity checks passed. See [full evidence and limits](verific
 
 ## Checkpoint 4. Match training behavior to live navigation
 
-- [ ] Generate seeded warehouse-inspired layouts with static clutter,
+- [x] Generate seeded warehouse-inspired layouts with static clutter,
   entrances and traps. Add non-reactive human and forklift proxies with
   varied sizes, speeds, waypoint turns, crossings, head-on encounters,
   overtaking and temporary blockages. Verify contact during motion and
   waiting, including between decisions. Check resets and seed replay.
-- [ ] Move at configured constant speed or wait. Keep the policy deciding
+- [x] Move at configured constant speed or wait. Keep the policy deciding
   in simulation time while waiting. In the planning worker and motion
   controller distinguish intentional waits from stale sensing, queue
   starvation and failure. Stop through the existing handshake, restart
   from measured pose and recheck clearance. Model the delay in training.
   Preserve a bounded mission timeout. Test repeated waits, the current
   30-second stall rule, blocked final approach, cancellation and restart.
-- [ ] Reward arrival and charge elapsed simulation time equally during
+- [x] Reward arrival and charge elapsed simulation time equally during
   movement and waiting. Use static navigable progress for training guidance
   only. Penalize rejected unsafe actions, contact and timeout. End episodes
   on contact, timeout or success. Check that waiting can beat a long detour,
@@ -205,6 +205,17 @@ Pyright, parsing and Unity checks passed. See [full evidence and limits](verific
 A scripted Move/Wait sequence in coupled ROS and Unity confirms a stopped
 wait and safe restart from feedback without starvation. Reward checks rank
 the faster safe outcome higher in both detour examples.
+
+**Verified 2026-12-21.** The 37 Unity controls cover seeded static/traffic replay,
+loaded contact, delay and reward ordering. A real waiting agent replayed its
+14-decision contact episode twice with identical tensors and ContactRate=1.
+The corrected loaded ROS/Unity sequence retained 383 decisions, stopped for
+34.92 s and 1.95 s and restarted from measured STOP acknowledgements without
+contact, detachment, starvation or rejection. All 192 affected Noetic tests,
+Pyright, parsing and Unity compilation passed. Preserve the earlier run that
+physically passed but lost planner state; the corrected asynchronous-completion
+gate rejects it. See [evidence and limits](verification.md#ppo-dynamic-movewait-checkpoint-4).
+No long training or candidate promotion occurred.
 
 <a id="ppo-5"></a>
 

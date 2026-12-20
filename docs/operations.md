@@ -579,8 +579,8 @@ attach competing movement scripts. Future rotating scripted movers must implemen
 `IObstacleVelocity.VelocityAt` with the collider-centre point velocity.
 
 The verified default is 48×48×24 (12 m). `DRONE_OCCUPANCY_SIDE=64` or `32` selects comparison coverage. All four startup modes
-receive the same version 2 snapshot. No new policy or Move/Wait controller is
-selected. The [transport contract](architecture.md#occupancy-transport) defines
+receive the same version 2 snapshot. The default policy remains Round 6; the shared Move/Wait candidate requires
+an explicit contract and model selection below. The [transport contract](architecture.md#occupancy-transport) defines
 coordinates, overlap selection, unknown velocity and the five unscaled channels.
 
 Run the batch Editor method `SharedSensingVerification.Run` on a closed/isolated
@@ -617,10 +617,73 @@ configuration failed the Checkpoint 3 starvation gate and is comparison-only. Th
 remains the pilot's 28 values, including world steering heading (the vehicle
 itself does not yaw). One continuous coefficient in [-1,1] requests clockwise
 Unity turns up to 120 degrees/s; branch 0 requests Wait and branch 1 Move at
-configured constant speed. Live Wait/STOP integration remains Checkpoint 4.
+configured constant speed. The candidate live Wait/STOP path is described below.
 For a Unity CPU parity run, pass `--actions-output NEW_JSON` to
 `verify_shared_sensing.py`, import the matching ONNX into the isolated project's
 Assets, and run `DroneSorting.PPO.EditorTools.PilotParity.Run` with
 `PPO_PARITY_MODEL` (asset-relative path) and `PPO_PARITY_FIXTURES` (absolute JSON).
 The helper accepts 48/64-cell fixtures; an existing native-allocation warning
 remains unresolved. These checks do not establish allocation-free long runs.
+
+
+## Dynamic training and live Move/Wait
+
+Round 6 stays deployed. For the shared candidate, use the pinned Linux trainer
+environment and a fresh run ID with `--pilot cnn --shared-grid 48 --arenas 1
+--dynamic`. This retains seeded warehouse-inspired static layouts and adds
+non-reactive human/forklift proxies, including crossings, turns, head-on traffic,
+overtaking, blockages and mixed encounters. Evaluation `eval_seed` resets the
+layout/traffic sequence; seed 0 keeps training variation. See the
+[episode and reward contract](architecture.md#planning-and-movement).
+The 300-second simulation timeout includes waits. Branch changes add a
+representative 80 ms stationary delay; actual warehouse feedback timing varies.
+This checkpoint establishes behavior, not a trained policy's success rate.
+
+Run the communicator control on a closed isolated project:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py scenario-check --project ISOLATED_PROJECT --output NEW_CHECK_OUTPUT --pilot cnn --shared-grid 48 --arenas 1 --dynamic NEW_REPLAY_REPORT.json
+```
+
+It holds a real agent stationary, checks terminal contact with an overtaking
+proxy, then resets and compares every observation tensor and terminal outcome.
+For layout, contact, reward and delay controls, invoke Unity with
+`-batchmode -nographics -quit -executeMethod DynamicScenarioVerification.Run`,
+absolute project/log paths, and environment `PPO_PILOT=cnn`,
+`PPO_SHARED_GRID=48`, `PPO_DYNAMIC=1`, `DYNAMIC_SCENARIO_OUTPUT=NEW_ABSOLUTE_JSON`.
+The controls use an unsaved scene. They do not edit warehouse scene assets.
+
+Once a candidate has been trained and evaluated, the explicit live selection is:
+
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=shared_move_wait_v1 ppo_model:=ABSOLUTE_MATCHING_MODEL.onnx speed:=0.6
+```
+
+The contract requires a 28-vector + 5×48×48 hybrid CNN, 0.1-second decisions,
+shared version 2 occupancy and speed 0.3–2 m/s. This opt-in is experimental;
+selecting it does not establish policy quality. Keep the existing model/config
+for Round 6 until the paired comparison checkpoint supports promotion.
+`ppo_wait` means a policy-requested STOP. `occupancy_unavailable`,
+`fresh_stopping_sweep_blocked`, `waiting_for_plan`, `waiting_for_queue` and
+executor starvation retain separate meanings. Intentional waits do not trigger
+the 30-second movement stall, but the existing 600-second wall mission timeout
+still applies. Cancellation and restart keep the normal STOP acknowledgement,
+measured-pose anchoring and fresh loaded sweep requirements.
+
+For a scripted coupled acceptance independent of model quality:
+
+```bash
+python3 ROS1/tools/run_move_wait_trial.py NEW_TRIAL_OUTPUT --project ISOLATED_PROJECT
+```
+
+It owns fresh endpoint/controller/Editor processes, scripts Move → 35 s Wait →
+Move → 2 s Wait → Move, and targets nearby ROS `(34,53,2.8)` at 0.6 m/s.
+The script substitutes actions only; occupancy, approvals, feedback, execution,
+attachment and contact are real. The recorder reads the actual loaded warehouse.
+The summary checks stopped empty queues, repeated decisions, retained planner
+state, STOP acknowledgements, restart anchors and the final pose. Raw commands,
+feedback, physical samples, source hashes and logs remain in the output folder.
+Use `--analyze-only` to recheck a closed folder. See
+[Checkpoint 4 evidence](verification.md#ppo-dynamic-movewait-checkpoint-4)
+for observed results and limitations. A moving obstacle can still enter an
+approved path or hit a waiting drone; predictive safety remains deferred.

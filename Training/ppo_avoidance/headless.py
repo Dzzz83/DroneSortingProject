@@ -22,12 +22,13 @@ def interrupt(signum, frame):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('train', 'eval', 'check', 'probe'))
+    parser.add_argument('mode', choices=('train', 'eval', 'check', 'probe', 'scenario-check'))
     parser.add_argument('--unity', type=Path, default=Path.home() / 'Unity/Hub/Editor/6000.6.0f1/Editor/Unity')
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True, help='New directory for this attempt')
     parser.add_argument('--pilot', choices=('cnn', 'mlp'))
     parser.add_argument('--shared-grid', choices=('48', '64'), help='Opt-in real voxel CNN sensing (Checkpoint 3)')
+    parser.add_argument('--dynamic', action='store_true', help='Seeded traffic and timed Move/Wait episodes; requires shared grid 48')
     parser.add_argument('--arenas', type=int, choices=(1, 2), help='Pilot arena count; defaults to 2')
     parser.add_argument('--run-id')
     parser.add_argument('--results-dir', type=Path, default=Path('ROS1/build/ppo-pilot-results'))
@@ -45,6 +46,10 @@ def main():
         parser.error('--arenas requires --pilot')
     if args.shared_grid and args.pilot != 'cnn':
         parser.error('--shared-grid requires --pilot cnn')
+    if args.dynamic and (args.pilot != 'cnn' or args.shared_grid != '48'):
+        parser.error('--dynamic requires --pilot cnn --shared-grid 48')
+    if args.mode == 'scenario-check' and not args.dynamic:
+        parser.error('scenario-check requires --dynamic')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
     if args.mode == 'train' and not args.run_id:
@@ -66,7 +71,7 @@ def main():
         if args.resume:
             command.append('--resume')
     else:
-        script = {'eval': 'evaluate.py', 'check': 'check_memory.py', 'probe': 'probe.py'}[args.mode]
+        script = {'eval': 'evaluate.py', 'check': 'check_memory.py', 'probe': 'probe.py', 'scenario-check': 'check_scenarios.py'}[args.mode]
         command = [sys.executable, str(Path(__file__).with_name(script))]
         if args.mode == 'eval' and args.pilot:
             command.append('--pilot')
@@ -75,6 +80,9 @@ def main():
     output = args.output.resolve()
     stop_file = output / 'stop.request'
     env = dict(os.environ, PYTHONUNBUFFERED='1', PPO_STOP_FILE=str(stop_file))
+    env.pop('PPO_DYNAMIC', None)
+    if args.dynamic:
+        env['PPO_DYNAMIC'] = '1'
     env.pop('PPO_ARENAS', None)
     if args.arenas:
         env['PPO_ARENAS'] = str(args.arenas)
@@ -90,7 +98,7 @@ def main():
                       '-logFile', str(output / 'unity.log')]
     versions = {name: importlib.metadata.version(name)
                 for name in ('mlagents', 'mlagents-envs', 'torch', 'numpy', 'onnx', 'onnxruntime')}
-    report = dict(command=command, editor_command=editor_command, pilot=args.pilot, shared_grid=args.shared_grid, arenas=args.arenas or (2 if args.pilot else None),
+    report = dict(command=command, editor_command=editor_command, pilot=args.pilot, shared_grid=args.shared_grid, dynamic=args.dynamic, arenas=args.arenas or (2 if args.pilot else None),
                   python=sys.version, versions=versions, peak_summed_rss_bytes=0,
                   peak_compute_vram_mib=0, peak_task_swap_bytes=0, timed_out=False, forced_editor_shutdown=False)
     swap_start = psutil.swap_memory()

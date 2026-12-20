@@ -241,6 +241,12 @@ is a historical simulator. Its feedback lacks the current constant-chain handsha
 
 For Linux GPU setup and opt-in encoder probes, see the
 [training pilot commands](docs/operations.md#experimental-ppo-training-pilot).
+The explicit `shared_move_wait_v1` candidate adds shared-grid CNN decisions,
+intentional waits through the existing STOP handshake, and seeded dynamic
+training with elapsed-time rewards. Round 6 remains the default. See
+[dynamic training and live Move/Wait](docs/operations.md#dynamic-training-and-live-movewait)
+for opt-in commands and [Checkpoint 4 evidence](docs/verification.md#ppo-dynamic-movewait-checkpoint-4).
+No candidate policy-quality or predictive-safety claim follows from these controls.
 
 The [PPO refactor record](docs/verification.md#ppo-refactor-checkpoint-1)
 documents the Round 6 baseline, seeded replay and loaded smoke checks.
