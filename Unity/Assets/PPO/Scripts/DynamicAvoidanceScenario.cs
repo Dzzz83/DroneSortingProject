@@ -11,6 +11,7 @@ namespace DroneSorting.PPO
         public readonly List<PilotObstacleMotion> Movers = new List<PilotObstacleMotion>();
         public string Kind { get; private set; }
         public int Seed { get; private set; }
+        public int KindIndex { get; private set; }
         private readonly Transform arena;
         private static readonly string[] Kinds = { "crossing", "head_on", "overtaking", "blockage", "waypoint_turn", "mixed" };
 
@@ -22,12 +23,13 @@ namespace DroneSorting.PPO
             Movers.Clear();
         }
 
-        public void Reset(int seed, Vector3 start, Vector3 goal)
+        public void Reset(int seed, Vector3 start, Vector3 goal, int encounter = -1)
         {
             Clear();
             Seed = seed;
             var random = new System.Random(seed);
-            int kind = (seed & int.MaxValue) % Kinds.Length;
+            int kind = encounter < 0 ? (seed & int.MaxValue) % Kinds.Length : encounter;
+            KindIndex = kind;
             Kind = Kinds[kind];
             Vector3 forward = goal - start;
             forward.y = 0f;
@@ -37,7 +39,7 @@ namespace DroneSorting.PPO
             int count = kind == 5 ? 3 : 1;
             for (int i = 0; i < count; i++)
             {
-                int encounter = kind == 5 ? i : kind;
+                int pattern = kind == 5 ? i : kind;
                 bool forklift = random.Next(2) == 0;
                 float height = forklift ? 3f + (float)random.NextDouble() : 1.6f + .4f * (float)random.NextDouble();
                 Vector3 size = forklift ? new Vector3(1.2f, height, 2.4f) : new Vector3(.5f, height, .5f);
@@ -46,17 +48,17 @@ namespace DroneSorting.PPO
                 Vector3 at = centre;
                 at.y = arena.position.y + height * .5f;
                 Vector3[] path;
-                if (encounter == 1) path = new[] { at + forward * 7f, at - forward * 7f };
-                else if (encounter == 2) path = new[] { start - forward * 4f, goal + forward * 2f };
-                else if (encounter == 4) path = new[] { at - side * 6f, at, at + forward * 6f, at + side * 6f };
-                else path = new[] { at - side * (encounter == 3 ? 0f : 7f), at + side * 7f };
+                if (pattern == 1) path = new[] { at + forward * 7f, at - forward * 7f };
+                else if (pattern == 2) path = new[] { start - forward * 4f, goal + forward * 2f };
+                else if (pattern == 4) path = new[] { at - side * 6f, at, at + forward * 6f, at + side * 6f };
+                else path = new[] { at - side * (pattern == 3 ? 0f : 7f), at + side * 7f };
                 for (int p = 0; p < path.Length; p++) path[p].y = at.y;
                 GameObject proxy = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 proxy.name = forklift ? "ForkliftProxy" : "HumanProxy";
                 proxy.transform.SetParent(arena, true);
                 var mover = proxy.AddComponent<PilotObstacleMotion>();
-                float speed = encounter == 2 ? 1.4f + (float)random.NextDouble() : .4f + 1.6f * (float)random.NextDouble();
-                mover.ResetPath(path, size, speed, encounter == 3 ? 1f + 5f * (float)random.NextDouble() : .2f);
+                float speed = pattern == 2 ? 1.4f + (float)random.NextDouble() : .4f + 1.6f * (float)random.NextDouble();
+                mover.ResetPath(path, size, speed, pattern == 3 ? 1f + 5f * (float)random.NextDouble() : .2f);
                 Movers.Add(mover);
             }
             Physics.SyncTransforms();

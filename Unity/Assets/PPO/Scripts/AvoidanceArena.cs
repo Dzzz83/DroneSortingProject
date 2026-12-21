@@ -32,10 +32,17 @@ namespace DroneSorting.PPO
         private AvoidanceRouteField routes;
         public bool Dynamic { get; private set; }
         public DynamicAvoidanceScenario Traffic { get; private set; }
+        public int EpisodeStage { get; private set; }
+        public int EpisodeSeed { get; private set; }
+        public string LayoutKind { get; set; }
+        private int curriculumStage;
 
         public void Build(bool policyPilot = false)
         {
             Dynamic = policyPilot && System.Environment.GetEnvironmentVariable("PPO_DYNAMIC") == "1";
+            curriculumStage = CurriculumScenario.ConfiguredStage;
+            if (curriculumStage != 0 && !Dynamic)
+                throw new System.InvalidOperationException("Curriculum requires shared dynamic Move/Wait training.");
             if (Dynamic)
             {
                 flightHeightRange = new Vector2(2.8f, 2.8f);
@@ -114,6 +121,17 @@ namespace DroneSorting.PPO
         {
             // In evaluation, this arena's k-th episode always draws the same layout.
             int evalSeed = AvoidanceTrainingManager.EvalSeed;
+            int selectedStage = AvoidanceTrainingManager.EvaluationStage;
+            if (selectedStage == 0) selectedStage = curriculumStage;
+            if (selectedStage != 0)
+            {
+                int seed = evalSeed != 0 ? evalSeed : 17;
+                string configuredSeed = System.Environment.GetEnvironmentVariable("PPO_TRAINING_SEED");
+                if (evalSeed == 0 && configuredSeed != null) seed = int.Parse(configuredSeed);
+                EpisodeSeed = unchecked(seed * 1000003 + index * 10007 + episodeIndex);
+                Random.InitState(EpisodeSeed);
+                EpisodeStage = CurriculumScenario.Select(selectedStage, EpisodeSeed, evalSeed != 0);
+            }
             if (evalSeed != 0) Random.InitState(unchecked(evalSeed * 1000003 + index * 10007 + episodeIndex));
             int trafficSeed = !Dynamic ? 0 : evalSeed != 0
                 ? unchecked(evalSeed * 1000003 + index * 10007 + episodeIndex) : Random.Range(1, int.MaxValue);
@@ -135,7 +153,12 @@ namespace DroneSorting.PPO
             if (Dynamic)
             {
                 routes.ResetRemaining(start);
-                Traffic.Reset(trafficSeed, start, goal);
+                if (EpisodeStage == 0 || EpisodeStage >= 4)
+                {
+                    int encounter = EpisodeStage == 4 ? (trafficSeed & int.MaxValue) % 5
+                        : EpisodeStage == 5 ? 5 : -1;
+                    Traffic.Reset(trafficSeed, start, goal, encounter);
+                }
             }
         }
 
@@ -150,6 +173,14 @@ namespace DroneSorting.PPO
             stats.Add("Avoidance/ContactRate", outcome == AvoidanceOutcome.Contact ? 1f : 0f);
             stats.Add("Avoidance/CleanGoalRate", goal && blockedSteps == 0 ? 1f : 0f);
             stats.Add("Avoidance/BlockedSeconds", blockedSteps * Time.fixedDeltaTime);
+            if (EpisodeStage != 0)
+            {
+                stats.Add("Curriculum/Stage", EpisodeStage);
+                stats.Add("Curriculum/Movers", Traffic.Movers.Count);
+                stats.Add("Curriculum/Layout", LayoutKind == "open" ? 0f : LayoutKind == "scattered" ? 1f
+                    : LayoutKind == "yard" ? 2f : LayoutKind == "doorways" ? 3f : 4f);
+                stats.Add("Curriculum/Encounter", Traffic.Movers.Count == 0 ? -1f : Traffic.KindIndex);
+            }
         }
 
         private Transform CreateBox(string boxName, Vector3 localPosition, Vector3 scale, Color color)

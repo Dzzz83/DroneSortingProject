@@ -20,6 +20,7 @@ namespace DroneSorting.PPO
         /// episode (counted from the last env.reset) use the same layout every run.
         /// </summary>
         public static int EvalSeed { get; private set; }
+        public static int EvaluationStage { get; private set; }
 
         private readonly List<AvoidanceArena> arenas = new List<AvoidanceArena>();
 
@@ -69,6 +70,9 @@ namespace DroneSorting.PPO
         private void OnEnvironmentReset()
         {
             EvalSeed = Mathf.RoundToInt(Academy.Instance.EnvironmentParameters.GetWithDefault("eval_seed", 0f));
+            EvaluationStage = Mathf.RoundToInt(Academy.Instance.EnvironmentParameters.GetWithDefault("curriculum_stage", 0f));
+            if (EvaluationStage < 0 || EvaluationStage > CurriculumScenario.StageCount)
+                throw new System.InvalidOperationException("curriculum_stage must be 0 through 6.");
             foreach (var arena in arenas)
             {
                 arena.episodeIndex = 0;

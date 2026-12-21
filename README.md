@@ -255,3 +255,5 @@ The [PPO refactor record](docs/verification.md#ppo-refactor-checkpoint-1)
 documents the Round 6 baseline, seeded replay and loaded smoke checks.
 See [planner architecture](docs/architecture.md)
 for policy encoding, navigation state and training responsibilities.
+
+CPU-only machine comparison: see the independent [PPO CPU benchmark](docs/cpu-benchmark.md).

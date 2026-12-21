@@ -1,5 +1,19 @@
 # Handoff — PPO refactor and dynamic obstacle training
 
+## CPU benchmark publication — 2026-12-21
+
+The user requested an independent benchmark on an i9-13905H / 32 GB CachyOS
+machine with integrated Intel graphics. Follow [CPU benchmark](cpu-benchmark.md).
+Run only that fresh benchmark there; do not migrate or resume the laptop's
+curriculum. The benchmark copies its own Unity project and uses CPU explicitly.
+The publication includes the curriculum scenario/evaluator dependencies needed
+for the benchmark. Checkpoint 5 remains in progress, Round 6 remains deployed,
+and the full curriculum runner and local progress records are not part of this
+publication. The active laptop experiment is untouched. Preserve staged design
+files. Local checks passed as recorded in the benchmark guide; the i9 run is
+pending. Warehouse integration and teammate histories were already merged and
+pushed to `feat/milestone2` in `c029fa5`.
+
 ## Warehouse update — 2026-12-21
 
 The saved `TwoWarehouseDelivery` scene now includes teammate `e0e6ddd`'s
@@ -15,11 +29,10 @@ updated scene is **untested**. Round 6 remains deployed. Use the four launch
 commands in [README](../README.md#setup-and-commands) at 0.6 m/s; stop Play and
 the ROS launcher between algorithms. Start the saved scene fresh each time.
 
-The active curriculum isolated project and its frozen source hashes are
-unchanged. It had reached seed 102 evaluation when checked during this update;
-read live `state.json` before reporting current progress. This publication contains
-the scene integration and its documentation; the existing curriculum work and
-detailed local training handoff remain uncommitted. Preserve the staged design files.
+The active curriculum isolated project and frozen sources remain unchanged.
+Detailed local training progress and runner changes remain uncommitted; the CPU
+benchmark publication includes only its required curriculum dependencies.
+Read live state on the laptop before reporting progress. Preserve staged design files.
 
 ## Completed Checkpoint 4 context — 2026-12-21
 

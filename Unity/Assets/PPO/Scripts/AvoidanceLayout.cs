@@ -24,12 +24,43 @@ namespace DroneSorting.PPO
             used = 0;
             height = Random.Range(arena.flightHeightRange.x, arena.flightHeightRange.y);
             float kind = Random.value;
-            // After many failures, fall back to the same empty layout as Round 6.
-            if (attempt >= 30) Ends(Vector3.forward, 0f, out start, out goal);
-            else if (kind < arena.yardProbability) Yard(out start, out goal);
-            else if (kind < arena.yardProbability + arena.doorwayProbability) Doorways(out start, out goal);
-            else if (kind < arena.yardProbability + arena.doorwayProbability + arena.buildingProbability) Buildings(out start, out goal);
-            else Scattered(out start, out goal);
+            int stage = arena.EpisodeStage;
+            // Later stages retain the original warehouse layout distribution.
+            if (attempt >= 30)
+            {
+                arena.LayoutKind = "open";
+                Ends(Vector3.forward, 0f, out start, out goal);
+            }
+            else if (stage == 1 || (stage == 4 && kind < .5f))
+            {
+                arena.LayoutKind = "open";
+                Ends(Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * Vector3.forward, 5f, out start, out goal);
+            }
+            else if (stage == 2 || stage == 4)
+            {
+                arena.LayoutKind = "scattered";
+                Scattered(out start, out goal);
+            }
+            else if (kind < arena.yardProbability)
+            {
+                arena.LayoutKind = "yard";
+                Yard(out start, out goal);
+            }
+            else if (kind < arena.yardProbability + arena.doorwayProbability)
+            {
+                arena.LayoutKind = "doorways";
+                Doorways(out start, out goal);
+            }
+            else if (kind < arena.yardProbability + arena.doorwayProbability + arena.buildingProbability)
+            {
+                arena.LayoutKind = "buildings";
+                Buildings(out start, out goal);
+            }
+            else
+            {
+                arena.LayoutKind = "scattered";
+                Scattered(out start, out goal);
+            }
             for (int i = 0; i < obstacles.Count; i++) obstacles[i].gameObject.SetActive(i < used);
             flightHeight = height;
         }
