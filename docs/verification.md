@@ -1,5 +1,34 @@
 # Verification and recorded results
 
+## Dynamic warehouse scene integration
+
+2026-12-21 · Replaced the saved warehouse with the scene from teammate commit
+`e0e6ddd`, including its forklift controller/setup tool and both display maps.
+The forklift starts at Unity Z=85 and Cargo B at Z=91. The forklift controller
+implements `IObstacleVelocity` and lives on its collision object so static yard
+siblings cannot inherit its motion. Paused, disabled and missing-target states
+report zero velocity. The Round 6 model and ROS movement/sensing contracts stay
+unchanged. See [traffic behavior](operations.md#warehouse-forklift).
+
+Unity 6000.6.0f1 compiled the integrated source in an isolated copy.
+`DynamicForkliftVerification.Run` passed six control groups covering saved
+scene/package wiring, stationary versus advancing approach, aligned visual and
+collider motion, five-second hold, one-shot return, reset/rearm, disabled and
+missing-target boundaries. Real voxel captures confirmed outbound/return signed
+velocity and zero velocity on a static yard sibling. Final report and log:
+`ROS1/build/dynamic-warehouse-check/forklift-controls-02.{json,log}`.
+Attempt 01 reached its checks but emitted Unity internal assertions from
+Edit-mode `SendMessage`; it is retained. The corrected fixture calls managed
+callbacks directly; attempt 02 exited zero without those assertions or compiler
+errors. Existing package/API/import warnings remain in the logs.
+
+The verification copy matched the integrated scene, scripts and display map;
+hashes are in `integrated-source-hashes.json`. Both display maps match each other.
+The active curriculum's frozen source hashes and deployed Round 6 model hash
+were unchanged. The user narrowed scope to scene integration: no algorithm
+comparison or coupled ROS/Unity mission was run. These Edit-mode controls do
+not establish live obstacle avoidance or collision-free loaded travel.
+
 ## PPO dynamic Move/Wait Checkpoint 4
 
 2026-12-21 · Checkpoint 4 is committed as `fb0495f` on `feat/milestone2`,

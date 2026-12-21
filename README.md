@@ -9,8 +9,11 @@ collision observations and package mechanics. Unity never supplies a route.
 
 The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 The current workflow starts with a package physically attached by fixture setup
-and performs loaded A-to-B navigation. All four modes share a constant-speed
-executor that can turn at any horizontal angle. A* and D* Lite search eight
+and performs loaded A-to-B navigation. The yard includes an approach-triggered
+forklift: it crosses 10 m at 1.5 m/s, holds for 5 seconds and returns once per course reset.
+See [traffic behavior and setup](docs/operations.md#warehouse-forklift).
+All four modes share a constant-speed executor that can turn at any horizontal
+angle. A* and D* Lite search eight
 directions and shorten routes using clear straight lines. PPO steers directly.
 The heuristic steers toward the destination and steps around obstacles on a
 chosen side. See the [four-mode speed trials](docs/verification.md#checkpoint-5-ppo-and-speed-limits),
@@ -59,19 +62,19 @@ From the repository root, run one command at a time:
 **A***
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=0.6 dashboard:=true
 ```
 
 **D* Lite**
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=0.6 dashboard:=true
 ```
 
 **Heuristic**
 
 ```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=0.6 dashboard:=true
 ```
 
 **PPO** (experimental, optional). With the existing Noetic Python 3.8
@@ -87,7 +90,7 @@ ROS1/build/typecheck-venv/bin/python -m pip install --target ROS1/build/ppo-deps
 Launch from the host repository root with the local dependencies on the search path.
 
 ```bash
-PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.4 dashboard:=true
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=round6 speed:=0.6 dashboard:=true
 ```
 
 On Windows without native ROS, run ROS in Docker and Unity on the host:

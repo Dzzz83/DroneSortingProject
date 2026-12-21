@@ -2,7 +2,8 @@
 
 Start with [HANDOFF](HANDOFF.md) and [PLAN](PLAN.md). The supported scene
 is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The drone starts with a
-fixture-attached package and navigates the static staggered yard from A to B.
+fixture-attached package and navigates the staggered yard with an approach-triggered
+forklift from A to B.
 The dashboard is optional. See [operations](operations.md) for launch commands.
 
 The active [PPO plan](PLAN.md#ppo-checkpoint-tracker) has **4 of 6 checkpoints
@@ -73,6 +74,7 @@ See [verification](verification.md) for course revisions and earlier results,
 | Trajectory protocol | `control/approved_trajectory.py`, `trajectory_execution.py`, `path_approval.py`, `axial_motion.py` |
 | Unity occupancy/fixture | `Unity/Assets/Scripts/Sensors/LocalOccupancyPublisher.cs`; shared `LocalVoxelCapture.cs` and `LocalGridProjection.cs`, ROS `mapping/occupancy_projection.py` |
 | Scene obstacle motion | `Unity/Assets/Scripts/Warehouse/WaypointObstacleMover.cs`; implements the `IObstacleVelocity` contract in `LocalVoxelCapture.cs` |
+| Saved warehouse traffic | `Unity/Assets/Scripts/Warehouse/DynamicForklift.cs` on the forklift collider; setup in `Unity/Assets/Editor/DynamicForkliftSetup.cs`, focused controls in `DynamicForkliftVerification.cs`. [Behavior and setup](operations.md#warehouse-forklift). |
 | Shared sensing checks | `Unity/Assets/Editor/SharedSensingVerification.cs`, `Training/ppo_avoidance/verify_shared_sensing.py`, `ROS1/tests/test_occupancy_projection.py`, `ROS1/tools/analyze_sensing_trial.py` |
 | Unity startup/geometry | `Warehouse/WarehouseSetup.cs`, `VehicleGeometry.cs` |
 | Execution/feedback | `ROS/DroneCommandSubscriber.cs`, `DroneStatePublisher.cs`, `DroneTelemetryPublisher.cs`, `Warehouse/WarehouseCourse.cs` |

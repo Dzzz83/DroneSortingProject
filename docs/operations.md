@@ -33,7 +33,7 @@ Run one command at a time from the host repository root:
 bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=0.6 dashboard:=true
 bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=0.6 dashboard:=true
 bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=0.6 dashboard:=true
-PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.6 dashboard:=true
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=round6 speed:=0.6 dashboard:=true
 ```
 
 Open [Live Monitor](http://localhost:10002), then press Play in Unity. Stop Play
@@ -564,6 +564,38 @@ in the sourced ROS CPU environment.
 See [Checkpoint 2 verification](verification.md#ppo-pilot-checkpoint-2) for the
 commands actually run, measurements and remaining limits.
 
+
+## Warehouse forklift
+
+The saved warehouse incorporates teammate commit `e0e6ddd`: Cargo B is at
+Unity Z=91 and the forklift starts at Unity `(43, 2.2321763, 85)`.
+`DynamicForklift` watches the drone's positive Unity Z approach. Within 15 m,
+it starts when estimated arrival is within half the crossing duration plus
+2.5 s, or when the advancing drone is within 2 m. It translates 10 m along
+negative Unity X at 1.5 m/s, holds for 5 simulation seconds, returns and stays
+parked until course reset. This is reactive traffic; algorithms may trigger
+the same behavior at different times.
+
+The velocity provider belongs to `Parked forklift collision`, not the yard
+parent, so static yard siblings retain zero velocity. The visual and collider
+move together. ROS receives instantaneous ROS world velocity through existing
+version 2 occupancy; Unity `(vx, vy, vz)` maps to ROS `(vx, vz, vy)`.
+The controller supplies no drone commands or future traffic path to ROS.
+Round 6 PPO remains the default model and does not gain the candidate Wait action.
+
+Use a closed, isolated project for checks and trials. Run
+`DynamicForkliftVerification.Run` in batch Edit Mode with
+`DYNAMIC_FORKLIFT_OUTPUT` set to a new absolute JSON path. It checks saved
+wiring, approach, outbound/return velocity through real voxel capture, static
+sibling isolation, hold, reset and disabled/missing-target boundaries.
+
+The Editor menu `Drone Delivery/Configure Dynamic Forklift` reapplies the
+reviewed placement and component wiring without saving automatically. Inspect
+the scene before saving. Existing automated speed trials can use the updated
+scene; inspect forklift start/hold/completion markers in `unity.log` alongside
+physical outcomes. Algorithm comparisons are separate from scene integration.
+Full ROS/Unity mission behavior on this updated scene has not been tested; the
+recorded scene checks cover compilation and deterministic Editor controls only.
 
 ## Shared sensing and scene movers
 

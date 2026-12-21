@@ -1,6 +1,27 @@
 # Handoff — PPO refactor and dynamic obstacle training
 
-## Resume here — 2026-12-21
+## Warehouse update — 2026-12-21
+
+The saved `TwoWarehouseDelivery` scene now includes teammate `e0e6ddd`'s
+approach-triggered forklift and revised Cargo B placement, with both display
+maps updated. `DynamicForklift` implements the current velocity interface and
+lives on the forklift collider rather than the yard parent to keep static
+sibling velocities zero. The setup tool preserves that wiring.
+Unity compilation and six focused Edit-mode control groups passed; see
+[evidence and limitations](verification.md#dynamic-warehouse-scene-integration).
+The user narrowed this task to replacing/integrating the scene; no four-mode
+comparison or coupled ROS/Unity mission was run. Full mission behavior on the
+updated scene is **untested**. Round 6 remains deployed. Use the four launch
+commands in [README](../README.md#setup-and-commands) at 0.6 m/s; stop Play and
+the ROS launcher between algorithms. Start the saved scene fresh each time.
+
+The active curriculum isolated project and its frozen source hashes are
+unchanged. It had reached seed 102 evaluation when checked during this update;
+read live `state.json` before reporting current progress. This publication contains
+the scene integration and its documentation; the existing curriculum work and
+detailed local training handoff remain uncommitted. Preserve the staged design files.
+
+## Completed Checkpoint 4 context — 2026-12-21
 
 **Checkpoint 4 is verified (`fb0495f`). Resume at Checkpoint 5.** Four of six PPO checkpoints
 are complete on `feat/milestone2`. Round 6 stays deployed. The original staged
