@@ -141,6 +141,11 @@ without an observed STOP, load loss, contact, goal error of 5 cm or more and
 less than 1.9 s of stationary empty-queue dwell after STOP acknowledgement.
 Check recorder completion, command identities and executor feedback alongside
 the sampled trace. Samples can miss events between frames.
+Arrival analysis reads the destination from same-session/reset navigation records
+in the adjacent `observations.jsonl`; changed or mismatched goals are rejected.
+Legacy traces without a recorded goal retain the original `(34,119.5,2.8)` target.
+For the extended yard, retain the observer trace so arrival is checked against
+the current `(34,143.5,2.8)` destination.
 
 For a separate executor fixture use the same batch command with a fresh output
 directory, no ROS launcher and `-executeMethod WarehouseVerification.ValidateMotion`.
@@ -576,6 +581,13 @@ negative Unity X at 1.5 m/s, holds for 5 simulation seconds, returns and stays
 parked until course reset. This is reactive traffic; algorithms may trigger
 the same behavior at different times.
 
+The extended scene from `064ef12` also has `Longitudinal forklift collision`:
+its collider centre travels from Unity `(30.5,2.2321763,124)` to
+`(30.5,2.2321763,105)` at 1.5 m/s and parks until reset. Its approach trigger
+uses a 20 m range, half travel duration plus 14 s lead, or a 9 m minimum distance.
+Its independent velocity provider stays on that collider. Cargo C is a tall
+container stack near Unity `(37,0,112)`; the ROS destination is `(34,143.5,2.8)`.
+
 The velocity provider belongs to `Parked forklift collision`, not the yard
 parent, so static yard siblings retain zero velocity. The visual and collider
 move together. ROS receives instantaneous ROS world velocity through existing
@@ -594,8 +606,10 @@ reviewed placement and component wiring without saving automatically. Inspect
 the scene before saving. Existing automated speed trials can use the updated
 scene; inspect forklift start/hold/completion markers in `unity.log` alongside
 physical outcomes. Algorithm comparisons are separate from scene integration.
-Full ROS/Unity mission behavior on this updated scene has not been tested; the
-recorded scene checks cover compilation and deterministic Editor controls only.
+The [Round 6 refill repair](round6-highspeed-diagnosis.md) passed three coupled
+headless trials on the extended scene at 1.2 m/s. Trials at 1.6 and 2.0 m/s failed
+when the second forklift hit the stopped drone. Other planners and visible-Editor
+repeatability on this extended layout remain unverified by those trials.
 
 ## Shared sensing and scene movers
 
@@ -719,3 +733,132 @@ Use `--analyze-only` to recheck a closed folder. See
 [Checkpoint 4 evidence](verification.md#ppo-dynamic-movewait-checkpoint-4)
 for observed results and limitations. A moving obstacle can still enter an
 approved path or hit a waiting drone; predictive safety remains deferred.
+
+
+## Curriculum training
+
+**Current experiment paused by user at 500,085 steps after retention regression.**
+Do not run a resume command automatically. See [handoff](HANDOFF.md) and
+[diagnosis](DEBUG.md). A plain resume of the original runner state trains the next chunk before evaluation;
+it does not continue interrupted evaluation episodes. The independent i9
+benchmark is still running per user report; do not interrupt or duplicate it.
+Commands below describe capabilities, not authorization to restart this run.
+
+Checkpoint 5 uses the same pinned Python/Unity environment and isolated-project
+procedure above. `run_curriculum.py` starts from random weights in a new
+experiment directory. It retains optimizer/checkpoint state across chunks and
+stages. Round 6 stays deployed.
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/run_curriculum.py --project ISOLATED_PROJECT --output ROS1/build/curriculum-results/NEW_EXPERIMENT
+```
+
+For the revised reward comparison, `--start-from-checkpoint` is a preparation
+command: it imports only the accepted checkpoint identified by the pause record,
+checks both Stage 1 fixture sets and strictly restores the optimizer/critic/step,
+then exits **without training**. Use a fresh isolated Unity copy containing the
+revised sources and a new output directory:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/run_curriculum.py --project ISOLATED_PROJECT --output ROS1/build/curriculum-results/NEW_REWARD_EXPERIMENT --start-from-checkpoint ROS1/build/curriculum-results/cp5-20261221-01/attempt-003-stage-1/checkpoint.pt
+```
+
+After separate training authorization, resume **the new experiment**, never the
+original paused run. This mode fixes Stage 2, training seeds 21 and 22, targets
+400,056 and 500,056, and the `stage2_reward_v1` schedule from the
+[reward table](PLAN.md#stage-2-reward-experiment). It evaluates stages 1 and 2
+with seeds 101/102 after each chunk even if the first passes, retains both
+candidates and stops at `review_required`. Actual steps may overshoot a target
+by less than one 512-step buffer. A missing checkpoint or an integrity/tool
+failure stops execution. Explicit resume finishes pending evaluation before more
+training; incomplete launch files are preserved and missing sets rerun under
+`-retry-N` paths. Successful Stage 2 comparison alone does not complete Checkpoint 5.
+
+`headless.py --reward-schedule baseline|stage2_reward_v1` explicitly controls
+`PPO_REWARD_SCHEDULE` in its children; baseline is the default. The experimental
+schedule requires `--dynamic`. For the seeded stationary contact control, add
+`--reward-schedule stage2_reward_v1` to the `scenario-check` command above.
+For Edit-mode reward controls, set the same environment variable when invoking
+`DynamicScenarioVerification.Run`; both schedules' accounting is checked.
+
+Stages are open navigation, scattered static clutter, complex warehouse layouts,
+one mover, three movers, and mixed layouts/traffic. One-mover episodes mix open
+and scattered layouts; later stages use the warehouse layout distribution.
+Training samples the current stage 80% of the time, distributing the remaining
+20% uniformly over earlier stages. Each episode is seeded independently by
+`training_seed × 1000003 + arena_index × 10007 + episode_index` with signed
+32-bit arithmetic. The training seed starts at 17 and increases by attempt;
+each launch records its actual seed. Evaluation uses fixed seeds 101 and 102,
+with the same formula, and pins the requested stage without rehearsal. These
+reused evaluation sets are development benchmarks, not held-out estimates.
+
+The runner trains in 100,000-step chunks by default. Stage budgets and success
+targets are frozen in `curriculum.py` from the [plan](PLAN.md#ppo-5). After each
+chunk it saves a separate checkpoint/export and runs two consecutive evaluations
+of 100 episodes on the current stage **and every earlier stage**. Each set must
+meet its stage's target with zero contact. Only then may training advance.
+A failed cap leaves `state.json` at `cap_failed` for inspection; it never advances
+automatically. ML-Agents can finish a trajectory beyond the requested step limit;
+the actual saved step and stage boundary are recorded. Tool errors and wall
+limits also stop the runner. Curriculum launches use `--memory-guard`: they stop after 30 s with available
+RAM below max(512 MiB, 5% of physical RAM) and Linux PSI `some avg10` at least
+10%. If PSI is unavailable, sustained swap-in at least 8 MiB/s supplies the
+stall signal. A separate available-RAM floor of 256 MiB for 5 s provides an
+earlier critical-memory stop. Swap occupancy is recorded but does not itself
+stop training. The old `--max-task-swap-mib` option is rejected. Checkpoints and
+logs are preserved on a resource stop.
+No candidate is copied into deployed model paths.
+
+`manifest.json` saves the policy contract, stage targets, config, seeds and source
+hashes. Attempts retain trainer configs, checkpoints, exports, logs and resource
+samples (including available RAM, memory stalls, swap-in rate and per-process
+RSS/private/proportional/swap memory) and content-addressed source snapshots.
+Each evaluation saves explicit
+goal/contact/timeout outcomes, elapsed
+and waiting seconds, rejected physics actions, layout/encounter IDs, per-scenario
+summaries, and every deterministic action with an observation hash. IDs are
+layout 0 open, 1 scattered, 2 yard, 3 doorways, 4 buildings; encounter −1 none,
+0 crossing, 1 head-on, 2 overtaking, 3 blockage, 4 turn, 5 mixed. Two actual
+observation/action samples per episode (decisions 0 and 10 when present) are
+retained for checkpoint re-export parity. On each successful stage, the runner
+reloads the checkpoint and compares two independent CPU exports against those
+recorded actions. This is sampled numerical parity, not exhaustive state coverage.
+
+The legacy `evaluate.py` assumes every non-interrupted terminal is a goal.
+`headless.py` rejects its use with `--dynamic`; use the explicit evaluator:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py curriculum-eval --project ISOLATED_PROJECT --output NEW_LAUNCH_OUTPUT --pilot cnn --shared-grid 48 --arenas 1 --dynamic --stage 1 MODEL.onnx NEW_EVALUATION_OUTPUT --seed 101
+```
+
+Evaluation reads Unity's explicit outcome metrics because contact and the
+simulation-time timeout both terminate normally. A smaller `--episodes` count
+is useful for controls but cannot pass the 100-episode advancement gate.
+
+For a paused experiment, inspect `state.json` and the last attempt before
+resuming with the same arguments plus `--resume`. Changed source hashes, project,
+training seed or chunk size require a new experiment. A stopped error/interrupted
+run can accept an explicit monitoring-only revision using
+`--resume --revise-monitoring "REASON"`. This archives the previous manifest
+and state under `monitoring-revisions/`, records the saved checkpoint hash/step,
+and snapshots the updated monitoring sources. Only the launcher, memory monitor,
+runner and their tests can change this way; policy, Unity, contract and trainer
+settings remain frozen. The interrupted chunk retains its original evaluation
+boundary. Subsequent resumes with unchanged sources use `--resume` alone;
+do not repeat the already-applied revision flag. In the original curriculum mode, partial evaluations are retained
+but do not resume episode by episode; that mode may train the next
+chunk before evaluating again after an interrupted evaluation. Report that
+incomplete attempt instead of treating it as a passing set. Preserve the isolated
+project for resume; do not remove its files while an Editor owns it. To stop a
+long-running experiment, send SIGTERM to its recorded runner PID: it interrupts
+only its current launcher, which saves training state and closes its own Editor.
+Do not terminate unrelated Unity/ROS processes.
+
+Controls use `CurriculumVerification.Run` with the same batch Editor flags as
+`DynamicScenarioVerification`, substituting `CURRICULUM_OUTPUT=ABSOLUTE_JSON`.
+Python gates and runner control tests run with buffered unittest:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python -m unittest discover -b -s ROS1/tests -p test_ppo_curriculum.py
+ROS1/build/ppo-pilot-venv/bin/python -m unittest discover -b -s Training/ppo_avoidance -p test_curriculum_runner.py
+```

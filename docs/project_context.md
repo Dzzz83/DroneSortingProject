@@ -5,12 +5,20 @@ is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The drone starts with a
 fixture-attached package and navigates the staggered yard with an approach-triggered
 forklift from A to B.
 The dashboard is optional. See [operations](operations.md) for launch commands.
+The extended yard from `064ef12` adds a second forklift and moves the ROS goal to
+`(34,143.5,2.8)`. The [Round 6 demo repair](round6-highspeed-diagnosis.md) passed
+three fresh 1.2 m/s trials; 1.6 and 2.0 m/s failed on moving-forklift contact.
 
 The active [PPO plan](PLAN.md#ppo-checkpoint-tracker) has **4 of 6 checkpoints
 verified**: Round 6 refactoring, the Linux GPU/inference pilot,
 [shared sensing with 12 m coverage](verification.md#ppo-shared-sensing-checkpoint-3),
-and [dynamic scenarios and Move/Wait](PLAN.md#ppo-4). The next step is
-[curriculum training](PLAN.md#ppo-5).
+and [dynamic scenarios and Move/Wait](PLAN.md#ppo-4). [Curriculum training](PLAN.md#ppo-5) is blocked and paused by the user at
+500,085 steps after Stage 1 retention fell from 100%/100% to 57%/56%.
+The original Stage 2 evaluation is incomplete. The revised reward experiment
+`cp5-reward-v1-20261221-01` started with user authorization at 20:03 +07, using
+two fixed Stage 2 chunks with a review stop. Read live state before restarting; read the
+[handoff](HANDOFF.md) and [diagnosis](DEBUG.md). The separate i9 CPU benchmark
+is still running according to the user; results are pending.
 Round 6 remains deployed. Version 2 shares instantaneous collider velocity and
 full 3D occupancy; 36 tensor fixtures, a real-grid GPU pilot and all four final
 loaded trials passed. The 16 m attempts include two starvation failures and
@@ -67,6 +75,7 @@ See [verification](verification.md) for course revisions and earlier results,
 | PPO training and evaluation | `Unity/Assets/PPO/`: `AvoidanceArena` owns episode setup, `AvoidanceLayout` generates obstacles, `AvoidanceRouteField` supplies training reward distance. Evaluation in `Training/ppo_avoidance/`; optional Windows ROS container in `ROS1/docker/` |
 | Shared Move/Wait candidate | `mapping/ppo_move_wait.py`; explicit `ppo_contract:=shared_move_wait_v1` + matching model. Worker proposes `ppo_wait`; controller owns STOP/acknowledged restart. Default stays Round 6. |
 | Seeded traffic, episode rewards and controls | Unity `DynamicAvoidanceScenario`, `PilotObstacleMotion`, `MoveWaitEpisode`, `LoadedTrainingContact`; Editor `DynamicScenarioVerification`, `MoveWaitWarehouseVerification`; `Training/ppo_avoidance/check_scenarios.py`, `ROS1/tools/run_move_wait_trial.py`, `verify_move_wait.py`, `ROS1/tests/test_ppo_move_wait.py`. [Commands](operations.md#dynamic-training-and-live-movewait). |
+| Curriculum training and gates | `Training/ppo_avoidance/run_curriculum.py`, `curriculum.py`, `evaluate_curriculum.py`, `memory_pressure.py`, `ppo_curriculum.yaml`; Unity `CurriculumScenario`, Editor `CurriculumVerification`; gate tests `ROS1/tests/test_ppo_curriculum.py`, runner/monitor tests `Training/ppo_avoidance/test_curriculum_runner.py`, `test_memory_pressure.py`. [Commands and records](operations.md#curriculum-training). |
 | Independent CPU machine benchmark | `Training/ppo_avoidance/benchmark/run_cpu.py`; [setup, commands and interpretation](cpu-benchmark.md). Fresh CPU training, resume and short seeded evaluations; never joins the active experiment. |
 | PPO encoder/trainer pilot | `Training/ppo_avoidance/headless.py`, `ppo_pilot.yaml`, `ppo_shared_sensing.yaml`, `probe.py`, `verify_export.py`, `verify_cpu.py`, `stress_fixtures.py`; Unity `DronePolicyPilotAgent`, `PilotGridSensorComponent`, Editor `PilotParity`; ROS `mapping/ppo_pilot_policy.py`. [Commands and provisional contract](operations.md#experimental-ppo-training-pilot). Never selected by warehouse launch. |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py`. Feedback wakes bounded refill; periodic deadlines/status remain 50 Hz. |

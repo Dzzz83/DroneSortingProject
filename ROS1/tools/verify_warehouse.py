@@ -5,6 +5,35 @@ import math
 from pathlib import Path
 
 
+def recorded_destination(path, initial):
+    """Use the same-run ROS goal; retain the original goal for legacy traces."""
+    observations = Path(path).with_name('observations.jsonl')
+    goals = set()
+    has_recorded_goal = False
+    if observations.exists():
+        with observations.open() as stream:
+            for line in stream:
+                row = json.loads(line)
+                if row.get('kind') != 'navigation' or 'goal' not in row['data']:
+                    continue
+                has_recorded_goal = True
+                data = row['data']
+                run = data.get('run', {})
+                if initial.get('session') is not None and (
+                    run.get('unity_session_id') != initial['session']
+                    or run.get('reset_sequence') != initial.get('reset_sequence')
+                ):
+                    continue
+                goal = data['goal']
+                if (not isinstance(goal, (list, tuple)) or len(goal) != 3
+                        or any(type(v) not in (int, float) or not math.isfinite(v) for v in goal)):
+                    raise ValueError('Invalid recorded destination')
+                goals.add(tuple(goal))
+    if len(goals) > 1 or (has_recorded_goal and not goals):
+        raise ValueError('Recorded destination changed or belongs to another run')
+    return next(iter(goals)) if goals else (34., 119.5, 2.8)
+
+
 def analyze(path):
     """Level turns are unrestricted. Vertical transitions require an observed STOP."""
     samples = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
@@ -16,6 +45,7 @@ def analyze(path):
     active = samples[first:]
     positions = [tuple(sample['position'][a] for a in 'xyz') for sample in active]
     initial = json.loads(active[0]['trajectory'])
+    goal = recorded_destination(path, initial)
     previous = positions[0]
     direction = None
     stationary_since = None
@@ -58,7 +88,7 @@ def analyze(path):
         detached_samples=sum(not s['attached'] for s in active),
         multi_axis_samples=multi_axis, climbing_diagonal_samples=mixed,
         unconfirmed_transitions=unconfirmed, stopped_dwell_s=dwell,
-        goal_error_m=math.dist(positions[-1], (34., 119.5, 2.8)),
+        goal_error_m=math.dist(positions[-1], goal),
         stopped=status['stopped'], queued_segments=status['queued_segments'],
     )
     # The recorder waits two seconds from physical stop, including the STOP round trip.

@@ -1,5 +1,8 @@
 # Verification and recorded results
 
+Latest extended-yard Round 6 checks: [refill/reporting repair and speed trials](round6-highspeed-diagnosis.md).
+Three 1.2 m/s trials passed; the 1.6 and 2.0 m/s failures remain recorded.
+
 ## Dynamic warehouse scene integration
 
 2026-12-21 · Replaced the saved warehouse with the scene from teammate commit
@@ -28,6 +31,245 @@ The active curriculum's frozen source hashes and deployed Round 6 model hash
 were unchanged. The user narrowed scope to scene integration: no algorithm
 comparison or coupled ROS/Unity mission was run. These Edit-mode controls do
 not establish live obstacle avoidance or collision-free loaded travel.
+
+## PPO curriculum Checkpoint 5
+
+2026-12-21 · **Blocked and paused, not verified.** Benchmark dependencies are
+published in `4f18fec`; remaining runner/launcher/export and progress changes
+are local on `feat/milestone2`. Round 6 remains deployed.
+The curriculum work changed no scene/prefab or ROS movement source; the warehouse
+update above is separate. Both deployed model copies
+retain SHA-256 `efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
+See [commands and ownership](operations.md#curriculum-training).
+
+**User-requested pause, 2026-12-21 17:38 +07.** Stage 1 was accepted at
+300,056 steps (100/100 goals for both seeds; 200 recorded export action samples
+matched). At 400,115, Stage 1 retention fell to 89/100 for each seed and Stage 2
+achieved 70/100 and 69/100. At 500,085, Stage 1 fell further to 57/100 and 56/100.
+All completed failures were timeouts, with zero contacts. Of the latest 87
+Stage 1 timeouts, 79 waited for the whole 300-second episode; Stage 1 rejections
+were zero. The latest Stage 2 seed 101 is **partial**: 33 episodes, 15 goals,
+18 timeouts, zero contacts; seed 102 was not started. Its `passed: false` is not
+a completed 100-episode gate. Stage 2 remains unaccepted.
+
+The identity-checked runner received SIGTERM; all 14 recorded owned processes
+exited. The evaluator exit was -2, Editor exit 0 and forced shutdown false.
+State is `interrupted` / `KeyboardInterrupt()` at saved step 500,085, an intentional
+pause. Snapshot `ROS1/build/curriculum-check/paused-regression-20261221-173813.json`
+contains counts, checkpoint/model hashes, unchanged frozen-source validation,
+runner identity and shutdown report. Preserve accepted and regressed checkpoints
+and all partial evidence. No policy changes or new tests accompanied this pause.
+See [diagnosis](DEBUG.md); do not resume automatically. The independent i9 CPU
+benchmark is still running according to the user; remote outcome is unverified.
+
+**Memory-monitor repair and resume, 2026-12-21.** The initial full run stopped
+at saved step 51,593 when the original task-swap occupancy guard triggered.
+Trainer and Editor both exited normally; the checkpoint and failed attempt 000
+remain intact. Summed RSS stayed near 6.7 GiB for roughly ten minutes. During
+the final 30.51 s, host swap-out grew about 490 MiB while swap-in grew only
+3.2 MiB; these counters do not establish task-specific thrashing.
+
+The authorized repair replaces occupancy-based stopping with low available
+RAM plus active memory stalls, with a separate critical-RAM floor. It records
+PSI, available RAM, swap-in rates and per-process memory. Nine pressure tests
+passed in both pinned Python and Noetic; eight runner tests passed. Five Python
+3.8 parses, required typecheck (zero errors/warnings) and diff whitespace checks
+passed. No Unity or learning/sensing contract changed; prior unaffected controls
+are reused. Tests verify recovery, cold swap, sustained/critical pressure,
+missing PSI, archived monitoring revisions, rejection of non-monitor changes,
+saved optimizer continuation and the original chunk evaluation boundary.
+
+Monitoring revision 001 archives the old manifest/state and records checkpoint
+SHA-256 `57740e05482dd0bee451c3e2532a2873129dea1f796c156c16e83d6caa5117a3`.
+The runner resumed at 11:17 local time as PID 46642 in `attempt-001-stage-1`,
+from step 51,593 toward 100,000. This is historical: Stage 1 later passed and the run is now paused as above;
+these chunk measurements do not establish long-term memory stability. See
+[diagnosis and repair](DEBUG.md) and [operating thresholds](operations.md#curriculum-training).
+
+**Chat-switch snapshot, 2026-12-21 11:31 +07.** Attempt 001 completed its requested
+100k training boundary at saved step **100,018**. Trainer/Editor exits were both
+zero and no forced shutdown occurred. The resumed chunk took 638.17 wall seconds;
+peak summed RSS was 6.72 GiB, sampled task swap stayed below 1 MiB and sampled
+compute VRAM peaked at 184 MiB. Its immutable `train/run.json` and resource trace
+remain under `attempt-001-stage-1`. This establishes a successful resumed chunk,
+not indefinite memory stability or policy quality.
+
+At the historical 11:31 snapshot, runner 46642 was evaluating Stage 1, seed 101.
+At that snapshot the
+partial evaluation contained 8 episodes: 0 goals, 0 contacts and 8 timeouts.
+No complete 100-episode seed pair or stage was accepted then. Evaluation/model traces
+and `chat-switch-snapshot.json` retain the exact state and checksums; read live
+logs before treating this changing count as current. The handoff includes
+process identity, safe resume details and the interrupted-evaluation caveat.
+This documentation-only update reused valid checks and did not rerun training
+or tests, alter source files, commit changes or restart the job.
+
+**Implementation.** Six seeded stages introduce open navigation, scattered
+clutter, complex layouts, one mover, three movers and mixed traffic/layouts.
+Training retains earlier stages in 20% of episodes; evaluation pins one stage.
+The runner saves the contract/config/seeds, source hashes and content snapshots,
+optimizer checkpoints, exports, metrics and resource traces in fresh directories.
+Each 100k-step chunk is followed by two 100-episode evaluations on seeds 101/102
+for the current and every earlier stage. Stage targets and zero-contact gates
+must all pass before checkpoint reload/export parity and advancement. A failed
+cap records `cap_failed`; errors and sustained harmful memory pressure stop
+the experiment.
+The legacy evaluator would classify contact/normal timeout as goals, so dynamic
+launches must use the new evaluator's explicit Unity terminal metrics.
+
+**New checks.** Unity 6000.6.0f1 compiled the isolated final C# and completed
+18,867 curriculum assertions (`fixtures-01.json`/`.log`): deterministic stage
+selection, pinned evaluation, 20% rehearsal, earlier-stage coverage, reachable
+layouts, one/three-mover counts and repeated arena resets. The 37 existing
+controls also passed (`dynamic-regression-01.json`/`.log`); their traffic replay
+matches the prior checkpoint. The real communicator contact control, with
+stage 6 and the swap guard enabled, replayed seed 2 twice at decision 14 with
+ContactRate=1. Its full result equals Checkpoint 4's `agent-replay-02.json`,
+including all tensor hashes and terminal reward.
+
+Sixteen buffered Python tests passed in the pinned CPython 3.10.12 environment:
+five gate tests, five runner/preflight tests and six existing pilot adapter
+tests. They cover threshold boundaries, contact rejection, missing/duplicate/
+wrong-seed evidence, invalid metrics, matching model hashes, earlier-stage
+retention evaluation, scratch initialization, resumed weights, interrupted
+checkpoint recovery, failed-cap stopping, source-change refusal and legacy
+dynamic-evaluator refusal. The first adapter invocation lacked PYTHONPATH and
+failed import before executing its cases; the corrected command passed.
+Seven final Python files parse with 3.8 grammar; `git diff --check` passes.
+The final isolated C#/new metadata/warehouse scene match source bytes; deployed
+Round 6 hashes and original staged design blobs are unchanged.
+
+**Real trainer/evaluator controls.** `smoke-train-01` started `cp5-smoke-01`
+from random weights (`init_path=None`), requested 2,048 steps and saved at
+2,112. `smoke-resume-01` explicitly resumed at 2,112 and saved at 4,160 after a
+4,096 limit. The overshoot is retained, not rounded down. Both trainer and
+Editor exited normally without forced shutdown. `smoke-eval-launch-01` evaluated
+the first export on two stage-1 episodes: both waited throughout and timed out
+at 300.014 simulation seconds, with zero contact/rejection and no goals. The
+evaluator correctly returned `passed=false`; this is not a quality success or
+a complete stage gate. Actual action traces, observation hashes and four sample
+tensors are retained. `smoke-export-01` reloads the 2,112 checkpoint and verifies
+two byte-identical exports matching all four samples (turn tolerance 1e-6 and
+exact discrete actions), SHA-256
+`f734b1651bb9f19d3a9d8532fd4a2fe650dec2c8a0ca8dac58d68c11ac29bad9`.
+
+The first GPU control sampled 6.99 GiB summed RSS, 182 MiB compute VRAM and zero
+task swap. Evaluation sampled 2.72 GiB task swap and 3.91 GiB host swap-out;
+host-wide activity is not attributable exclusively to this task. Resume sampled
+less than 1 MiB task swap. These short runs do not establish memory stability.
+The initial curriculum launcher used a 512 MiB/30 s swap-occupancy stop.
+It subsequently triggered during the full run and was replaced by the
+pressure guard described above; original attempt records are retained.
+Warm training spans were approximately 60–75 agent steps/s; all proposed caps
+sum to 13.5 million steps, roughly 50–63 training hours at those rates, excluding
+evaluations. Actual later-stage costs and passing step counts are unknown.
+
+**Active experiment.** `ROS1/build/curriculum-results/cp5-20261221-01` started
+fresh at 10:51 local time on 2026-12-21 with the recorded defaults. It is separate
+from smoke results and has no initialization model. The original runner owned PID 18664 and later stopped. The resumed runner
+owns PID 46642; use its recorded process-start identity before signaling. Inspect `state.json`
+and the latest trainer/evaluator logs for current progress. No 100-episode stage
+pair has passed at this documentation update. All attempted runs are retained
+under this root and `ROS1/build/curriculum-check/`.
+
+**Noetic retry and limits.** The initial required Noetic unittest and
+`bash ROS1/scripts/run_typecheck.sh` attempts failed before execution because
+`newuidmap` could not set capabilities for the configured Distrobox namespace.
+After the user started the container, the retry passed 11 buffered tests
+(`test_ppo_curriculum`: 5; `test_ppo_pilot_policy`: 6). The wrapper verified
+`/usr/bin/python3` with NumPy 1.17.4, and the required typecheck passed with
+zero errors and warnings. The environment blocker is resolved. The focused
+self-review checked default random-call order, current-only observations,
+explicit outcome handling, seed/reset selection, cap/retention gates, resumed
+optimizer state, process ownership and final diff. Stage acceptance, long-run
+memory stability, learned-policy improvement and warehouse comparison remain
+open. No coupled warehouse trial or promotion occurred; the prior native
+allocation warning is unchanged.
+
+
+<a id="cp5-reward-experiment"></a>
+
+### Revised reward experiment preparation — 2026-12-21
+
+Implemented the [planned combined reward comparison](PLAN.md#stage-2-reward-experiment)
+with explicit `baseline` and `stage2_reward_v1` schedules. Baseline remains the
+default. No observations, actions, waiting costs, safety limits, rehearsal ratio,
+stage gates or deployed models changed. Experimental rejection costs simulation
+time, not a count of physics ticks; terminal rewards are applied once per reset.
+
+`ROS1/build/reward-experiment-check/unity` is a fresh isolated copy. Unity
+6000.6.0f1 compiled it and `DynamicScenarioVerification.Run` passed **63
+assertions**, including both reward schedules, one second of blocked movement,
+equal Move/Wait elapsed cost, no repeated loop progress, terminal idempotence,
+wait-versus-detour ordering and the existing seeded layout/traffic/contact checks.
+Evidence: `dynamic-controls.json` and `dynamic-controls-retry.log` under
+`ROS1/build/reward-experiment-check/`. No compiler errors; existing obsolete API
+warnings in `DynamicForkliftSetup` and `ColliderSurvey` remain.
+
+The real communicator stationary-contact replay also passed with the experimental
+schedule (`contact-replay.json`, `contact-replay-launch/run.json` under the same
+evidence root). Seed 2 replayed twice with identical observation hashes, contact
+at decision 14, ContactRate=1 and terminal reward −3.000400066 (−3 contact plus
+elapsed cost). The launcher invoked `check_scenarios.py`, not a trainer; evaluator
+and Editor exits were zero, with no forced shutdown. Command:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/headless.py scenario-check --project ROS1/build/reward-experiment-check/unity --output ROS1/build/reward-experiment-check/contact-replay-launch --pilot cnn --shared-grid 48 --arenas 1 --dynamic --reward-schedule stage2_reward_v1 --timeout 600 ROS1/build/reward-experiment-check/contact-replay.json
+```
+
+Preparation command (executed; starts no training):
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/run_curriculum.py --project ROS1/build/reward-experiment-check/unity --output ROS1/build/curriculum-results/cp5-reward-v1-20261221-01 --start-from-checkpoint ROS1/build/curriculum-results/cp5-20261221-01/attempt-003-stage-1/checkpoint.pt
+```
+
+The new run is `prepared`, Stage 2, step **300,056**, with no pending attempt or
+completed chunks. The parent checkpoint hash matched the pause record
+`b2b6c6f1c36d40ea0055f452fd58201eee6665ccee6519fe4bb3f8beac26e55a`.
+Strict loading checked policy, critic, Adam moments/settings and global step
+without an optimizer update. Both saved Stage 1 fixture sets passed: **400
+samples**, turns within 1e-6, exact branches, byte-identical repeated exports
+matching the accepted ONNX hash. Import/parity evidence is in the new run's
+`parent/`; `manifest.json` records parent/evidence hashes, sources, config,
+rewards, seeds 21/22 and targets 400,056/500,056.
+
+Seventeen buffered runner/preflight tests and five existing curriculum gate tests
+passed in the pinned Python environment. Controls cover rejected parent/output,
+prepare-only import, export failure, fixed seeds/targets, both-stage evaluation,
+interrupted evaluation recovery before further training, candidate integrity,
+failed gates, log preservation and the review stop even after an early pass.
+Five changed Python files parsed; required `bash ROS1/scripts/run_typecheck.sh`
+passed with **0 errors and 0 warnings**. The focused self-review checked the
+changed reward flow, full checkpoint import, interruption paths, fixed experiment
+boundaries and final diff. Initial sandbox launches could not reach local Unity
+licensing or the container runtime; permitted retries succeeded. One preparation
+invocation aborted during Torch import with a non-monotonic-clock assertion,
+before creating a run; the retry and both import parity checks succeeded.
+
+The original paused state and every checkpoint/export/deployed-model checksum
+in the pause snapshot were rechecked unchanged. Training has not started, the
+independent i9 benchmark was untouched, and no coupled ROS/Unity warehouse trial
+or policy-quality evaluation was run. Checkpoint 5 acceptance remains open.
+
+
+**Authorized experiment launch — 2026-12-21 20:03 +07.** The user subsequently
+authorized the prepared two-chunk run. The runner started with its exact saved
+sources and imported checkpoint, using the isolated project above. Identity,
+process-start timestamp and command are in
+`cp5-reward-v1-20261221-01/authorized-resume-001.json`; the first attempt is
+`attempt-000-stage-2`, training seed 21, target 400,056. Unity connected and the
+trainer logged `Resuming training from step 300056` without module-loading
+failures, then reached its first summary at step 305,000 (108.851 s after launch).
+The owned trainer used the GPU; selected seed/reward settings and process
+identities are recorded in `startup-processes.json`. Startup warned that the new run has no ML-Agents training-status file;
+that file tracks lesson/checkpoint/self-play metadata, while policy/optimizer
+and global step come from the imported checkpoint. This config uses the external
+stage controller and no built-in lessons or self-play. No old-run status file
+was copied, preserving separate run history. The runner will evaluate both stages
+and then train seed 22 to 500,056, stopping before Stage 3. No new gate results
+are available yet. Read live state and logs for current progress; the preparation
+paragraphs above record the earlier pre-training verification state.
+
 
 ## PPO dynamic Move/Wait Checkpoint 4
 

@@ -9,8 +9,10 @@ collision observations and package mechanics. Unity never supplies a route.
 
 The supported scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 The current workflow starts with a package physically attached by fixture setup
-and performs loaded A-to-B navigation. The yard includes an approach-triggered
-forklift: it crosses 10 m at 1.5 m/s, holds for 5 seconds and returns once per course reset.
+and performs loaded A-to-B navigation. The extended yard includes two
+approach-triggered forklifts: one crosses 10 m at 1.5 m/s, holds for 5 seconds
+and returns; the second travels 19 m toward Warehouse A at 1.5 m/s and parks
+until course reset.
 See [traffic behavior and setup](docs/operations.md#warehouse-forklift).
 All four modes share a constant-speed executor that can turn at any horizontal
 angle. A* and D* Lite search eight
@@ -43,6 +45,14 @@ The heuristic extends clear legs along the goal bearing up to 4 m, bounded by th
 and current loaded clearance. Its 0.25 m probe increment remains the lateral
 bypass step, so opening detection still uses short decisions. All four modes use
 the same movement publisher and fresh loaded clearance checks.
+
+Checkpoint 5 adds [staged curriculum training](docs/operations.md#curriculum-training)
+with seeded outcome gates and checkpoint/export records. The current run is
+paused after retention regression; see [handoff](docs/HANDOFF.md). Round 6
+remains deployed. The
+[revised reward experiment](docs/PLAN.md#stage-2-reward-experiment) has an explicit
+checkpoint import that prepares a separate run without training; its two Stage 2
+chunks require a later authorized resume and stop for review before Stage 3.
 
 ## Setup and commands
 
@@ -198,12 +208,19 @@ check there. A later [diagnostics run](docs/verification.md#checkpoints-10-to-12
 also recorded D* Lite command starvation at 0.6 m/s. These samples do not
 establish reliability. PPO circled Warehouse B at 2 m/s. Speeds above
 0.6 m/s are experimental for this model.
+On the extended two-forklift course, the refill/reporting repair passed three
+fresh Round 6 trials at **1.2 m/s** in 107–109 seconds. Use that tested speed for
+demo rehearsal; 1.6 and 2.0 m/s contacted the moving second forklift. These
+headless results do not establish general dynamic safety or visible-Editor
+repeatability. See [diagnosis and all attempts](docs/round6-highspeed-diagnosis.md).
 All modes turn without braking between connected level segments. Vertical
 movement requires a separate chain. If approved movement runs out, Unity
 holds position until ROS confirms STOP and restarts from the measured pose.
 Route planning now runs in one bounded worker. The movement owner continues
 checking the existing route and wakes on useful feedback to refill promptly;
 status remains capped at 50 Hz. Safety budgets and STOP/restart rules are unchanged.
+Refill pieces shorten to the remaining queue allowance so coordinate rounding
+does not withhold an otherwise valid continuation at the 0.24 m boundary.
 See [planning and movement](docs/architecture.md#planning-and-movement) and the
 [starvation repair verification](docs/verification.md#command-starvation-repair).
 Use matching ROS and Unity sources. Older executors report

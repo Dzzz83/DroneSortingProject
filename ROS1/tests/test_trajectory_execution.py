@@ -1,6 +1,7 @@
 """Unity execution protocol decisions with explicit clocks and no ROS transport."""
 
 import json
+import math
 import unittest
 
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
@@ -128,6 +129,20 @@ class TrajectoryExecutionTests(unittest.TestCase):
         with self.assertRaises(InsufficientTrajectoryTime):
             self.execution.prepare_movement(
                 (.1, 0, 3), (0, 0, 3), (.15, 0, 3), 1, 100.2, PathApproval(100, 100, 1))
+
+    def test_available_lead_uses_recorded_float32_pose_and_all_bends(self):
+        physical = (44.312904357910156, 109.88540649414062, 2.8)
+        bend = (44.35307430020944, 109.95459106511065, 2.8)
+        tip = (44.39324519900196, 110.02377414750947, 2.8)
+        self.execution.status = dict(sequence=1205, queued_segments=2)
+        self.execution.steering_queue = [(1204, bend, 100.2), (1205, tip, 100.2)]
+        available = self.execution.available_lead(physical, tip)
+        self.assertLess(available, .08)
+        self.assertGreater(available, .07999)
+        self.assertAlmostEqual(available + math.dist(physical, bend) + math.dist(bend, tip), .24)
+        # A folded queue cannot use the shorter direct distance to its tip.
+        self.execution.steering_queue[0] = (1204, (44.5, 110., 2.8), 100.2)
+        self.assertEqual(self.execution.available_lead(physical, tip), 0.)
 
     def test_approval_from_previous_run_cannot_reset_execution_backwards(self):
         self.execution.reset(2)

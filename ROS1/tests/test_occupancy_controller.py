@@ -1,5 +1,6 @@
 """Transport-boundary checks for the sole occupancy movement owner."""
 import json
+import math
 import threading
 import time
 import unittest
@@ -40,6 +41,33 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertEqual(packet['start']['z'], packet['end']['z'])
         self.assertGreater(packet['end']['y'], packet['start']['y'])
         self.assertLessEqual(packet['expires_ms'] - packet['issued_ms'], 200)
+
+    def test_refill_fits_remaining_lead_instead_of_dropping_a_full_piece(self):
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        self.node.speed = 2.
+        self.node.command = (4., 4.160000807, 3.)
+        self.node.route = (self.node.command, self.node.goal)
+        sequence = self.node.execution.stream.sequence
+        self.node.execution.steering_queue = [
+            (sequence - 1, (4., 4.08, 3.), 100.2),
+            (sequence, self.node.command, 100.2)]
+        self.node.execution.status.update(sequence=sequence, queued_segments=2, stopped=False,
+                                          position=dict(x=4., y=4., z=3.))
+        self.node.publisher.reset_mock()
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        packets = [json.loads(call.args[0].data)
+                   for call in self.node.publisher.publish.call_args_list]
+        self.assertEqual(len(packets), 1)
+        packet = packets[0]
+        self.assertFalse(packet['stop'])
+        length = math.dist(tuple(packet['start'][a] for a in 'xyz'),
+                           tuple(packet['end'][a] for a in 'xyz'))
+        self.assertGreater(length, .07999)
+        self.assertLess(length, .08)
+        self.assertLessEqual(.160000807 + length, .24 + 1e-9)
+        # Without newer feedback, the same update must not keep adding pieces.
+        self.assertEqual(self.node.update(100.), 'waiting_for_queue')
+        self.assertEqual(self.node.publisher.publish.call_count, 1)
 
     def test_slow_planner_allows_feedback_refill_and_stop(self):
         entered, release = threading.Event(), threading.Event()

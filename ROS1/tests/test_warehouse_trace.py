@@ -3,13 +3,13 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from verify_warehouse import analyze
+from verify_warehouse import analyze, recorded_destination
 
 
 class WarehouseTraceTests(unittest.TestCase):
     goal = (34., 119.5, 2.8)
 
-    def report(self, route=(), *, stop_at=(), dwell=2., **changes):
+    def report(self, route=(), *, stop_at=(), dwell=2., observations=(), **changes):
         samples = []
         for i, point in enumerate((*route, self.goal, self.goal)):
             stopped = i >= len(route) or i in stop_at
@@ -22,7 +22,37 @@ class WarehouseTraceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'trace.jsonl'
             path.write_text('\n'.join(map(json.dumps, samples)))
+            if observations:
+                path.with_name('observations.jsonl').write_text(
+                    '\n'.join(json.dumps(dict(kind='navigation', data=dict(goal=goal)))
+                              for goal in observations))
             return analyze(path)['accepted']
+
+    def test_recorded_destination_supports_extended_yard_and_rejects_wrong_arrival(self):
+        self.goal = (34., 143.5, 2.8)
+        self.assertTrue(self.report(observations=[self.goal]))
+        self.assertFalse(self.report(observations=[self.goal], position=dict(x=34., y=119.5, z=2.8)))
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.report(observations=[self.goal, (34., 119.5, 2.8)])
+        for goal in ([34., float('nan'), 2.8], [34., 143.5], [34., True, 2.8]):
+            with self.subTest(goal=goal), self.assertRaisesRegex(ValueError, 'Invalid recorded'):
+                self.report(observations=[goal])
+
+    def test_destination_must_match_the_physical_session_and_reset(self):
+        initial = dict(session='current', reset_sequence=2)
+        goal = [34., 143.5, 2.8]
+        rows = [dict(kind='navigation', data=dict(goal=goal, run=dict(
+            unity_session_id='other', reset_sequence=2)))]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'physical.jsonl'
+            observations = path.with_name('observations.jsonl')
+            observations.write_text('\n'.join(map(json.dumps, rows)))
+            with self.assertRaisesRegex(ValueError, 'another run'):
+                recorded_destination(path, initial)
+            rows.append(dict(kind='navigation', data=dict(goal=goal, run=dict(
+                unity_session_id='current', reset_sequence=2))))
+            observations.write_text('\n'.join(map(json.dumps, rows)))
+            self.assertEqual(recorded_destination(path, initial), tuple(goal))
 
     def test_confirmed_goal_requires_clear_contact_load_and_queue(self):
         self.assertTrue(self.report())

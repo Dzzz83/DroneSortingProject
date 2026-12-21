@@ -4,9 +4,11 @@
 [completed command-starvation repair](#prevent-command-starvation-during-loaded-navigation)
 remains below for reference. Its movement guarantees still apply.
 
-Chat-switch continuation: Checkpoint 4 is verified with seeded dynamic training
-and coupled Move/Wait acceptance. Resume at Checkpoint 5 after reading
-[HANDOFF](HANDOFF.md). Round 6 remains deployed; candidate quality is unverified.
+**Active work: [Checkpoint 5](#ppo-5).** The revised reward experiment is
+implemented and running with user authorization in a separate Stage 2 run from
+the accepted Stage 1 checkpoint; see [implementation evidence](verification.md#cp5-reward-experiment).
+Keep the [original experiment](HANDOFF.md) paused at 500,085 steps.
+Round 6 remains deployed. No training starts automatically.
 
 ## Goal and scope
 
@@ -35,7 +37,7 @@ arrive, then fine-tune from a compatible checkpoint if necessary.
 | [2. Training and inference pilot](#ppo-2) | Verified | `1dc6547` |
 | [3. Shared sensing and grid selection](#ppo-3) | Verified | `fae4a0c` |
 | [4. Dynamic scenarios and Move/Wait](#ppo-4) | Verified | `fb0495f` |
-| [5. Curriculum training](#ppo-5) | Not started | — |
+| [5. Curriculum training](#ppo-5) | Blocked by retention loss. Reward experiment running | — |
 | [6. Comparison and deployment decision](#ppo-6) | Not started | — |
 
 Work in order. Resume at the first unverified checkpoint after reading the
@@ -219,12 +221,91 @@ No long training or candidate promotion occurred.
 
 <a id="ppo-5"></a>
 
-## Checkpoint 5. Train from scratch and iterate
+## Checkpoint 5. Curriculum training and retention
 
-- [ ] Use new run directories and save the policy contract, trainer config,
+**2026-12-21 · Blocked: paused after retention regression.** Six stages, 20% earlier-stage rehearsal, seeded
+explicit-outcome evaluation, cap gates, retention checks and checkpoint/export
+parity are implemented. Acceptance remains open until every stage passes.
+After the container was started, 11 focused Noetic tests and the required
+typecheck passed; see [current evidence](verification.md#ppo-curriculum-checkpoint-5).
+Stage 1 passed both seeds at 300,056 steps. During Stage 2 training,
+Stage 1 success fell to 89%/89% at 400,115 and 57%/56% at 500,085.
+The user paused the run; the latest Stage 2 evaluation is incomplete (15 goals,
+18 timeouts, zero contacts across 33 episodes). Keep the independent i9
+throughput benchmark separate from policy evaluation.
+
+- [x] Use new run directories and save the policy contract, trainer config,
   seeds, checkpoints and metrics. Start from random weights. Resume across
   stages and retain earlier scenarios in the mix to detect forgetting.
-  These are proposed pilot thresholds and budgets, adjustable from evidence.
+- [x] [Diagnose the regression](DEBUG.md). Of 87 Stage 1 timeouts, 79 waited
+  throughout with a wall behind the drone and eight first waited near arrival.
+  All 311 reconstructed samples matched. Rejection costs dominated some
+  training rewards. Their causal role in the learned behavior remains open.
+
+### Stage 2 reward experiment
+
+**Question.** Can the candidate retain open-space navigation while learning
+static clutter? Test the reward changes together for performance. This
+comparison cannot attribute improvement to any one term.
+
+| Reward | Original | Proposed experiment |
+| --- | ---: | ---: |
+| Elapsed time, Move and Wait | −0.01/s | −0.01/s |
+| Reduction in best remaining route distance | +0.02/m | +0.05/m |
+| Additional cost while movement is rejected | −0.02/physics step (≈−1/s) | −0.05/s |
+| Goal | +1 | +2 |
+| Timeout | −1 | −2 |
+| Contact | −1 | −3 |
+
+1. [x] **Verify the reward calculation.** In an isolated Unity copy, make
+   the experimental schedule explicit in `MoveWaitEpisode` and record it in
+   the run manifest. Keep the original schedule available for existing runs.
+   Charge rejection by blocked simulation time (about −0.001 per 20 ms tick).
+   Extend `DynamicScenarioVerification` to check one second of blocked motion,
+   equal time cost for Move and Wait, no repeat credit for loops, terminal
+   rewards applied once and the existing wait-versus-detour cases. Compile
+   in Unity and check the seeded contact replay with the selected rewards.
+2. [x] **Prepare a separate run.** Add an explicit start-from-checkpoint path
+   to `Training/ppo_avoidance/run_curriculum.py`. Use the accepted
+   `attempt-003-stage-1/checkpoint.pt` in
+   `ROS1/build/curriculum-results/cp5-20261221-01/`. Verify its hash against
+   the [pause record](HANDOFF.md), restore weights, optimizer and step 300,056,
+   and verify export parity against saved Stage 1 fixtures before training.
+   Record parent identity, Stage 1 evidence, Stage 2 start step, frozen
+   sources, config and seeds under a new run ID. Never use plain `--resume`
+   on the original. Test wrong parent, existing output, interrupted evaluation,
+   seed selection and stop boundaries in `test_curriculum_runner.py`. Reuse
+   the [curriculum gates](operations.md#curriculum-training) and run the
+   [affected checks](#checks-during-implementation).
+3. [ ] **Run only after authorization.** Authorized and started 2026-12-21
+   at 20:03 +07 in `cp5-reward-v1-20261221-01`; results pending. Keep the architecture, observations,
+   Move/Wait availability, 20% rehearsal, trainer settings and safety checks
+   fixed. Match the original two 100k chunks and training seeds 21 and 22.
+   Evaluate both stages at the original targets of 400,056 and 500,056 steps.
+   Record actual steps. Keep Stage 2 fixed even if the first evaluation passes.
+   Preserve both candidates and stop for review before Stage 3 or more training.
+   On interruption or a failed integrity check, preserve the attempt and
+   resolve missing evidence before starting another chunk.
+4. [ ] **Compare and decide.** For each model and stage, run 100 episodes
+   each on seeds 101 and 102. Report per-seed goals, contacts, timeouts,
+   full-episode waits, waiting time, rejected physics steps and completion
+   times on matched successes. Compare with attempts 004 and 005 by seed and
+   episode. At 500k only 33 original Stage 2 episodes can be paired. Report
+   them separately from the new full evaluation. Inspect the 79 stalled
+   starts and eight near-goal cases for regressions.
+
+**Decision rule.** A candidate must meet both targets on each seed at the
+same checkpoint (Stage 1 ≥98/100, Stage 2 ≥95/100), with zero contacts,
+complete reports, matching model hashes and verified reload/export parity.
+Retain an earlier pass if the later candidate regresses and flag that loss
+for review. If neither passes, keep Stage 2 blocked and inspect failures
+before another experiment. Defer prolonged-wait penalties, directional
+features and action restrictions. Give no reward for movement alone.
+
+### Remaining curriculum
+
+Keep the original stage targets and caps. The experiment counts toward the
+Stage 2 budget. Passing it alone does not complete Checkpoint 5.
 
 | Stage | Success target | Maximum additional steps |
 | --- | ---: | ---: |
@@ -235,9 +316,9 @@ No long training or candidate promotion occurred.
 | Multiple movers | 85% | 3M |
 | Mixed traffic and layouts | 90% | 5M |
 
-- [ ] Start with two consecutive evaluations of 100 seeded episodes per
-  stage meeting the target with no observed contact. At the cap inspect
-  failures before advancing. Track outcomes by scenario, wait time,
+- [ ] For each stage and every earlier stage, require both 100-episode seed
+  sets to meet the target with no observed contact on the same model.
+  At the cap inspect failures before advancing. Track outcomes by scenario, wait time,
   safety interventions and completion time. Use warehouse failures freely
   to improve generated scenarios and retrain. Report the warehouse as a
   reusable development benchmark.

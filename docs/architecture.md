@@ -75,7 +75,7 @@ enclosed for the baseline planner. Both grid searches and local-goal selection u
 space only; the alternative heuristic uses fresh loaded corridors, latched side
 bypasses and bounded physical-progress recovery. All four feed the same clearance
 and trajectory owner; no route or survey waypoints come from Unity. The initial destination
-is ROS `(34,119.5,2.8)`; altitude alignment is its own axial leg.
+is ROS `(34,143.5,2.8)` on the extended yard; altitude alignment is its own axial leg.
 
 `MotionController` alone publishes `/drone/approved_trajectory` (`String` JSON).
 `TrajectoryExecution` owns matching STOP acknowledgement and restart. Commands
@@ -99,6 +99,9 @@ at 25 cm and eight pieces. Shorter approval windows can prevent refill.
 ROS subtracts queued count from the last received sequence to retire
 completed endpoints. Each new approval checks fresh local evidence from
 feedback through every unfinished and in-transit bend to the new endpoint.
+New pieces fit the remaining 0.24 m lead allowance, including all queued bends;
+the controller waits rather than emitting pieces of a micrometre or less when
+the allowance is exhausted. Execution independently rechecks the original cap.
 The path length includes all those legs. Cached routes grant no movement
 authority. PPO reads Unity `simulation_time` from trajectory feedback. The default
 decision period is 0.1 simulated seconds. Each action turns at most 12 degrees
@@ -281,6 +284,12 @@ simulation seconds. `LoadedTrainingContact` separates the physical loaded box
 and relative segment/AABB tests detect translating-proxy contact between
 decisions, including during Wait. The training fixture is a model of the load;
 physical warehouse checks use the actual attached package.
+The default `baseline` schedule preserves those rewards. Explicit
+`PPO_REWARD_SCHEDULE=stage2_reward_v1` keeps elapsed cost at −0.01/s, changes
+best-distance progress to +0.05/m and rejection to −0.05 per blocked simulation
+second, and pays +2/−2/−3 for goal/timeout/contact. `Finish` applies the terminal
+reward once per reset. The launcher explicitly selects the schedule for training
+and evaluation and records it, avoiding inherited environment selection.
 
 Planning status also reports cumulative `planning_metrics` for completed planner
 calls, including HOLD/FAILED outcomes. A monotonic wall clock times the full
@@ -333,3 +342,34 @@ The controller keeps the active route and checks outstanding motion against
 fresh occupancy. Confirmed STOP feedback clears that route. Each grid planner
 rebuilds the connectors and shortcuts from the measured position, including
 any rounding offset. D* Lite can still reuse costs for the same local goal.
+
+
+## Curriculum ownership
+
+`CurriculumScenario` selects one of six training stages. `AvoidanceArena` owns
+the seeded episode, static route field and stage-specific traffic count;
+`AvoidanceLayout` owns geometry. Earlier stages retain 20% of training episodes;
+evaluation pins an exact stage via `curriculum_stage`. Stage/seed/layout labels
+are training metadata only and never enter observations or live navigation.
+The shared Move/Wait sensor, action, reward and safety contracts above are
+unchanged. Without the curriculum flag, prior seeded dynamic and Round 6 layout
+random-call order remains unchanged.
+
+`run_curriculum.py` owns experiment state and sequential launcher calls.
+`headless.py` owns each trainer/evaluator and Editor pair. The evaluator consumes
+one arena's explicit terminal metrics, distinguishing contact and the 300-second
+timeout from arrival even though all call `EndEpisode`. Advancement requires
+two complete, distinct 100-episode seed sets with matching model hashes, the
+stage's success target and no contact, including retention checks on previous
+stages. Caps and errors stop advancement. A saved checkpoint reload/export
+check uses recorded evaluation observation/action samples before advancement.
+The revised Stage 2 experiment imports the entire identity-checked accepted
+checkpoint at 300,056 steps into a new run, strictly reloads policy/critic/Adam
+state and step, and checks both saved Stage 1 fixture sets before marking it
+prepared. Preparation launches no trainer. Its subsequent explicit resume uses
+seeds 21/22 and targets 400,056/500,056 while keeping Stage 2 fixed. It freezes
+each candidate, completes both stages' paired evaluations and verifies exports
+before another chunk. Interrupted evaluations retain their files and rerun missing
+sets under new paths before any further training. Both candidates are retained;
+the runner stops at `review_required` before Stage 3 regardless of gate results.
+See [operations](operations.md#curriculum-training) for commands and records.

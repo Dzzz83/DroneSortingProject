@@ -1,17 +1,87 @@
 # Handoff — PPO refactor and dynamic obstacle training
 
+## Round 6 demo preparation — 2026-12-21
+
+Pulled teammate `064ef12` by fast-forward on `feat/milestone2`: extended yard,
+second longitudinal forklift, Cargo C, matching maps and ROS destination
+`(34,143.5,2.8)`. This revision includes the authorized refill/reporting repair.
+It fits movement pieces to the remaining 0.24 m allowance and reads the recorded
+same-run destination for physical acceptance. Model and safety limits are unchanged.
+
+**Use 1.2 m/s for demo rehearsal.** Three fresh coupled headless Round 6 trials
+passed at that speed in 107.25, 108.44 and 107.97 seconds, with both forklifts
+active and zero contact, detachment, starvation or rejection. Separate 1.6 and
+2.0 m/s trials had zero starvation but failed when the second forklift hit the
+stopped drone. Those speeds are not recommended. Predictive avoidance/escape
+remains absent; rehearse in the visible Editor before presenting.
+
+The 167 focused Noetic tests, Python 3.8 parsing, required typecheck and Unity
+scene/compilation checks passed. Source/model/scene hashes match across all five
+post-fix trials and final sources. See [diagnosis, repair and all attempts](round6-highspeed-diagnosis.md).
+Preserve both evidence roots `ROS1/build/round6-highspeed-20261221-01/` and
+`ROS1/build/round6-demo-fix-20261221-01/`; disposable trial Unity copies are removed.
+The user requested publication to `feat/milestone2`, including the existing
+curriculum/reward experiment implementation and this demo repair. The separate
+staged design files remain excluded. This task did not stop or restart curriculum training or inspect
+the independent i9 benchmark. Read its live state before reporting progress;
+the earlier curriculum handoff below retains its original context.
+
+**Revised Checkpoint 5 reward experiment authorized and started — 2026-12-21 20:03 +07.**
+Four of six checkpoints remain verified. Checkpoint 5 is still blocked by the
+original retention regression; Round 6 remains deployed. See the
+[experiment plan](PLAN.md#stage-2-reward-experiment) and [verification](verification.md#cp5-reward-experiment).
+
+The separate run `ROS1/build/curriculum-results/cp5-reward-v1-20261221-01`
+started from **step 300,056**, Stage 2. Its first chunk uses seed 21 and target
+400,056 in `attempt-000-stage-2`. Its project
+is `ROS1/build/reward-experiment-check/unity`, a fresh isolated copy of the
+revised sources. The import rechecked the accepted parent SHA-256 from the pause
+record, copied the full checkpoint and saved Stage 1 evidence, strictly restored
+policy/critic/Adam state and global step, and matched all 400 saved action samples
+across seeds 101/102. Repeated exports were byte-identical to the accepted ONNX.
+The manifest records rewards, parent/evidence hashes, frozen sources, config,
+seeds 21/22 and targets 400,056/500,056. Preserve this project and run directory.
+
+Verification passed: 63 Unity controls, seeded communicator contact replay twice,
+17 runner/preflight tests, five curriculum gate tests, five Python parses and
+the required typecheck (zero errors/warnings). No new policy-quality result is
+available. Full evidence and the existing Unity warnings are recorded in
+[verification](verification.md#cp5-reward-experiment).
+
+**The user authorized the prepared two-chunk experiment. Keep the original run paused.**
+Runner identity and launch command are recorded in the new run’s
+`authorized-resume-001.json`; launch log is `authorized-resume-001.log`. Recorded
+PID is 638141 (check process-start identity before signaling). The trainer reached 305,000 steps in its first summary (108.851 s after launch).
+No new evaluation results are available yet; inspect live `state.json` and logs
+before reporting progress. State records the last saved chunk boundary, not
+every in-memory training step.
+The new runner stays in Stage 2 for both planned chunks,
+evaluates stages 1 and 2 with seeds 101/102 after each, retains both candidates,
+and stops at `review_required` before Stage 3 even if the first candidate passes.
+Explicit resume completes pending evaluation before any more training; interrupted
+sets remain preserved and missing sets restart under new paths. Do not interpret
+implementation checks as evidence of improved policy quality.
+
+The original run remains paused at 500,085 steps. Its state and all checkpoint,
+export and deployed-model hashes still match the pause snapshot. The independent
+i9 benchmark was not inspected, stopped or duplicated. Existing uncommitted and
+staged design changes are preserved; no commit or publication was requested.
+
 ## CPU benchmark publication — 2026-12-21
+
+Published as `4f18fec` on `origin/feat/milestone2` (push verified).
 
 The user requested an independent benchmark on an i9-13905H / 32 GB CachyOS
 machine with integrated Intel graphics. Follow [CPU benchmark](cpu-benchmark.md).
 Run only that fresh benchmark there; do not migrate or resume the laptop's
 curriculum. The benchmark copies its own Unity project and uses CPU explicitly.
 The publication includes the curriculum scenario/evaluator dependencies needed
-for the benchmark. Checkpoint 5 remains in progress, Round 6 remains deployed,
+for the benchmark. Checkpoint 5 is now blocked/paused, Round 6 remains deployed,
 and the full curriculum runner and local progress records are not part of this
-publication. The active laptop experiment is untouched. Preserve staged design
-files. Local checks passed as recorded in the benchmark guide; the i9 run is
-pending. Warehouse integration and teammate histories were already merged and
+publication. Benchmark preparation left the laptop experiment unchanged; the
+user subsequently paused it as recorded below. Preserve staged design files.
+Local checks passed as recorded in the benchmark guide; the i9 benchmark is
+running per user report, with results pending. Warehouse integration and teammate histories were already merged and
 pushed to `feat/milestone2` in `c029fa5`.
 
 ## Warehouse update — 2026-12-21
@@ -29,10 +99,106 @@ updated scene is **untested**. Round 6 remains deployed. Use the four launch
 commands in [README](../README.md#setup-and-commands) at 0.6 m/s; stop Play and
 the ROS launcher between algorithms. Start the saved scene fresh each time.
 
-The active curriculum isolated project and frozen sources remain unchanged.
-Detailed local training progress and runner changes remain uncommitted; the CPU
-benchmark publication includes only its required curriculum dependencies.
-Read live state on the laptop before reporting progress. Preserve staged design files.
+Scene integration was committed as `ba1cd0a` with the exact requested message
+"intergate the new unity scene into the code, hasn't tested yet." Both histories
+were then joined in merge `c029fa5` and pushed normally to
+`origin/feat/milestone2`; local and remote were synchronized when checked. The
+merge retained the integrated tree without changing source bytes. The earlier
+`codex/integrate-dynamic-warehouse` publication branch still exists at `ba1cd0a`.
+
+The user canceled the proposed 12-trial warehouse comparison. A later request
+adds an independent CPU benchmark for the i9-13905H / 32 GB machine; see
+[cpu-benchmark.md](cpu-benchmark.md). Publish its required curriculum dependencies
+without marking Checkpoint 5 complete. It starts from random weights and does
+not migrate, stop or edit this laptop's active experiment. Keep the staged design
+files out of the publication. The active training project and frozen hashes
+remain unchanged. The stopped experiment state and continuation constraints
+are recorded below.
+
+<a id="paused-experiment"></a>
+
+## Original experiment paused after regression — 2026-12-21 17:38 +07
+
+Read [diagnosis](DEBUG.md), [Checkpoint 5 plan](PLAN.md#ppo-5),
+[evidence](verification.md#ppo-curriculum-checkpoint-5) and
+[operations](operations.md#curriculum-training). The **independent i9 CPU benchmark
+is still running on the other machine, according to the user**. It was not
+inspected or stopped here. Wait for its measured results; do not launch another
+copy, reset its output, or treat throughput as candidate quality.
+
+### Stopped experiment and results
+
+Experiment: `ROS1/build/curriculum-results/cp5-20261221-01`.
+Saved checkpoint: **500,085 steps**, Stage 2, `attempt-005-stage-2`.
+`state.json` now records `status: interrupted` and `KeyboardInterrupt()` from
+the requested stop, not a spontaneous training crash. Identity-checked runner
+PID 46642 received SIGTERM; its owned launcher/evaluator/Unity cleaned up.
+All 14 recorded processes, including runner, were absent at the final check.
+Evaluator exit was -2 (interrupt), Editor exit 0, `forced_editor_shutdown: false`.
+Do not reuse the old PID for signaling; it can be recycled.
+
+| Checkpoint | Stage 1 seed 101 | Stage 1 seed 102 | Stage 2 seed 101 | Stage 2 seed 102 |
+| --- | --- | --- | --- | --- |
+| 300,056 | 100/100 goals | 100/100 goals | Not evaluated | Not evaluated |
+| 400,115 | 89/100 goals | 89/100 goals | 70/100 goals | 69/100 goals |
+| 500,085 | 57/100 goals | 56/100 goals | **Partial: 15/33 goals** | Not started |
+
+All recorded failures above were timeouts, with zero contacts. At 500,085,
+Stage 1 had 87 timeouts; **79 spent the entire 300 s waiting**, with zero
+rejections across those Stage 1 evaluations. The partial Stage 2 set has 18
+timeouts and zero contacts. Its `passed: false` does not make it a completed gate:
+only 33/100 episodes were collected before interruption.
+
+Stage 1 was accepted at 300,056 in `attempt-003-stage-1`; 200 recorded action
+samples matched and duplicate exports were byte-identical. That accepted
+checkpoint/export is preserved. Stage 2 has never passed. Targets remain
+Stage 1 >=98%, Stage 2 >=95%, zero contacts, both seeds. Later stages are untested.
+
+### Investigation completed after the pause
+
+The 79 full waits began with a boundary wall behind the drone. The other
+eight timeouts first switched to Wait 1.01–2.32 m from the goal. Substituting
+a clear restriction channel restored Move at all 87 sampled decisions.
+Rejection penalties dominated some training rewards. Their causal role remains
+unproven. The planned experiment tests the combined reward changes for performance.
+
+The isolated Play-mode evaluator timed out connecting. An Edit-mode reconstruction
+with Unity's actual fixed timestep matched all 311 sampled observation hashes
+and actions. Keep `ROS1/build/curriculum-check/late-wait-500085-verified.npz`.
+The disposable replay copy was removed. No training or new mission ran.
+
+### Durable evidence and workspace
+
+Pause snapshot with state, complete/partial counts, runner identity, shutdown
+report, frozen-source verification and checkpoint/model SHA-256 values:
+`ROS1/build/curriculum-check/paused-regression-20261221-173813.json`.
+Keep all attempts, action traces, fixtures, optimizer checkpoints, ONNX models,
+resource logs, source snapshots, monitor revision 001 and previous snapshots.
+The isolated project `ROS1/build/curriculum-check/unity` is preserved. Do not
+remove the original project's Unity lock. Deployed Round 6 copies retain SHA-256
+`efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
+Frozen experiment sources still match the manifest; no learning source changed
+for this pause. The monitoring repair is already applied; do not repeat
+`--revise-monitoring`. Its original false stop and repair remain in verification
+and operations. The unresolved Unity native-inference allocation warning and
+moving-obstacle safety limits remain open.
+
+Branch `feat/milestone2`, HEAD **4f18fec**, last pushed and synchronized with
+`origin/feat/milestone2` during benchmark publication. The scene histories were
+merged at `c029fa5`; scene integration and CPU benchmark dependencies are pushed.
+Remaining local curriculum runner, headless launcher/export changes and detailed
+progress docs are **uncommitted**, including untracked `run_curriculum.py` and
+`test_curriculum_runner.py`. Preserve staged `docs/DESIGN.md` and
+`docs/.impeccable/design-full.md`; exclude them from task commits.
+The updated diagnosis, experiment plan and handoff are local and uncommitted.
+
+Benchmark preparation passed 3 benchmark, 9 pressure and 5 gate controls,
+5 Python parses and required typecheck (0 errors/warnings). Published C# matched
+the previously compiled isolated sources; those Unity controls were reused.
+No tests were rerun for this documentation-only pause. No coupled ROS/Unity
+mission or new warehouse algorithm comparison was run. Keep the warehouse
+verification reports/snapshots; its disposable verification project was already
+removed. No cleanup of training evidence or other-machine output is requested.
 
 ## Completed Checkpoint 4 context — 2026-12-21
 

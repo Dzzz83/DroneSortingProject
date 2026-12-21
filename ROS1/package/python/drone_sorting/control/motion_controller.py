@@ -442,6 +442,15 @@ class MotionController:
             return self.hold(now, 'invalid_segment')
         # Three 40 ms pieces fit the execution budget, including at 2 m/s.
         distance = min(self.speed * .04, remaining)
+        available = self.execution.available_lead(physical, self.command)
+        if available < distance:
+            # Float32 feedback can put a nominally full piece just over the cap.
+            # Fit the piece instead of withholding it until another feedback frame.
+            if available <= 1e-6:
+                if not self.sweep_clear(physical, self.command):
+                    return self.hold(now, 'fresh_stopping_sweep_blocked')
+                return 'waiting_for_queue'
+            distance = available
         next_point = tuple(
             a + (b - a) * distance / remaining for a, b in zip(self.command, endpoint)
         )

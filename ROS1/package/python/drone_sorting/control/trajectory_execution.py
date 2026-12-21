@@ -170,6 +170,12 @@ class TrajectoryExecution:
             points.append(command)
         return points
 
+    def available_lead(self, physical, command):
+        """Remaining distance inside the existing cap, including every queued bend."""
+        path = self.steering_path(physical, command)
+        outstanding = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+        return max(0., self.MAX_LEAD - outstanding)
+
     def prepare_movement(self, command_position, reported_position, approved_position,
                          speed, now, approval: PathApproval, *, axial=False, steering=False, finish=False):
         """Build one message without extending its plan or observation deadline.
