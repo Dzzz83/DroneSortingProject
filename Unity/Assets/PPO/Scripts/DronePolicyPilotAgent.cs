@@ -14,7 +14,8 @@ namespace DroneSorting.PPO
         public IAvoidanceCourse course;
         public bool cnn;
         public AvoidanceArena dynamicArena;
-        private readonly MoveWaitEpisode episode = new MoveWaitEpisode();
+        private readonly MoveWaitEpisode episode = new MoveWaitEpisode(
+            System.Environment.GetEnvironmentVariable("PPO_REWARD_SCHEDULE") ?? "baseline");
         private bool freshDecision;
         private double lastObservationTime;
         private readonly TrailMemory memory = new TrailMemory();
@@ -125,7 +126,7 @@ namespace DroneSorting.PPO
             bool arrived = Vector3.Distance(transform.position, course.GoalPosition) <= 1f;
             if (!contact && !arrived && !episode.TimedOut) return;
             var outcome = contact ? AvoidanceOutcome.Contact : arrived ? AvoidanceOutcome.Goal : AvoidanceOutcome.Timeout;
-            AddReward(MoveWaitEpisode.TerminalReward(outcome));
+            AddReward(episode.Finish(outcome));
             var stats = Academy.Instance.StatsRecorder;
             stats.Add("Avoidance/ElapsedSeconds", episode.Elapsed);
             stats.Add("Avoidance/WaitingSeconds", episode.WaitingSeconds);

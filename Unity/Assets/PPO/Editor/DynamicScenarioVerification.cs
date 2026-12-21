@@ -67,7 +67,10 @@ public static class DynamicScenarioVerification
         Require(episode.Rejections == 1, "unsafe rejection accounting");
         episode.Advance(261, 20, false);
         Require(episode.TimedOut, "bounded timeout");
-        float fastWait = SafeReward(25), longDetour = SafeReward(40), shortDetour = SafeReward(20), slowWait = SafeReward(30);
+        string schedule = Environment.GetEnvironmentVariable("PPO_REWARD_SCHEDULE") ?? "baseline";
+        VerifyRewards("baseline");
+        VerifyRewards("stage2_reward_v1");
+        float fastWait = SafeReward(25, schedule), longDetour = SafeReward(40, schedule), shortDetour = SafeReward(20, schedule), slowWait = SafeReward(30, schedule);
         Require(fastWait > longDetour, "waiting beats long detour");
         Require(shortDetour > slowWait, "short detour beats waiting");
         episode.Reset(20);
@@ -75,8 +78,8 @@ public static class DynamicScenarioVerification
         float firstLoop = loop;
         loop += episode.Advance(1, 15, false) + episode.Advance(1, 20, false);
         Require(loop < firstLoop, "loop cannot farm repeated progress");
-        Require(MoveWaitEpisode.TerminalReward(AvoidanceOutcome.Contact) < 0 &&
-            MoveWaitEpisode.TerminalReward(AvoidanceOutcome.Timeout) < 0, "failure penalties");
+        Require(new MoveWaitEpisode(schedule).Finish(AvoidanceOutcome.Contact) < 0 &&
+            new MoveWaitEpisode(schedule).Finish(AvoidanceOutcome.Timeout) < 0, "failure penalties");
         // Build real layout/route code without activating an Agent or communicator.
         root.SetActive(false);
         var arena = root.AddComponent<AvoidanceArena>();
@@ -123,11 +126,50 @@ public static class DynamicScenarioVerification
                     child.localScale.ToString("R") + child.rotation.ToString("R");
         return state;
     }
-    static float SafeReward(float seconds)
+    static float SafeReward(float seconds, string schedule)
     {
-        var episode = new MoveWaitEpisode();
+        var episode = new MoveWaitEpisode(schedule);
         episode.Reset(20);
-        return episode.Advance(seconds, 0, false) + MoveWaitEpisode.TerminalReward(AvoidanceOutcome.Goal);
+        return episode.Advance(seconds, 0, false) + episode.Finish(AvoidanceOutcome.Goal);
+    }
+    static void VerifyRewards(string schedule)
+    {
+        bool experimental = schedule == "stage2_reward_v1";
+        var waiting = new MoveWaitEpisode(schedule);
+        var moving = new MoveWaitEpisode(schedule);
+        var blocked = new MoveWaitEpisode(schedule);
+        waiting.Reset(20);
+        moving.Reset(20);
+        blocked.Reset(20);
+        moving.Choose(1);
+        float waitReward = 0f, moveReward = 0f, blockedReward = 0f;
+        for (int tick = 0; tick < 50; tick++)
+        {
+            waitReward += waiting.Advance(.02f, 20, false);
+            moveReward += moving.Advance(.02f, 20, false);
+            blockedReward += blocked.Advance(.02f, 20, true);
+        }
+        Require(Mathf.Abs(waitReward + .01f) < 1e-5f, schedule + " one second time cost");
+        Require(Mathf.Abs(waitReward - moveReward) < 1e-5f, schedule + " equal Move/Wait cost");
+        Require(Mathf.Abs(blockedReward - waitReward + (experimental ? .05f : 1f)) < 1e-5f,
+            schedule + " one second rejection cost");
+        var episode = new MoveWaitEpisode(schedule);
+        episode.Reset(20);
+        Require(Mathf.Abs(episode.Advance(1, 15, false) - (experimental ? .24f : .09f)) < 1e-5f,
+            schedule + " progress scale");
+        episode.Advance(1, 20, false);
+        Require(Mathf.Abs(episode.Advance(1, 15, false) + .01f) < 1e-5f, schedule + " no loop credit");
+        foreach (AvoidanceOutcome outcome in new[] { AvoidanceOutcome.Goal, AvoidanceOutcome.Timeout, AvoidanceOutcome.Contact })
+        {
+            episode.Reset(20);
+            float expected = !experimental ? (outcome == AvoidanceOutcome.Goal ? 1f : -1f)
+                : outcome == AvoidanceOutcome.Goal ? 2f : outcome == AvoidanceOutcome.Contact ? -3f : -2f;
+            Require(episode.Finish(outcome) == expected, schedule + " terminal " + outcome);
+            Require(episode.Finish(outcome) == 0f && episode.Advance(.02f, 0, true) == 0f,
+                schedule + " terminal applied once");
+        }
+        Require(SafeReward(25, schedule) > SafeReward(40, schedule), schedule + " wait versus long detour");
+        Require(SafeReward(20, schedule) > SafeReward(30, schedule), schedule + " short detour versus wait");
     }
     static void Require(bool valid, string name)
     {

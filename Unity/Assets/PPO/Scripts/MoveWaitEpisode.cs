@@ -8,7 +8,18 @@ namespace DroneSorting.PPO
     public sealed class MoveWaitEpisode
     {
         public const float TransitionSeconds = .08f, TimeoutSeconds = 300f;
-        public const float TimeCost = .01f, ProgressScale = .02f;
+        public const float TimeCost = .01f;
+        public string RewardSchedule { get; }
+        private bool finished;
+
+        public MoveWaitEpisode(string rewardSchedule = "baseline")
+        {
+            if (rewardSchedule != "baseline" && rewardSchedule != "stage2_reward_v1")
+                throw new System.ArgumentException("Unknown Move/Wait reward schedule", nameof(rewardSchedule));
+            RewardSchedule = rewardSchedule;
+        }
+
+        private bool Experimental => RewardSchedule == "stage2_reward_v1";
         public float Elapsed { get; private set; }
         public float WaitingSeconds { get; private set; }
         public int Rejections { get; private set; }
@@ -21,6 +32,7 @@ namespace DroneSorting.PPO
             Elapsed = WaitingSeconds = transitionRemaining = 0f;
             Rejections = Move = 0;
             BestRemaining = remaining;
+            finished = false;
         }
 
         public void Choose(int move)
@@ -36,6 +48,7 @@ namespace DroneSorting.PPO
         {
             if (!float.IsFinite(seconds) || seconds <= 0f || !float.IsFinite(remaining))
                 throw new System.ArgumentOutOfRangeException(nameof(seconds));
+            if (finished) return 0f;
             Elapsed += seconds;
             if (!CanMove) WaitingSeconds += seconds;
             transitionRemaining = Mathf.Max(0f, transitionRemaining - seconds);
@@ -44,10 +57,17 @@ namespace DroneSorting.PPO
             // the same progress twice; time costs apply even on terminal steps.
             float progress = Mathf.Max(0f, BestRemaining - remaining);
             BestRemaining = Mathf.Min(BestRemaining, remaining);
-            return ProgressScale * progress - TimeCost * seconds - (rejected ? .02f : 0f);
+            float rejectionCost = rejected ? (Experimental ? .05f * seconds : .02f) : 0f;
+            return (Experimental ? .05f : .02f) * progress - TimeCost * seconds - rejectionCost;
         }
 
         public bool TimedOut => Elapsed >= TimeoutSeconds;
-        public static float TerminalReward(AvoidanceOutcome outcome) => outcome == AvoidanceOutcome.Goal ? 1f : -1f;
+        public float Finish(AvoidanceOutcome outcome)
+        {
+            if (finished) return 0f;
+            finished = true;
+            if (!Experimental) return outcome == AvoidanceOutcome.Goal ? 1f : -1f;
+            return outcome == AvoidanceOutcome.Goal ? 2f : outcome == AvoidanceOutcome.Contact ? -3f : -2f;
+        }
     }
 }
