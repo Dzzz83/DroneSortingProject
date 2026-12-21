@@ -1,5 +1,66 @@
 # Handoff — PPO refactor and dynamic obstacle training
 
+## Continuation snapshot — 2026-12-21, about 21:15 +07
+
+The user is preparing a live demo for **2026-12-22** and wants fast, consistent
+Round 6 navigation. The agreed refill/reporting fixes and publication are complete.
+The subsequent Run Analysis scroll repair is local and uncommitted: live updates
+retain chart and event controls instead of replacing the panel. The user reported
+that the first attempt still jumped to the top. A follow-up browser inspection
+found cached old code (canvas parent `DIV`) while HTTP served the new renderer
+(canvas parent `SECTION`). Versioned workspace entry, analysis import and CSS URLs
+now force the updated module graph on refresh. Both focused Node suites passed,
+including renderer and asset-version checks. The live page loaded the new DOM after
+reload; the run had arrived by then. A separate simulated 2 Hz feed confirmed the
+new renderer, retained scroll at 887.2 px across updates 8–18 and preserved expanded
+events/focus. Earlier simulated browser evidence had used cached code and does not
+verify the repair. The user’s browser still needs confirmation. Refresh the analysis
+tab once (this starts a new browser observation window); ROS needs no restart.
+The user also requested plain dashboard wording. The follow-up removes the
+rolling-estimates subtitle, states the chart clock as time since opening the page,
+collapses the colour explanation under Chart key, and simplifies labels/messages
+across analysis, history, comparison and diagnostics. Asset URLs now use
+`wording-3`; the browser loaded the new wording and Chart key correctly. The two
+Node suites passed; source syntax and diff checks passed. These UI changes remain
+local and uncommitted.
+Do not automatically start predictive-avoidance work or more mission trials.
+Read the demo section below, [diagnosis/results](round6-highspeed-diagnosis.md),
+and [README demo settings](../README.md#status-and-limits) for that workflow. Read
+[Checkpoint 5](PLAN.md#ppo-5) only when continuing training work.
+
+**Published state:** branch `feat/milestone2`, HEAD and fetched upstream
+`aa831fe`, with the push independently verified against GitHub. Commits:
+`064ef12` teammate extended scene; `5fffe71` curriculum/reward experiment;
+`aa831fe` refill/reporting repair and project records. No additional merge was
+needed because the scene commit was already an ancestor. Both training paths
+remain in the repository; the deployed model is still Round 6. Only
+`docs/DESIGN.md` and `docs/.impeccable/design-full.md` remained staged and
+unpublished after the push. Preserve them. This compaction documentation update
+is local and uncommitted; no new publication was requested.
+
+**Training snapshot, read from files without controlling processes:** original
+`cp5-20261221-01` remains `interrupted` at 500,085. Separate authorized
+`cp5-reward-v1-20261221-01` is `evaluating`, Stage 2, step **400,082**, in
+`attempt-000-stage-2`, target 400,056. Its completed reports have:
+
+| Evaluation | Goals | Timeouts | Contacts |
+| --- | ---: | ---: | ---: |
+| Stage 1 seed 101 | 100/100 | 0 | 0 |
+| Stage 1 seed 102 | 100/100 | 0 | 0 |
+| Stage 2 seed 101 | 85/100 | 15 | 0 |
+
+Stage 2 seed 102 was still incomplete: the latest read contained 85 episodes,
+72 goals and 13 timeouts. Its count was advancing between reads. The first
+candidate already misses Stage 2's 95% requirement on seed 101. Do not promote it,
+mark Checkpoint 5 complete, or treat the partial seed set as a final gate.
+All these reports identify model SHA-256
+`fc7e97d857c6dead2222969bb44e62c1588995e04a371e6ef270163e660695e9`.
+The runner had zero completed chunks recorded; evaluation/export verification
+and the second authorized chunk may still be pending. Re-read live state before
+reporting progress or taking action. This update does not authorize any additional
+training beyond the existing two-chunk experiment and its `review_required` stop.
+Do not resume the original run or disturb the independent i9 benchmark.
+
 ## Round 6 demo preparation — 2026-12-21
 
 Pulled teammate `064ef12` by fast-forward on `feat/milestone2`: extended yard,
@@ -13,20 +74,25 @@ passed at that speed in 107.25, 108.44 and 107.97 seconds, with both forklifts
 active and zero contact, detachment, starvation or rejection. Separate 1.6 and
 2.0 m/s trials had zero starvation but failed when the second forklift hit the
 stopped drone. Those speeds are not recommended. Predictive avoidance/escape
-remains absent; rehearse in the visible Editor before presenting.
+remains absent; rehearse in the visible Editor before presenting. These results
+do not establish that every speed above 1.2 m/s fails: only one post-fix attempt
+each at 1.6 and 2.0 m/s was collected. Higher speed changes encounter timing and
+turning distance; the individual contributions were not isolated. Round 6's speed
+input saturates at 0.6 m/s and its steering encoder does not consume velocity.
 
 The 167 focused Noetic tests, Python 3.8 parsing, required typecheck and Unity
 scene/compilation checks passed. Source/model/scene hashes match across all five
 post-fix trials and final sources. See [diagnosis, repair and all attempts](round6-highspeed-diagnosis.md).
 Preserve both evidence roots `ROS1/build/round6-highspeed-20261221-01/` and
 `ROS1/build/round6-demo-fix-20261221-01/`; disposable trial Unity copies are removed.
-The user requested publication to `feat/milestone2`, including the existing
-curriculum/reward experiment implementation and this demo repair. The separate
-staged design files remain excluded. This task did not stop or restart curriculum training or inspect
-the independent i9 benchmark. Read its live state before reporting progress;
+Publication to `feat/milestone2` completed as `5fffe71` and `aa831fe`, including
+the existing curriculum/reward experiment implementation and this demo repair.
+The separate staged design files remain excluded. This task did not stop or
+restart curriculum training or inspect the independent i9 benchmark. Read its live state before reporting progress;
 the earlier curriculum handoff below retains its original context.
 
-**Revised Checkpoint 5 reward experiment authorized and started — 2026-12-21 20:03 +07.**
+## Earlier reward experiment launch record — 2026-12-21 20:03 +07
+
 Four of six checkpoints remain verified. Checkpoint 5 is still blocked by the
 original retention regression; Round 6 remains deployed. See the
 [experiment plan](PLAN.md#stage-2-reward-experiment) and [verification](verification.md#cp5-reward-experiment).
@@ -44,15 +110,15 @@ seeds 21/22 and targets 400,056/500,056. Preserve this project and run directory
 
 Verification passed: 63 Unity controls, seeded communicator contact replay twice,
 17 runner/preflight tests, five curriculum gate tests, five Python parses and
-the required typecheck (zero errors/warnings). No new policy-quality result is
-available. Full evidence and the existing Unity warnings are recorded in
+the required typecheck (zero errors/warnings). No new policy-quality result was
+available at launch. Full evidence and the existing Unity warnings are recorded in
 [verification](verification.md#cp5-reward-experiment).
 
 **The user authorized the prepared two-chunk experiment. Keep the original run paused.**
 Runner identity and launch command are recorded in the new run’s
 `authorized-resume-001.json`; launch log is `authorized-resume-001.log`. Recorded
 PID is 638141 (check process-start identity before signaling). The trainer reached 305,000 steps in its first summary (108.851 s after launch).
-No new evaluation results are available yet; inspect live `state.json` and logs
+At launch no new evaluation results were available; inspect live `state.json` and logs
 before reporting progress. State records the last saved chunk boundary, not
 every in-memory training step.
 The new runner stays in Stage 2 for both planned chunks,
@@ -64,8 +130,8 @@ implementation checks as evidence of improved policy quality.
 
 The original run remains paused at 500,085 steps. Its state and all checkpoint,
 export and deployed-model hashes still match the pause snapshot. The independent
-i9 benchmark was not inspected, stopped or duplicated. Existing uncommitted and
-staged design changes are preserved; no commit or publication was requested.
+i9 benchmark was not inspected, stopped or duplicated. This launch record predates
+the publication recorded above; staged design changes remain preserved.
 
 ## CPU benchmark publication — 2026-12-21
 

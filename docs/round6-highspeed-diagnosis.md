@@ -6,6 +6,9 @@ Initial diagnosis, followed by an authorized refill/reporting repair, 2026-12-21
 Run deployed Round 6 on teammate commit `064ef12` and inspect the outcome.
 The model and safety limits remain unchanged. The separate curriculum trainer
 remains independent of this work.
+Published on `feat/milestone2`: training tools `5fffe71` and the repair/reporting
+changes `aa831fe`, both after teammate scene `064ef12`. The Round 6 model weights
+and the original Round 6 training path remain present and unchanged by this repair.
 
 ## Reproduction
 
@@ -75,6 +78,10 @@ obstacle velocity. These are confirmed implementation limits, not demonstrated
 causes of the original queue failure. The later contacts show that stopping on
 current clearance alone does not protect against a moving obstacle hitting the
 stopped drone. Three successful runs do not establish safety across traffic timings.
+The observations also do not prove a sharp failure threshold above 1.2 m/s:
+1.6 and 2.0 m/s each have one failed post-fix attempt, and intermediate speeds
+were not tested. Higher speed changes encounter timing and turning distance;
+their individual causal contributions have not been isolated.
 
 ## Repair and continuation
 

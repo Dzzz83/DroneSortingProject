@@ -1,8 +1,8 @@
 import {$, guard, link} from './ui.js';
-import {historyPage, savedRun} from './history.js';
-import {comparison} from './comparison.js';
-import {liveAnalysis} from './analysis.js';
-import {diagnostics} from './diagnostics.js';
+import {historyPage, savedRun} from './history.js?v=wording-3';
+import {comparison} from './comparison.js?v=wording-3';
+import {liveAnalysis} from './analysis.js?v=wording-3';
+import {diagnostics} from './diagnostics.js?v=wording-3';
 
 const params = new URLSearchParams(location.search);
 const saved = params.get('id');
@@ -17,18 +17,18 @@ const active = document.querySelector(`nav a[href="${location.pathname}"]`);
 active.setAttribute('aria-current', 'page');
 $('title').textContent = active.textContent;
 document.title = active.textContent + ' · Drone Sorting';
-$('source').textContent = offline ? 'Local archive' : 'Live observer';
+$('source').textContent = offline ? 'Saved runs' : 'Live data';
 if (offline) {
   for (const path of ['/live', '/diagnostics', '/analysis']) {
     document.querySelector(`nav a[href="${path}"]`).port = '10002';
   }
 }
 if (!offline && needsHistory) {
-  $('content').append('Start the local history service from the configured history shell.',
+  $('content').append('To view saved runs, start the history server with this command:',
     Object.assign(document.createElement('pre'), {textContent: 'PYTHONPATH=ROS1/package/python ROS1/build/history-env/bin/python ROS1/tools/dashboard_history.py'}),
-    link('Open local ' + active.textContent, 'http://127.0.0.1:10003' + location.pathname + location.search));
+    link('Open ' + active.textContent, 'http://127.0.0.1:10003' + location.pathname + location.search));
 } else if (offline && !needsHistory) {
-  $('content').append(link('Open live observer', 'http://127.0.0.1:10002' + location.pathname));
+  $('content').append(link('Open live dashboard', 'http://127.0.0.1:10002' + location.pathname));
 } else {
   guard(pages[location.pathname])();
 }

@@ -1,9 +1,9 @@
 import {$, api, details, element, fmt, guard, planners, plannerOptions, save, table} from './ui.js';
 
 const metrics = [
-  ['elapsed_s', 'Completion by target speed (s)'],
+  ['elapsed_s', 'Completion time at target speed (s)'],
   ['planning_total_seconds', 'Total planning time (s)'],
-  ['distance_m', 'Travelled distance (m)'],
+  ['distance_m', 'Distance travelled (m)'],
 ];
 function label(group) {
   return planners[group.algorithm] + ' · ' + group.speed + ' m/s';
@@ -32,13 +32,13 @@ function show(result, versions) {
   }
   const keys = Object.keys(result[0].conditions);
   const differing = keys.filter(key => new Set(result.map(r => JSON.stringify(r.conditions[key]))).size > 1);
-  if (differing.length) target.append(element('p', 'Separate groups · differing ' + differing.join(', ') + '.'));
+  if (differing.length) target.append(element('p', 'Runs are grouped separately because these settings differ: ' + differing.join(', ') + '.'));
   if (result.some(r => r.conditions.dirty)) target.append(element('p',
-    'Local changes recorded. Equal Git revisions cannot establish identical code.'));
+    'These runs include uncommitted changes, so the same Git revision may contain different code.'));
   if (versions && differing.includes('head')) {
     const rows = result.flatMap(r => r.groups.map(g => [r.conditions.head, label(g),
       g.successes + '/' + g.attempts, ...metrics.map(([k]) => fmt(g.metrics[k].mean,3))]));
-    target.append(element('h2','Version comparison · conditions remain separate'),
+    target.append(element('h2','Compare versions (grouped by test settings)'),
       table(['Revision','Planner','Passed','Time (s)','Planning (s)','Distance (m)'], rows));
   }
   for (const {conditions:c,groups,attempts,source,highest_common_m_s:common} of result) {
@@ -50,19 +50,19 @@ function show(result, versions) {
     const missing = Object.keys(planners).filter(key => !groups.some(g => g.algorithm === key));
     if (missing.length) panel.append(element('p', 'No runs for ' + missing.map(k => planners[k]).join(', ')));
     if (source && !missing.length && new Set(groups.map(g => g.speed)).size > 1) {
-      panel.append(element('p', 'Speed targets shown separately. Highest shared all-pass target in selection · ' +
+      panel.append(element('p', 'Speeds are compared separately. Highest speed where every planner passed all selected runs: ' +
         (common == null ? 'none' : common + ' m/s')));
     }
     const expired = attempts.filter(r => r.expired).length;
     const partial = attempts.filter(r => r.partial).length;
-    panel.append(element('p', (source ? 'Report verdicts' : 'Physical outcomes only · speed acceptance unavailable') +
-      ' · Successful runs contribute to means. ' + (source ? '' : expired + ' expired graphs · ' + partial + ' partial records.')));
+    panel.append(element('p', (source ? 'Benchmark results' : 'Flight results only; speed was not checked') +
+      ' · Averages use successful runs only. ' + (source ? '' : expired + ' runs without saved charts · ' + partial + ' runs with missing data.')));
     const rows = groups.map(g => [label(g), g.successes + '/' + g.attempts,
       g.outcomes.failed || 0, g.outcomes.timeout || 0, g.outcomes.incomplete || 0, g.planned - g.attempts,
       ...['elapsed_s','planning_total_seconds','distance_m','stationary_s','significant_turns'].map(k =>
         fmt(g.metrics[k].mean,3) + ' (' + g.metrics[k].n + ')')]);
     panel.append(table(['Planner · target','Passed','Failed','Timeout','Incomplete','Pending',
-      'Time s (n)','Planning s (n)','Distance m (n)','Stationary s (n)','Turns (n)'], rows));
+      'Time s (runs)','Planning s (runs)','Distance m (runs)','Stopped s (runs)','Turns (runs)'], rows));
     for (const [key,title] of metrics) bars(panel,groups,key,title);
     const repeats = [];
     for (const g of groups) {
@@ -71,8 +71,8 @@ function show(result, versions) {
         if (stat.n > 1) repeats.push([label(g),title,stat.n,...['minimum','median','maximum','stdev'].map(k => fmt(stat[k],3))]);
       }
     }
-    if (repeats.length) panel.append(element('h2','Repeat distributions'),
-      table(['Planner','Metric','n','Minimum','Median','Maximum','Sample SD'], repeats));
+    if (repeats.length) panel.append(element('h2','Results across repeated runs'),
+      table(['Planner','Measurement','Count','Minimum','Median','Maximum','Standard deviation'], repeats));
     panel.append(details('Conditions',c), details('Attempts and failure reasons',attempts),details('All metrics',groups));
   }
 }
@@ -80,10 +80,10 @@ function show(result, versions) {
 export async function comparison() {
   const params = new URLSearchParams(location.search);
   $('content').innerHTML = `
-    <p>Select runs or an experiment in <a href="/history">History</a>, or open a benchmark report to include speed verification.</p>
+    <p>Choose runs or an experiment in <a href="/history">History</a>, or load a benchmark report to check speed.</p>
     <div class="tools"><label>Benchmark report.json<input id="report" type="file" accept=".json"></label>
       <label>Planner<select id="algorithm">${plannerOptions()}</select></label>
-      <label>Target (m/s)<input id="speed" type="number" min="0" step="any" max="2"></label>
+      <label>Target speed (m/s)<input id="speed" type="number" min="0" step="any" max="2"></label>
       <button id="apply">Apply filters</button><button id="download" disabled>Export comparison</button></div>
     <label><input type="checkbox" id="versions"> Show versions side by side</label>
     <div id="groups"></div>`;

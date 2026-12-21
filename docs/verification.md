@@ -2,6 +2,11 @@
 
 Latest extended-yard Round 6 checks: [refill/reporting repair and speed trials](round6-highspeed-diagnosis.md).
 Three 1.2 m/s trials passed; the 1.6 and 2.0 m/s failures remain recorded.
+Published repair: `aa831fe`; training experiment tools: `5fffe71`; teammate scene:
+`064ef12`. Publication checks added 17 passing runner controls and five passing
+curriculum gates. Previously tested runtime and frozen-training source hashes
+were rechecked unchanged, so prior Unity and coupled evidence was reused rather
+than rerun. Partial training progress belongs in the latest [handoff](HANDOFF.md).
 
 ## Dynamic warehouse scene integration
 

@@ -91,7 +91,11 @@ longer than 0.5 s. Speed and heading are rolling estimates. Turns count
 changes of at least 5° between observed headings. Waits use observed
 stationary intervals, so short stops may be missed. Planning time is the
 controller's cumulative wall time. Live timing and turn estimates can differ
-from the [closed record](#run-record-version-1). Reloading starts a new window.
+from the [closed record](#run-record-version-1). Live updates retain chart and
+event controls so you can scroll and inspect events while data arrives.
+The chart clock starts when this page opens; it is separate from the full run
+elapsed time. The colour explanation is under **Chart key**. Reloading starts a
+new window.
 
 To inspect a planner, add `diagnostics:=true` to a dashboard launch or
 `--diagnostics` to a single speed trial. Leave diagnostics off for benchmarks.
@@ -737,8 +741,11 @@ approved path or hit a waiting drone; predictive safety remains deferred.
 
 ## Curriculum training
 
-**Current experiment paused by user at 500,085 steps after retention regression.**
-Do not run a resume command automatically. See [handoff](HANDOFF.md) and
+**Original experiment paused by user at 500,085 steps after retention regression.**
+The separate `cp5-reward-v1-20261221-01` two-chunk experiment was subsequently
+authorized and launched. Inspect the latest [handoff snapshot](HANDOFF.md) and
+live state before taking action; do not start a duplicate or resume the original.
+See the [handoff](HANDOFF.md) and
 [diagnosis](DEBUG.md). A plain resume of the original runner state trains the next chunk before evaluation;
 it does not continue interrupted evaluation episodes. The independent i9
 benchmark is still running per user report; do not interrupt or duplicate it.

@@ -66,38 +66,38 @@ function plannerFacts(d) {
     'Turn':p.action > 0 ? 'Clockwise' : p.action < 0 ? 'Counter-clockwise' : 'Straight',
     'Heading (rad)':fmt(p.heading_rad),'Clearances (m), clockwise from input heading':p.clearance_m.map(v => fmt(v,3)).join(' · '),
     'Trail features':p.trail.map(v => fmt(v)).join(' · ')});
-  return element('p','Awaiting planner data.');
+  return element('p','Waiting for planner data.');
 }
 
 export function diagnostics() {
   $('content').innerHTML = `<div id="inspection" hidden>
     <section class="sheet split"><div>
       <h2 id="plane"></h2><canvas id="grid" width="800" height="800" aria-label="Occupancy slice and planner routes"></canvas>
-      <p>Dark cells are occupied. Pale cells show memory outside the white current window. Orange marks the drone and assembly. The blue square marks the controller command tip.</p>
-      <p>Purple dashes show the raw search path, green the shortened path and dark dashes the remaining proposal. Only the executor confirms movement.</p>
-    </div><div><h2>Observed execution</h2><div id="observed"></div>
+      <p>Dark cells: obstacles. Pale cells: remembered map. White area: current scan. Orange: drone and package. Blue square: end of approved movement.</p>
+      <p>Purple dashes: original path. Green: shortened path. Dark dashes: proposed path. A proposed path does not mean the drone has followed it.</p>
+    </div><div><h2>Drone status</h2><div id="observed"></div>
       <h2 id="planner"></h2><div id="intent"></div></div></section>
     <details><summary>Latest planner coordinates and inputs</summary><pre id="raw"></pre></details></div>`;
   async function poll() {
     try {
       const response = await fetch('/api/diagnostics',{cache:'no-store',signal:AbortSignal.timeout(1400)});
       const d = await response.json();
-      if (!d) throw new Error('No fresh inspection. Launch with dashboard:=true diagnostics:=true and wait for telemetry.');
+      if (!d) throw new Error('No diagnostics data. Start ROS with dashboard:=true diagnostics:=true, then wait for drone data.');
       $('inspection').hidden = false;
       $('notice').textContent = '';
       $('plane').textContent = 'ROS XY · Z slice ' + fmt(d.current?.origin[2] * d.resolution) + ' m · +Y up';
       drawGrid(d);
       $('observed').replaceChildren(facts({'Position XYZ (m)':d.position.map(v => fmt(v)).join(', '),
-        'Loaded':d.loaded ? 'Yes' : 'No','Queued segments':d.queued,'Stopped':d.stopped ? 'Yes' : 'No',
-        'Executor reason':d.stop_reason || 'None','Starvations':d.starvation_count,
-        'Occupancy age at sample (ms)':fmt((d.stamp-d.occupancy_stamp)*1000,0),
-        'Feedback age at sample (ms)':fmt((d.stamp-d.feedback_stamp)*1000,0)}));
-      $('planner').textContent = planners[d.algorithm] + ' · controller and proposed route';
+        'Package attached':d.loaded ? 'Yes' : 'No','Queued segments':d.queued,'Stopped':d.stopped ? 'Yes' : 'No',
+        'Executor reason':d.stop_reason || 'None','Movement queue ran empty':d.starvation_count,
+        'Map data age (ms)':fmt((d.stamp-d.occupancy_stamp)*1000,0),
+        'Drone feedback age (ms)':fmt((d.stamp-d.feedback_stamp)*1000,0)}));
+      $('planner').textContent = planners[d.algorithm] + ' · planned movement';
       $('intent').replaceChildren(facts({'Controller reason':d.reason,
-        'Last hold':d.last_hold ? d.last_hold.reason + ' · ' + new Date(d.last_hold.stamp * 1000).toISOString() : null,
+        'Last stop':d.last_hold ? d.last_hold.reason + ' · ' + new Date(d.last_hold.stamp * 1000).toISOString() : null,
         'Planner calls':d.call,
         'Last call (ms)':d.planning_s == null ? null : fmt(d.planning_s*1000),
-        'Sweep total (s)':fmt(d.sweep_total_s)}), plannerFacts(d));
+        'Total collision-check time (s)':fmt(d.sweep_total_s)}), plannerFacts(d));
       const {current,memory,...raw} = d;
       $('raw').textContent = JSON.stringify(raw,null,2);
     } catch (error) {

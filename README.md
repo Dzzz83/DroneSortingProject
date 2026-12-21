@@ -133,7 +133,8 @@ for every attempt. The optional observer is enabled with `dashboard:=true` and
 requires `python3-aiohttp` inside Noetic. The [read-only monitor](docs/operations.md#manual-dashboard-comparison)
 on port 10002 works without PostgreSQL. Loaded arrival leaves the package attached.
 [Run Analysis and Diagnostics](docs/operations.md#live-analysis-and-diagnostics)
-share the observer. Add `diagnostics:=true` to inspect the controller at 2 Hz.
+share the observer. Run Analysis updates charts in place while you scroll.
+Add `diagnostics:=true` to inspect the controller at 2 Hz.
 Run [History and Comparison](docs/operations.md#offline-dashboard) separately
 on port 10003 with the host history environment. These pages work with ROS
 and Unity stopped. A physical pass can still fail the speed check. Use the
@@ -213,6 +214,16 @@ fresh Round 6 trials at **1.2 m/s** in 107–109 seconds. Use that tested speed 
 demo rehearsal; 1.6 and 2.0 m/s contacted the moving second forklift. These
 headless results do not establish general dynamic safety or visible-Editor
 repeatability. See [diagnosis and all attempts](docs/round6-highspeed-diagnosis.md).
+For that demo configuration, run from the repository root, then press Play in
+the saved `TwoWarehouseDelivery` scene:
+
+```bash
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=round6 speed:=1.2 dashboard:=true
+```
+
+Stop Play and ROS between attempts and start the scene fresh. The 1.2 m/s result
+is a tested configuration, not a proven boundary above which every run fails.
+
 All modes turn without braking between connected level segments. Vertical
 movement requires a separate chain. If approved movement runs out, Unity
 holds position until ROS confirms STOP and restarts from the measured pose.

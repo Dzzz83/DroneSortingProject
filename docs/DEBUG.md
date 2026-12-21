@@ -7,9 +7,12 @@ investigation below is preserved.
 
 ## Problem and scope
 
-The user requested a pause and a new-chat handoff after repeated regression
-while learning Stage 2. The reward experiment is now implemented and prepared, but its learning effect
-remains untested; no training restart is authorized. The independent i9 CPU benchmark remains
+The user requested a pause after repeated regression while learning Stage 2.
+That original run remains paused. The separate revised reward experiment was
+subsequently authorized and launched; its latest timestamped evaluation snapshot
+is in [handoff](HANDOFF.md). A complete candidate gate and second-chunk comparison
+are still pending in that snapshot. No restart of the original run is authorized.
+The independent i9 CPU benchmark remains
 running on the other machine according to the user and was not controlled here.
 Round 6 remains deployed.
 
@@ -162,9 +165,10 @@ updates caused that sensitivity or whether a different action would ensure arriv
 
 ## Repair
 
-The separate revised reward experiment is implemented and prepared without
-training; see [verification](verification.md#cp5-reward-experiment). No learning
-improvement has been measured. The original identity-checked runner received SIGTERM
+The separate revised reward experiment was prepared without training and later
+launched with authorization; see [verification](verification.md#cp5-reward-experiment)
+and the latest [handoff](HANDOFF.md). The incomplete first-candidate evaluation
+does not establish a passing Stage 2 gate. The original identity-checked runner received SIGTERM
 at the user's request. Its evaluator stopped with interrupt exit -2 and Unity
 closed with exit 0, without forced shutdown. `state.json` records `interrupted`,
 `KeyboardInterrupt()` and saved step 500,085. This is an intentional stop,
@@ -190,8 +194,11 @@ first Wait. The verified tensors are in the ignored local file
 `first_wait_indices` and the preceding rows of `obs_0` and `obs_1` for the
 input swaps. This was a reconstruction, not a new physical trial.
 
-No training ran. Isolating a causal learning effect requires a controlled
-comparison from identical weights with the rejection term varied independently.
+No training ran during the original diagnosis. Isolating a causal learning effect
+requires a controlled comparison from identical weights with the rejection term
+varied independently.
 Do not resume automatically, weaken gates or increase budgets.
-Plain `--resume` trains another chunk first and does not continue the partial
-33-episode evaluation. The full continuation state is in [handoff](HANDOFF.md).
+Plain `--resume` on the original curriculum run trains another chunk first and
+does not continue its partial 33-episode evaluation. The revised reward runner
+has different pending-evaluation recovery. The full continuation state is in
+[handoff](HANDOFF.md).

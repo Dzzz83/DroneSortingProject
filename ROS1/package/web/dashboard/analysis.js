@@ -1,15 +1,12 @@
-import {$, element, details, facts, fmt, planners} from './ui.js';
+import {$, element, details, fmt, planners} from './ui.js';
 import {connect} from './connection.js';
 
-function plot(target, label, points, events, threshold) {
-  const canvas = element('canvas');
-  canvas.className = 'chart';
-  target.append(element('h2', label), canvas);
+function plot(chart, points, events, threshold) {
+  const {canvas, empty, label} = chart;
   const values = points.filter(p => Number.isFinite(p[1]));
-  if (!values.length) {
-    canvas.replaceWith(element('small', 'No measurements available.'));
-    return;
-  }
+  canvas.hidden = !values.length;
+  empty.hidden = Boolean(values.length);
+  if (!values.length) return;
   const start = points[0][0], end = points.at(-1)[0];
   const peak = values.reduce((m,p) => Math.max(m,p[1]), 0);
   const max = Math.max(peak, .01);
@@ -20,7 +17,7 @@ function plot(target, label, points, events, threshold) {
   ctx.scale(2,2);
   const x = t => 52 + (w - 90) * (t - start) / Math.max(.001, end - start);
   const y = v => h - 26 - v / max * (h - 40);
-  canvas.setAttribute('aria-label', label + ' · peak ' + fmt(peak) + ' · last observed ' + fmt(values.at(-1)[1]));
+  canvas.setAttribute('aria-label', label + ' · peak ' + fmt(peak) + ' · latest ' + fmt(values.at(-1)[1]));
   ctx.font = '14px "Source Sans 3", sans-serif';
   ctx.fillStyle = '#586b60';
   for (const v of [0, max / 2, max]) {
@@ -52,54 +49,96 @@ function plot(target, label, points, events, threshold) {
   ctx.stroke();
 }
 
-export function renderAnalysis(record, live = false) {
-  const {samples, events, motion, coverage} = record;
+// Keep live nodes mounted: removing the panel loses scroll anchors and focus.
+const analysisViews = new WeakMap();
+
+function createAnalysisView(target, live) {
   const panel = element('div'), summary = element('div');
   const split = element('div', panel, summary);
   split.className = 'split sheet';
-  const expanded = $('events')?.open;
-  $('analysis').replaceChildren(split);
-  panel.append(element('p', live ? 'Wall seconds since opening this feed · latest 5 minutes' :
-    'Unity simulation seconds · planning uses cumulative wall time'));
-  summary.append(element('h2', 'Coverage'), element('p',
-    [samples === null ? 'Graphs expired' : samples.length + ' samples',
-      events === null ? 'Events expired' : events.length + ' events',
-      coverage.partial ? 'Partial · ' + coverage.issues.join(', ') : live ? 'Observed window' : 'Complete record'].join(' · ')));
-  summary.append(facts({'Distance (m)': fmt(motion.distance_m), 'Goal error (m)': fmt(motion.goal_error_m),
-    'Elapsed (s)': fmt(motion.elapsed_s), 'Stationary (s)': fmt(motion.stationary_s),
-    'Turns ≥ 5°': motion.significant_turns, 'Heading change (°)': fmt(motion.heading_change_deg),
-    'Clearance (m)': fmt(record.clearance_m)}));
-  summary.append(element('p', '— means unavailable. Exact clearance is unmeasured. Saved turns are totals only.'));
-  if (events) {
-    const times = details('Event times and reasons', events);
-    times.open = Boolean(expanded);
-    times.id = 'events';
-    summary.append(times);
+  panel.append(element('p', live ? 'Time since opening this page (seconds). Shows the last 5 minutes.' :
+    'Time in Unity (seconds). Planning time is measured in real seconds.'));
+  const charts = element('div');
+  charts.append(element('details', element('summary', 'Chart key'),
+    element('p', 'Blue: recorded values. Yellow: stopped. Orange: events. Grey or gaps: missing data.')));
+  const plots = new Map();
+  for (const [field, label] of [['speed_m_s', 'Speed (m/s)'], ['planning_total_s', 'Total planning time (s)'],
+    ['goal_error_m', 'Distance to goal (m)'], ['distance_m', 'Distance travelled (m)'],
+    ...(live ? [['turns', 'Turns of 5° or more'],
+      ['ppo_forward_m', 'Forward movement limit (m)']] : []),
+    ['waits', 'Stopped (1 = yes, 0 = no)']]) {
+    const canvas = element('canvas');
+    canvas.className = 'chart';
+    const empty = element('small', 'No data yet.');
+    const section = element('section', element('h2', label), canvas, empty);
+    charts.append(section);
+    plots.set(field, {section, canvas, empty, label});
   }
+  const waits = element('div');
+  charts.append(waits);
+  panel.append(charts);
+  const coverage = element('p'), metrics = element('dl'), values = new Map();
+  for (const label of ['Distance (m)', 'Distance to goal (m)', 'Elapsed time (s)', 'Time stopped (s)',
+    'Turns of 5° or more', 'Heading change (°)', 'Obstacle clearance (m)']) {
+    const value = element('dd');
+    values.set(label, value);
+    metrics.append(element('dt', label), value);
+  }
+  const times = details('Event details', []);
+  times.id = 'events';
+  summary.append(element('h2', 'Run summary'), coverage, metrics,
+    element('p', '— = no data. Obstacle clearance is not measured.' +
+      (live ? '' : ' Saved runs contain only total turn counts.')), times);
+  target.replaceChildren(split);
+  return {split, live, charts, plots, waits, coverage, values, times};
+}
+
+export function renderAnalysis(record, live = false) {
+  const {samples, events, motion, coverage} = record;
+  const target = $('analysis');
+  let view = analysisViews.get(target);
+  // A new trial clears the target; saved records may use a new target entirely.
+  if (!view || view.split.parentNode !== target || view.live !== live) {
+    view = createAnalysisView(target, live);
+    analysisViews.set(target, view);
+  }
+  view.coverage.textContent = [samples === null ? 'Chart data no longer saved' : 'Readings: ' + samples.length,
+    events === null ? 'Event data no longer saved' : 'Events: ' + events.length,
+    coverage.partial ? 'Missing data: ' + coverage.issues.join(', ') : live ? 'Live data' : 'Full record'].join(' · ');
+  for (const [label, value] of Object.entries({'Distance (m)': fmt(motion.distance_m),
+    'Distance to goal (m)': fmt(motion.goal_error_m), 'Elapsed time (s)': fmt(motion.elapsed_s),
+    'Time stopped (s)': fmt(motion.stationary_s), 'Turns of 5° or more': motion.significant_turns,
+    'Heading change (°)': fmt(motion.heading_change_deg), 'Obstacle clearance (m)': fmt(record.clearance_m)})) {
+    view.values.get(label).textContent = value ?? '—';
+  }
+  view.times.hidden = events === null;
+  // Preserve the details/summary nodes so updates retain open state and focus.
+  view.times.querySelector('pre').textContent = JSON.stringify(events, null, 2);
+  view.charts.hidden = !samples?.length;
   if (!samples?.length) return;
-  panel.append(element('small','Blue line · measured values. Amber · waits. Orange · events. Grey or breaks · gaps.'));
-  for (const [field,label] of [['speed_m_s','Speed (m/s)'], ['planning_total_s','Planning time (s)'],
-    ['goal_error_m','Straight-line distance to goal (m)'], ['distance_m','Travelled distance (m)'],
-    ...(live ? [['turns','Observed heading changes ≥ 5°']] : [])]) {
-    plot(panel, label, samples.map(p => [p.t_s, p[field]]), events || [], coverage.gap_threshold_s);
-  }
-  if (live && samples.some(p => p.ppo_forward_m != null)) {
-    plot(panel, 'PPO forward travel limit at decision (m)',
-      samples.map(p => [p.t_s, p.ppo_forward_m]), events, coverage.gap_threshold_s);
-  }
-  if (events) {
-    const waits = events.filter(e => e.kind === 'wait');
-    if (waits.length) {
-      const intervals = [[samples[0].t_s,0]];
-      for (const e of waits) {
-        intervals.push([e.start_s,0],[e.start_s,1],[e.end_s,1],[e.end_s,0]);
-      }
-      intervals.push([samples.at(-1).t_s,0]);
-      plot(panel, 'Waits (1 = stationary interval)', intervals, events, Infinity);
+  for (const [field, chart] of view.plots) {
+    if (field === 'waits') continue;
+    chart.section.hidden = field === 'ppo_forward_m' && !samples.some(p => p.ppo_forward_m != null);
+    if (!chart.section.hidden) {
+      plot(chart, samples.map(p => [p.t_s, p[field]]), events || [], coverage.gap_threshold_s);
     }
-    panel.append(element('h2', 'Wait intervals (s)'));
-    if (!waits.length) panel.append('No waits recorded in this window.');
-    for (const e of waits) panel.append(element('p', fmt(e.start_s) + '–' + fmt(e.end_s) + ' · ' + e.reason));
+  }
+  const waits = (events || []).filter(e => e.kind === 'wait');
+  const waitChart = view.plots.get('waits');
+  waitChart.section.hidden = !waits.length;
+  if (waits.length) {
+    const intervals = [[samples[0].t_s, 0]];
+    for (const e of waits) {
+      intervals.push([e.start_s, 0], [e.start_s, 1], [e.end_s, 1], [e.end_s, 0]);
+    }
+    intervals.push([samples.at(-1).t_s, 0]);
+    plot(waitChart, intervals, events, Infinity);
+  }
+  view.waits.hidden = events === null;
+  view.waits.replaceChildren(element('h2', 'Stops (start–end, seconds)'));
+  if (!waits.length) view.waits.append('No stops recorded.');
+  for (const e of waits) {
+    view.waits.append(element('p', fmt(e.start_s) + '–' + fmt(e.end_s) + ' · ' + e.reason));
   }
 }
 
@@ -117,7 +156,7 @@ export function liveAnalysis() {
     }
     if (previous?.terminal) return;
     if (state.stale || !state.trial) {
-      $('run').textContent = 'Waiting for fresh telemetry. Graphs pause during gaps.';
+      $('run').textContent = 'Waiting for drone data. Charts are paused.';
       return;
     }
     const t = (performance.now() - first) / 1000;
@@ -144,13 +183,14 @@ export function liveAnalysis() {
     if (events.length) events[0].start_s = Math.max(samples[0].t_s, events[0].start_s);
     if (t - lastRender < .5 && !state.workflow?.terminal) return;
     lastRender = t;
-    $('run').textContent = [planners[state.workflow?.algorithm] ?? 'Awaiting planner',
-      'Target ' + fmt(state.diagnostic?.speed_limit) + ' m/s', state.workflow?.stage,
-      'Live estimates from rolling speed and heading'].join(' · ');
+    const stage = state.workflow?.stage;
+    const status = {NAVIGATING: 'Flying', ARRIVED: 'Arrived', FAILED: 'Failed'}[stage] ?? stage;
+    $('run').textContent = [planners[state.workflow?.algorithm] ?? 'Waiting for planner',
+      'Target speed: ' + fmt(state.diagnostic?.speed_limit) + ' m/s', status].filter(Boolean).join(' · ');
     renderAnalysis({samples,events, motion:{...previous, significant_turns:turns,
       stationary_s:events.filter(e => e.kind === 'wait').reduce((n,e) => n + e.end_s - e.start_s, 0),
       elapsed_s:state.workflow?.navigation_elapsed_wall_s},
       coverage:{partial:state.distance_partial || events.some(e => e.kind === 'gap'),
-        issues:state.warnings.length ? state.warnings : ['late start or feed gap'], gap_threshold_s:.5}}, true);
-  }, (message, connected) => { $('notice').textContent = connected ? '' : message + ' · graphs paused'; });
+        issues:state.warnings.length ? state.warnings : ['Page opened after the run started, or connection lost'], gap_threshold_s:.5}}, true);
+  }, (message, connected) => { $('notice').textContent = connected ? '' : message + ' · charts paused'; });
 }

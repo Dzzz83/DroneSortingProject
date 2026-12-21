@@ -2,12 +2,15 @@
 
 Start with [HANDOFF](HANDOFF.md) and [PLAN](PLAN.md). The supported scene
 is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The drone starts with a
-fixture-attached package and navigates the staggered yard with an approach-triggered
-forklift from A to B.
+fixture-attached package and navigates the extended staggered yard with two
+approach-triggered forklifts from A to B.
 The dashboard is optional. See [operations](operations.md) for launch commands.
 The extended yard from `064ef12` adds a second forklift and moves the ROS goal to
 `(34,143.5,2.8)`. The [Round 6 demo repair](round6-highspeed-diagnosis.md) passed
 three fresh 1.2 m/s trials; 1.6 and 2.0 m/s failed on moving-forklift contact.
+Published on `feat/milestone2`: scene `064ef12`, curriculum/reward experiment
+`5fffe71`, refill/reporting repair `aa831fe`. Use 1.2 m/s for demo rehearsal;
+it is a tested configuration, not a proven safety threshold.
 
 The active [PPO plan](PLAN.md#ppo-checkpoint-tracker) has **4 of 6 checkpoints
 verified**: Round 6 refactoring, the Linux GPU/inference pilot,
@@ -16,7 +19,10 @@ and [dynamic scenarios and Move/Wait](PLAN.md#ppo-4). [Curriculum training](PLAN
 500,085 steps after Stage 1 retention fell from 100%/100% to 57%/56%.
 The original Stage 2 evaluation is incomplete. The revised reward experiment
 `cp5-reward-v1-20261221-01` started with user authorization at 20:03 +07, using
-two fixed Stage 2 chunks with a review stop. Read live state before restarting; read the
+two fixed Stage 2 chunks with a review stop. The 21:15 +07 snapshot is evaluating
+400,082 steps: Stage 1 has 100/100 goals on both seeds, Stage 2 seed 101 has
+85/100 and seed 102 is incomplete. Checkpoint 5 remains blocked. Read live state
+before taking action; read the
 [handoff](HANDOFF.md) and [diagnosis](DEBUG.md). The separate i9 CPU benchmark
 is still running according to the user; results are pending.
 Round 6 remains deployed. Version 2 shares instantaneous collider velocity and

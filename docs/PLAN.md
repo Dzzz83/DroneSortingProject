@@ -10,6 +10,13 @@ the accepted Stage 1 checkpoint; see [implementation evidence](verification.md#c
 Keep the [original experiment](HANDOFF.md) paused at 500,085 steps.
 Round 6 remains deployed. No training starts automatically.
 
+The separate demo repair is published as `aa831fe`, following teammate scene
+`064ef12` and training tools `5fffe71`. Three 1.2 m/s Round 6 trials passed;
+1.6 and 2.0 m/s failed on moving-forklift contact. This does not complete a PPO
+training checkpoint or establish a universal speed boundary. No further demo
+implementation is currently assigned. See [handoff](HANDOFF.md) for the 21:15
+training snapshot and [demo evidence](round6-highspeed-diagnosis.md).
+
 ## Goal and scope
 
 Reach the destination with the load attached and no contact. Among successful

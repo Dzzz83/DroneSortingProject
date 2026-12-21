@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Live Monitor · Drone Sorting</title>
-  <meta name="description" content="Warehouse course map and measured physical drone telemetry for the Unity + ROS project.">
+  <meta name="description" content="Drone position, flight status and run results.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/assets/styles.css?v=workspace-1">
 </head>
@@ -40,7 +40,7 @@
       </div>
       <div class="map-container" id="map-container">
         <svg id="course-map" role="img" aria-labelledby="map-title map-description" tabindex="0">
-          <title id="map-title">Warehouse course and observed drone trail</title>
+          <title id="map-title">Warehouse course and recorded flight path</title>
           <desc id="map-description">Top view in ROS warehouse coordinates. X increases right; Y increases up. Warehouse A contains pickup, Warehouse B contains dropoff. Drag to pan, scroll to zoom, use arrow keys to pan, plus and minus to zoom, or zero to fit the route.</desc>
           <defs>
             <pattern id="grid" width="5" height="5" patternUnits="userSpaceOnUse"><path d="M5 0H0V5" fill="none" stroke="#d9e2d9" stroke-width=".055"/></pattern>
@@ -62,7 +62,7 @@
       </div>
       <div class="map-reference"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 26V5l-4 5m4-5 4 5M10 26h18l-5-4m5 4-5 4"/></svg><div><strong>+Y up · +X right</strong><span id="scale">5 m grid</span></div></div>
       <footer class="legend" aria-label="Map legend">
-        <span><i class="legend-drone"></i>Drone</span><span><i class="legend-trail"></i>Observed trail</span>
+        <span><i class="legend-drone"></i>Drone</span><span><i class="legend-trail"></i>Flight path</span>
         <span><i class="legend-pickup"></i>Pickup</span><span><i class="legend-dropoff"></i>Dropoff</span>
         <span><i class="legend-obstacle"></i>Obstacle</span><span><i class="legend-overhead"></i>Overhead</span>
       </footer>
@@ -86,10 +86,10 @@
         <div><dt>Elapsed time</dt><dd id="navigation-time">—:—</dd></div>
         <div><dt>Speed</dt><dd><span id="speed">—</span> <small>m/s</small></dd></div>
         <div><dt>Distance travelled</dt><dd><span id="distance">—</span> <small>m</small></dd></div>
-        <div><dt>Straight-line distance to goal</dt><dd><span id="remaining">—</span> <small>m</small></dd></div>
+        <div><dt>Distance to goal</dt><dd><span id="remaining">—</span> <small>m</small></dd></div>
         <div><dt>Altitude</dt><dd><span id="altitude">—</span> <small>m</small></dd></div>
       </dl>
-      <p id="partial" class="warnings" hidden>Distance covers only the observed parts of this flight.</p>
+      <p id="partial" class="warnings" hidden>Some flight data is missing. The distance total may be incomplete.</p>
       <details>
         <summary>Diagnostics</summary>
         <div id="trial"></div>
