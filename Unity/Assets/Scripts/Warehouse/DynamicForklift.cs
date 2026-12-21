@@ -15,6 +15,8 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
     [Min(.1f)] public float maximumTriggerDistance = 15f;
     [Min(.1f)] public float minimumTriggerDistance = 2f;
     [Min(0f)] public float holdSeconds = 5f;
+    // Longitudinal traffic can park at the far end until course reset.
+    public bool stopAtEnd;
     public Vector3 Velocity { get; private set; }
     public float ApproachSpeed { get; private set; }
     public float EstimatedArrival { get; private set; }
@@ -85,21 +87,25 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
             if (trigger)
             {
                 phase = 1;
-                Debug.Log($"FORKLIFT_START t={Time.time:F2} droneZ={p.z:F2} approach={ApproachSpeed:F2} eta={EstimatedArrival:F2} mode={mode}", this);
+                Debug.Log($"FORKLIFT_START t={Time.time:F2} droneZ={p.z:F2} approach={ApproachSpeed:F2} eta={EstimatedArrival:F2} mode={mode} obstacle={name}", this);
             }
         }
         float old = progress;
         if (phase == 1)
         {
             progress = Mathf.MoveTowards(progress, 1f, dt / duration);
-            if (progress >= 1f) { phase = 2; hold = holdSeconds; Debug.Log("FORKLIFT_HOLD", this); }
+            if (progress >= 1f)
+            {
+                if (stopAtEnd) { phase = 4; Debug.Log($"FORKLIFT_COMPLETE obstacle={name}", this); }
+                else { phase = 2; hold = holdSeconds; Debug.Log($"FORKLIFT_HOLD obstacle={name}", this); }
+            }
         }
         else if (phase == 2)
         { hold -= dt; if (hold <= 0f) phase = 3; }
         else if (phase == 3)
         {
             progress = Mathf.MoveTowards(progress, 0f, dt / duration);
-            if (progress <= 0f) { phase = 4; Debug.Log("FORKLIFT_COMPLETE", this); }
+            if (progress <= 0f) { phase = 4; Debug.Log($"FORKLIFT_COMPLETE obstacle={name}", this); }
         }
         Velocity = travel * ((progress - old) / dt);
         if (progress != old) Apply(progress);

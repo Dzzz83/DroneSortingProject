@@ -230,7 +230,10 @@ public static class WarehouseVerification
             }
             return;
         }
-        bool atGoal=Vector3.Distance(position,new Vector3(34,119.5f,2.8f))<.05f &&
+        // The recorded scene and ROS destination must agree after yard edits.
+        Vector3 dropoff = DroneRosFrames.ToRosWorld(course.deliveryVolume.transform.position);
+        dropoff.z = 2.8f;
+        bool atGoal=Vector3.Distance(position,dropoff)<.05f &&
             status.stopped && status.queued_segments==0 && course.drone.HasPackage;
         arrivedSince=atGoal ? (arrivedSince==0 ? EditorApplication.timeSinceStartup : arrivedSince) : 0;
         bool arrived=arrivedSince>0 && EditorApplication.timeSinceStartup-arrivedSince>2;

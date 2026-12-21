@@ -57,6 +57,7 @@ public static class DynamicForkliftSetup
             traffic.travel = travel; traffic.forkliftSpeed = 1.5f; traffic.maximumTriggerDistance = 15f;
             traffic.reactionLead = 2.5f; traffic.minimumTriggerDistance = 2f; traffic.holdSeconds = 5f;
             traffic.mode = DynamicForklift.TrafficMode.Approach;
+            traffic.stopAtEnd = false;
             EditorUtility.SetDirty(traffic);
             EditorSceneManager.MarkSceneDirty(yard.scene);
             Undo.CollapseUndoOperations(group);

@@ -16,7 +16,7 @@ camera_pickup:
 
   # Final delivery destination; heights refer to the drone root, not the package.
   dropoff_x: 34.0
-  dropoff_y: 119.5
+  dropoff_y: 143.5
   carry_height: 2.8
   release_height: 1.6
   carry_speed: 0.4

@@ -75,7 +75,7 @@ class MotionController:
         self.envelope = None
         self.map = OccupancyMap()
         self.execution = TrajectoryExecution()
-        destination = read_float_list('destination', [34.0, 119.5, 2.8])
+        destination = read_float_list('destination', [34.0, 143.5, 2.8])
         if destination is None:
             raise ValueError('Destination is required')
         self.goal = tuple(destination)

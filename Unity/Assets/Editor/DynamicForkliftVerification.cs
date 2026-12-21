@@ -20,7 +20,8 @@ public static class DynamicForkliftVerification
         if (string.IsNullOrEmpty(output) || File.Exists(output))
             throw new InvalidOperationException("Set DYNAMIC_FORKLIFT_OUTPUT to a new report path.");
         WarehouseVerification.ValidateScene();
-        var traffic = UnityEngine.Object.FindFirstObjectByType<DynamicForklift>();
+        ExtendedYardSetup.ValidateLayout();
+        var traffic = GameObject.Find(ExtendedYardSetup.FirstCollider).GetComponent<DynamicForklift>();
         Require(traffic && traffic.enabled && traffic.mode == DynamicForklift.TrafficMode.Approach,
             "saved scene enables approach traffic");
         Require(traffic.visual && traffic.collisionBox && traffic.course && traffic.views,
@@ -124,6 +125,32 @@ public static class DynamicForkliftVerification
             Require(box.transform.position == start && traffic.Velocity == Vector3.zero,
                 "parked mode restores rest");
             checks.Add("reset, rearm, disabled, missing-target and parked boundaries");
+            // Reuse the fixture for a second direction. It must publish ROS Y
+            // velocity (Unity Z), finish at its endpoint and reset to its start.
+            traffic.mode = DynamicForklift.TrafficMode.Approach;
+            traffic.travel = new Vector3(0f, 0f, -19f);
+            traffic.forkliftSpeed = 1.5f;
+            traffic.reactionLead = 14f;
+            traffic.maximumTriggerDistance = 20f;
+            traffic.minimumTriggerDistance = 9f;
+            traffic.stopAtEnd = true;
+            traffic.ResetTraffic();
+            drone.transform.position = new Vector3(0f, 2.8f, -8.5f);
+            Step(update, 3);
+            Require(traffic.Velocity == Vector3.zero, "stationary drone does not trigger longitudinal traffic");
+            drone.transform.position += Vector3.forward * .012f;
+            Step(update, 1);
+            Require(traffic.Velocity.z < -1f, "longitudinal approach triggers before arrival");
+            CheckVelocity(capture, box.transform.position, 0f, "longitudinal ROS Y velocity", -1.5f);
+            CheckVelocity(capture, stationary.transform.position, 0f, "static sibling remains zero");
+            Step(update, 900);
+            Require(Vector3.Distance(box.transform.position, start + traffic.travel) < .001f &&
+                Vector3.Distance(box.transform.position, visual.transform.position) < .001f &&
+                traffic.Velocity == Vector3.zero, "longitudinal traffic parks at end");
+            traffic.ResetTraffic();
+            Require(box.transform.position == start && visual.transform.position == start &&
+                traffic.Velocity == Vector3.zero, "longitudinal traffic reset restores start");
+            checks.Add("extended scene geometry, longitudinal approach, ROS Y velocity, park and reset");
             File.WriteAllText(output, JsonUtility.ToJson(new Report { checks = checks.ToArray() }, true));
             Debug.Log("DYNAMIC_FORKLIFT_PASSED checks=" + checks.Count);
         }
@@ -145,7 +172,7 @@ public static class DynamicForkliftVerification
         for (int i = 0; i < count; i++) update();
     }
 
-    static void CheckVelocity(LocalVoxelCapture capture, Vector3 center, float expectedX, string label)
+    static void CheckVelocity(LocalVoxelCapture capture, Vector3 center, float expectedX, string label, float expectedY = 0f)
     {
         var grid = capture.Capture(center, null, 48);
         int x = Mathf.FloorToInt(center.x / LocalVoxelCapture.Resolution) - grid.origin[0];
@@ -154,7 +181,7 @@ public static class DynamicForkliftVerification
         int index = (x * 48 + y) * LocalVoxelCapture.Height + z;
         var velocity = grid.velocities[grid.velocityIndices[index]];
         Require(grid.states[index] == 2 && velocity.valid && Mathf.Abs(velocity.x - expectedX) < .001f &&
-            velocity.y == 0f && velocity.z == 0f, label);
+            Mathf.Abs(velocity.y - expectedY) < .001f && velocity.z == 0f, label);
     }
 
     static void Require(bool condition, string label)
