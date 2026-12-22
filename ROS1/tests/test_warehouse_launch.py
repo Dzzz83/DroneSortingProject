@@ -20,7 +20,7 @@ class WarehouseLaunchTests(unittest.TestCase):
         result = self.resolve()
         self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])
         self.assertTrue(result.params['/motion_controller/loaded_navigation'].value)
-        self.assertEqual(result.params['/motion_controller/destination'].value, [34.0, 119.5, 2.8])
+        self.assertEqual(result.params['/motion_controller/destination'].value, [34.0, 143.5, 2.8])
 
     def test_dashboard_is_optional_and_does_not_change_movement_settings(self):
         baseline = self.resolve()
@@ -39,3 +39,10 @@ class WarehouseLaunchTests(unittest.TestCase):
                 self.assertTrue(model.is_file())
             self.assertEqual(result.params['/motion_controller/speed'].value, .3)
             self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])
+
+    def test_ppo_contract_selects_its_own_model(self):
+        for contract, name in (('round6', 'ppo_avoidance.onnx'), ('traffic_v1', 'ppo_traffic.onnx')):
+            result = self.resolve(['algorithm:=ppo', 'ppo_contract:=' + contract])
+            model = Path(result.params['/motion_controller/ppo/model'].value)
+            self.assertEqual(model.name, name)
+            self.assertTrue(model.is_file())

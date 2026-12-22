@@ -14,6 +14,7 @@ TAGS = {
     "Avoidance/CleanGoalRate": "clean",  # round 5 on: goal without touching the safety box
     "Avoidance/BlockedSeconds": "held_s",
     "Avoidance/TimeoutRate": "timeout",
+    "Avoidance/ContactRate": "contact",
 }
 
 

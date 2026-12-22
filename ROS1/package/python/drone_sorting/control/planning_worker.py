@@ -12,6 +12,7 @@ from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.local_planner import LocalPlanner, PlanResult
 from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
+from drone_sorting.mapping.ppo_traffic import TrafficPpoPlanner
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,8 @@ class PlanningEngine:
                 self.planner = HeuristicPlanner(local_map, request.envelope, self.tuning)
             elif self.algorithm == 'ppo':
                 started = time.perf_counter()
-                planner_type = MoveWaitPlanner if self.tuning.get('contract') == 'shared_move_wait_v1' else PpoPlanner
+                planner_type = {'shared_move_wait_v1': MoveWaitPlanner,
+                                'traffic_v1': TrafficPpoPlanner}.get(str(self.tuning.get('contract')), PpoPlanner)
                 self.planner = planner_type(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
                 startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'dstar_lite':
@@ -89,7 +91,9 @@ class PlanningEngine:
             # A canceled speculative call may have advanced local-goal/visited
             # bookkeeping from a join point that was never reached. Retain grid
             # memory across ordinary STOP, but discard state from canceled work.
-            if reactive:
+            if isinstance(planner, PpoPlanner):
+                planner.cancel()
+            elif reactive:
                 planner.reset()
             elif isinstance(planner, LocalGoalPlanner) and self.generation is not None:
                 planner.reset('canceled_proposal')
@@ -107,6 +111,8 @@ class PlanningEngine:
         started = time.perf_counter()
         if isinstance(planner, MoveWaitPlanner) and request.paused:
             planner.pause()
+        if isinstance(planner, TrafficPpoPlanner):
+            planner.evidence_age = request.requested_time - local_map.stamp
         if isinstance(planner, PpoPlanner):
             result = planner.plan(request.anchor, request.goal, request.plan_time, evidence, physical=request.physical)
         else:

@@ -28,10 +28,11 @@ namespace DroneSorting.PPO
 
         public static bool MovingSweep(Vector3 from, Vector3 to, PilotObstacleMotion mover)
         {
-            Vector3 start = from + Offset - mover.Previous;
-            Vector3 end = to + Offset - mover.transform.position;
-            return SegmentBox(start, end, Half + mover.HalfSize);
+            return Touches(from, to, mover.Previous, mover.transform.position, mover.HalfSize);
         }
+
+        public static bool Touches(Vector3 from, Vector3 to, Vector3 moverFrom, Vector3 moverTo, Vector3 moverHalf) =>
+            SegmentBox(from + Offset - moverFrom, to + Offset - moverTo, Half + moverHalf);
 
         public static bool SegmentBox(Vector3 start, Vector3 end, Vector3 half)
         {
