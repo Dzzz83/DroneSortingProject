@@ -59,8 +59,8 @@ see [handoff](docs/HANDOFF.md) for its review boundary. Round 6 remains deployed
 
 The next recovery comparison will run on the i9 with **one arena**, using a
 fresh traced control fork of the passing Stage 1 parent. See the
-[i9 transfer and launch guide](docs/i9-recovery-control.md). Checkpoints and
-local evidence must be transferred separately from Git; preparation starts no
+[i9 transfer and launch guide](docs/i9-recovery-control.md). The verified checkpoint/evidence
+bundle is available through Git LFS under `artifacts/ppo/`; preparation starts no
 learner. Stage 3 remains blocked pending the recovery review.
 
 ## Setup and commands

@@ -43,10 +43,12 @@ No new curriculum learning ran on this laptop during this preparation.
   including downtime. Do not reset counters to bypass a cap. External manual
   checks must be included in campaign review; confirmation time remains protected.
 
-### Bundle for the i9 (not in Git)
+### Bundle for the i9 (Git LFS)
 
-`ROS1/build/i9-recovery-transfer-20261223.tar.gz` (about 101 MiB) and its
-`.tar.gz.sha256` file must be copied separately to the i9. The archive contains
+`artifacts/ppo/i9-recovery-transfer-20261223.tar.gz` (about 101 MiB) is tracked
+through Git LFS with a text `.sha256` sidecar. Pull it with `git lfs pull`,
+verify the checksum and extract under `ROS1/build` using the i9 guide. No
+separate laptop-to-laptop transfer is required. The archive contains
 the preserved experiment, parent/model/optimizer weights, reports, traces,
 source snapshots, diagnosis and numerical critic check. `transfer.py verify`
 checks every member and the pinned parent hashes. Never rewrite old manifests

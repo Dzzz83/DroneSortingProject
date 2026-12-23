@@ -526,8 +526,10 @@ The sidecar `.sha256` and per-member `transfer.json` verify the archive/evidence
 It contains the closed original run, pinned parent, baseline models, optimizer
 states, reports/actions/fixtures, source snapshots and completed diagnosis.
 It does not contain the new source implementation; pull that through Git.
-No historical manifest or checkpoint was modified. Archive transfer to the i9
-has not been performed by this chat.
+No historical manifest or checkpoint was modified. The identical archive is
+now tracked through Git LFS at `artifacts/ppo/i9-recovery-transfer-20261223.tar.gz`,
+with its checksum as text. Download/extraction on the i9 has not been performed
+by this chat.
 
 Static holdout 6101/6102 and final holdout 7101/7102 are reserved without
 outcome exposure. The recipe-space check covers previous evaluation reports

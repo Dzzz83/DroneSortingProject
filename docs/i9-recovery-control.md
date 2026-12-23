@@ -10,38 +10,38 @@ behavioral reference, not its starting network. Do not resume the old run,
 start Stage 3, deploy, or change the installed trainer. Keep Round 6 intact.
 See [PLAN](PLAN.md) for the remaining experiments and recovery review.
 
-## What to pull and transfer
+## Pull the code and LFS evidence
 
 Pull `feat/milestone2` in the i9's isolated checkout, preserving local edits.
-The code, updated plan and diagnostic hooks are in Git. The binary evidence
-is **not** in Git. Copy these two local files from the original laptop using
-your chosen file-transfer method:
-
-- `ROS1/build/i9-recovery-transfer-20261223.tar.gz` (about 101 MiB).
-- `ROS1/build/i9-recovery-transfer-20261223.tar.gz.sha256`.
-
-Archive SHA-256:
-`46945a8754ff1cc800141f9f9b03e983ac5739e740d54ac351b36c55050b5d8e`.
-
-The archive contains the original experiment, parent and comparison weights,
-optimizer states, reports, traces, source snapshots, critic fixture result
-and completed diagnosis. Historical absolute paths and manifests remain
-unchanged. The new experiment imports verified copies and records new paths,
-CPU configuration, hardware and package/source hashes separately.
-
-On the i9, place both files under `ROS1/build`, check the archive hash, and
-extract there. The archive has a single `i9-recovery-transfer-20261223/` root.
+The code, updated plan and diagnostic hooks are in Git. The verified binary
+bundle is tracked through **Git LFS** under `artifacts/ppo/`; its checksum
+is ordinary text. No separate transfer from the original laptop is needed.
 
 ```bash
-cd ROS1/build
+git lfs install --local
+git pull --ff-only origin feat/milestone2
+git lfs pull --include="artifacts/ppo/i9-recovery-transfer-20261223.tar.gz"
+cd artifacts/ppo
 sha256sum -c i9-recovery-transfer-20261223.tar.gz.sha256
-tar -xzf i9-recovery-transfer-20261223.tar.gz
 cd ../..
+mkdir -p ROS1/build
+tar -xzf artifacts/ppo/i9-recovery-transfer-20261223.tar.gz -C ROS1/build
 ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/diagnostics/transfer.py verify ROS1/build/i9-recovery-transfer-20261223
 ```
 
-Do not extract over existing evidence. A clean Git checkout alone cannot
-supply these files. Treat all original PID/launch records as historical.
+Do not extract over an existing `ROS1/build/i9-recovery-transfer-20261223`
+directory. Verify and reuse an existing matching extraction instead, or choose
+a fresh extraction location. If the archive remains a small LFS pointer, the
+LFS download has not completed; do not attempt extraction or start training.
+
+Archive: `artifacts/ppo/i9-recovery-transfer-20261223.tar.gz` (about 101 MiB).
+SHA-256: `46945a8754ff1cc800141f9f9b03e983ac5739e740d54ac351b36c55050b5d8e`.
+It has one `i9-recovery-transfer-20261223/` root and contains the original
+experiment, parent and comparison weights, optimizer states, reports, traces,
+source snapshots, critic fixture result and completed diagnosis. Historical
+absolute paths and manifests remain unchanged. The new experiment imports
+verified copies and records new paths, CPU configuration, hardware and
+package/source hashes separately. Treat all old PID records as historical.
 
 ## Preflight on the i9: no learning
 
