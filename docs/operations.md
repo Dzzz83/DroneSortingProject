@@ -748,6 +748,64 @@ and [handoff](HANDOFF.md). Neither run should be resumed. The commands below
 describe the separate 28-value workflows. Use the opt-in v2 preparation below
 for the [32-value experiment](PLAN.md#preflight) with both review stops.
 
+### Recovery control on the i9
+
+Use the [one-arena control guide](i9-recovery-control.md) for the verified
+Stage 1 import, separate transfer bundle, CPU source staging, trace checks,
+reserved seeds, budgets and exact launch commands. The ordinary v2 preparation
+below starts random weights and does not replace that import workflow. Do not
+resume the preserved 400,069 run or modify installed dependencies.
+
+### PPO learning traces
+
+For a new single-arena v2 investigation, stage an isolated copy **before**
+preparing the experiment. Run from the repository root. Choose a new
+directory each time. This command copies Unity and the runner, installs
+the logging hooks in those copies and starts no learner or Editor.
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/diagnostics/stage.py ROS1/build/trace-v2
+```
+
+Prepare with the staged runner and use the same runner and project on
+**every** later authorized resume.
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python ROS1/build/trace-v2/Training/ppo_avoidance/run_curriculum.py --project ROS1/build/trace-v2/project --output ROS1/build/curriculum-results/NEW_TRACED_EXPERIMENT --prepare-recovery --preflight-evidence READINESS_JSON
+```
+
+Keep the bundle in place. It
+references the repository ROS package. Use a new experiment output and
+the usual readiness evidence and review stops. Only the staged trainer
+enables these logs. Do not apply it to an existing experiment.
+
+Training and curriculum evaluation both write `decisions.csv` in their launch
+directory. Each `attempt-*/train*` directory has its own zero-based learning row IDs.
+Join within that directory, including on retries.
+
+| Evidence | Meaning |
+| --- | --- |
+| `decisions.csv` | One Unity action per data row. Episode seed, actual stage including rehearsal, layout, arena/episode/decision IDs, start/goal positions, speed, applied turn, Move/Wait, displacement, end position (Unity X/Z metres), remaining route metres, elapsed seconds, rejected ticks, five reward components and terminal outcome. |
+| `learning/initial.pt` | Actor and critic weights at the first processed trajectory, before this launch's updates. On resume these are restored weights. |
+| `learning/rollout-*.npz` | Ordered CSV row IDs, trainer step at segment end, original grid and vector, final next observation, raw sampled actions and log probabilities, masks, done flags, trainer reward, critic predictions, bootstrap value, raw advantages and return targets. |
+| `learning/update-*.npz` | One optimizer minibatch in execution order. Rows repeat across epochs. Includes normalized advantages, value loss inputs, optimizer statistics, critic values, raw turn mean and standard deviation, Move probability and sampled action log probabilities before and after the update. |
+| `learning/complete.json` | Counts after normal trainer return. Missing on incomplete logging. Ignore unfinished `.partial` files. Unity can run ahead of processed trajectories, and some buffered rows may never enter a minibatch. |
+
+Use `numpy.load(..., allow_pickle=False)`. Log probability columns are
+steering log density and branch log probability. Applied turn is the raw
+sample clipped to ±3 and divided by three, with +1 meaning 12° clockwise.
+The trainer checks Unity turn, branch, terminal flag and reward sum before
+recording each segment. Component deltas have float rounding. Use the
+trainer reward for exact advantage calculations. In the pinned ML-Agents
+version the buffer keys for old values and targets coincide. Use rollout
+`value` for the original prediction. The update file preserves both actual
+loss inputs. Changes reflect the whole minibatch, not an individual row.
+
+Allow extra disk and wall time for compressed grids and two additional
+forward passes per minibatch. Production overhead is unmeasured. Run the
+CPU fixtures without learning with
+`ROS1/build/ppo-pilot-venv/bin/python -B -m unittest discover -b -s Training/ppo_avoidance/diagnostics`.
+
 ### Recovery preflight (v2)
 
 Use a fresh isolated Unity copy and the pinned pilot environment. Do not use

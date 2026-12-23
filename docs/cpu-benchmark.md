@@ -72,6 +72,9 @@ startup on the i9 remain unverified until this benchmark runs there.
 
 ## Minimal v2 arena benchmark on the i9
 
+Published on `feat/milestone2` in `db91583`. The user will pull this revision
+and run the benchmark through Codex on the i9. Results are still pending.
+
 This replaces repeating the old four-phase benchmark for the migration decision.
 Pull `feat/milestone2` into a clean isolated checkout. Keep the existing CPU
 Python 3.10.12 environment, Unity 6000.6.0f1 license and the documented
@@ -131,3 +134,17 @@ Local helper verification: four buffered benchmark controls passed. The required
 Noetic typecheck was attempted again but the container was stopped and Distrobox
 failed at `newuidmap`; no ROS production source changed for this helper. The
 actual i9 trials and throughput comparison have not run yet.
+
+## Reported i9 result and current selection
+
+The user supplied completed results from `db91583`: one arena measured
+67.17 total learner steps/s and two measured 103.12, a 53.5% gain. Full phase
+wall times were 231.33/86.12 s; peaks were 17.76/10.13 GiB summed RSS, with
+cold import only in the first phase. Available RAM minima were 12.91/17.96 GiB;
+sampled PSI was zero and no guard triggered. Both trainer/Editor pairs exited
+normally. Raw evidence remains on the i9; these figures were not rerun here.
+
+The user chose **one arena for the recovery control and matched treatments**.
+Do not repeat benchmarks or silently change arena count during resume. Use
+[the i9 control guide](i9-recovery-control.md) for the new workflow. Throughput
+results do not establish model quality or long-run trace overhead.

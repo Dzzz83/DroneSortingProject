@@ -1,10 +1,157 @@
 # Handoff — Checkpoint 5 loop recovery
 
-## Start here — 2026-12-22
+## Start here — 2026-12-23
 
-**Checkpoint 5 preflight is verified; Stage 1 passed and Stage 2 was authorized and launched.** Read
-[verification](verification.md#cp5-recovery-preflight) and [operations](operations.md#recovery-preflight-v2).
-Round 6 stays deployed. Four of six PPO checkpoints remain verified.
+**Next launch is on the i9, using one arena.** The user authorized preparation
+and publication of the new traced recovery workflow. Follow
+[i9 recovery control](i9-recovery-control.md), then [PLAN](PLAN.md) and
+[diagnosis](DEBUG.md). Do not resume the old v2 run or start Stage 3.
+No new curriculum learning ran on this laptop during this preparation.
+
+### Current implementation and transfer
+
+- `diagnostics/stage.py` now builds an isolated **CPU** profile. It copies
+  the runner and logger, disables CUDA visibility and avoids `nvidia-smi`.
+  The frozen top-level trainer/Unity source sets remain unchanged.
+- The staged `control.py` has a prepare-only import of the verified Stage 1
+  parent at **200,019**, preserving policy, critic, optimizer and step. The
+  400,069 candidate remains the behavioral comparison. Both original parent
+  seed-fixture sets passed exact restore/action/repeated-export checks locally
+  (200 samples per seed); preparation launched no learner.
+- Control targets are **300,019 / 400,019**, sampling seeds 21/22, layout
+  seeds 21/22, one arena, 20% rehearsal and unchanged v2 rewards. Layout and
+  sampling seeds have separate controls; starting weights are the fixed parent.
+- `diagnostics/check_critic.py` confirms material loss/gradient differences
+  from the shared old-value/target key without an optimizer update. Fixtures
+  also compare real rollout GAE/targets and actor probabilities with separate
+  keys, using identical weights and no update. The installed package remains
+  unchanged. A separate `critic_old_value_key` treatment applies a process-local
+  correction; the unchanged traced control keeps the original behavior.
+- Per-decision evaluation CSV now includes arena/episode/decision identity,
+  initial/goal positions, measured speed, end position, displacement, route
+  distance, rejection count and reward components. Training traces retain
+  raw/normalized advantages, bootstrap, actual value loss inputs and update
+  probabilities. Join within a launch; preserve and exclude unscored shutdown
+  tails from completed-episode comparisons.
+- Static holdout **6101/6102** and final holdout **7101/7102** were reserved.
+  The transferred evidence had no prior evaluation on these seeds. A bounded
+  recipe audit covered historical seeds 17–22, arenas 0/1 and one million
+  episodes per seed. No holdout result was exposed.
+- The control has an initial 3-hour cap and shared 24-hour campaign ledger,
+  including preparation, child phases and retries. Keep all new outputs under
+  the same campaign directory. Abrupt active time is charged conservatively
+  including downtime. Do not reset counters to bypass a cap. External manual
+  checks must be included in campaign review; confirmation time remains protected.
+
+### Bundle for the i9 (not in Git)
+
+`ROS1/build/i9-recovery-transfer-20261223.tar.gz` (about 101 MiB) and its
+`.tar.gz.sha256` file must be copied separately to the i9. The archive contains
+the preserved experiment, parent/model/optimizer weights, reports, traces,
+source snapshots, diagnosis and numerical critic check. `transfer.py verify`
+checks every member and the pinned parent hashes. Never rewrite old manifests
+or treat their absolute paths as portable resume paths.
+
+### Validation and first launch boundary
+
+Twelve local diagnostic and 28 staged runner tests passed. Parent restoration
+on both original seed sets passed. The final cache-free staged project passed
+76 existing controls and both parent inference episodes, matching all 2,238
+historical decision digests and the final metadata/reward checks. Both
+processes exited 0 without forced shutdown. Copied-cache tests
+had lost the scene manager reference; never copy Library/Temp into the new
+project. The staged startup assertion fails fast on that condition. Full
+inference-only Unity trace checks are recorded in [verification](verification.md#i9-control-preflight).
+The required Noetic check was attempted but Distrobox again failed at
+`newuidmap: Could not set caps`; no ROS production code changed in this work.
+Live optimizer-update tracing and production overhead still need inspection
+on the **first control rollout/update and at 5k steps** on the i9. Stop on
+trace gaps, failed parity, insufficient disk or memory pressure. Do not enable
+the critic correction halfway through a control; use a separate matched run.
+The i9 handoff starts experiment 0 first, not the full treatment queue.
+
+The user wants recovery fixed before later curriculum work. Allow at most
+24 hours across training/evaluation and retries, stopping earlier if evidence
+is sufficient. Keep Round 6 deployed. Four of six PPO checkpoints remain
+verified. Both static stages must be evaluated after each chunk; stop for
+review before Stage 3 even if success gates pass. Independent confirmation,
+unseen static results and the recovery review remain required.
+
+### Current task boundaries
+
+The i9 benchmark is complete; the user selected one arena for the diagnostic
+control despite the two-arena throughput advantage. The user will pull the
+new source and use Codex there. Inspect Git
+status before work and preserve existing edits and ignored experiment artifacts.
+Do not edit frozen PPO/trainer/sensing sources, change either deployed model,
+resume a preserved run, remove Unity locks or stop processes as incidental cleanup.
+If another task must change those sources, coordinate before changing them;
+source edits invalidate the frozen experiment's resume checks. Work on the
+current branch without automatic switching or merging.
+
+### Frozen v2 baseline
+
+`ROS1/build/curriculum-results/cp5-loop-v2-20261222-02/state.json` is
+`review_required`, step **400,069**, `pending: null`. Both Stage 2 chunks,
+all complete seed sets and final strict restoration/export checks finished.
+Use `completed_chunks` for evidence paths; interrupted partial sets are historical.
+
+| Saved step | Stage 1 goals, seeds 101/102 | Stage 2 goals, seeds 101/102 |
+| --- | --- | --- |
+| 300,053 | 100 / 100 | 94 / 92 |
+| 400,069 | 100 / 100 | 95 / 93 |
+
+All remaining failures were timeouts, with zero contacts. Final parity passed
+on 200 recorded samples with exact optimizer/global-step restoration and
+byte-identical repeated exports. Stage 2 requires 95 on each seed, so it failed.
+No Stage 3, budget extension, deployment or gate weakening is authorized.
+
+### What the investigation established
+
+- All 200 starts matched the 500,067 baseline on shared inputs. V2 rescued
+  11 prior timeouts, lost seven goals and failed the same five routes.
+  Median time improved on the 177 paired goals, but mean time rose.
+  Those paired goals account for 51,158 of the 70,778 extra rejected ticks.
+- All 12 timeouts kept requesting Move and repeatedly turned right.
+  Slow initial steering prolonged standstills. Making those turns faster
+  rescued none. Once circling, the policy steered right at every tested
+  goal angle on 84 late observations. The Stage 1 parent already did this
+  on the same inputs. These probes do not show it encountered them in Stage 1.
+- Hiding the no-progress timer cost 35 goals. Reversing the preferred
+  side after the timer capped rescued seven failures but lost five goals.
+  Suppressing loops alone can leave the drone stuck. All failures incurred
+  loop costs. One goal earned less than a stationary timeout before
+  discounting. This does not establish what the optimizer learned from it.
+- Both isolated Editor runs completed. The unmodified replay reproduced
+  all 101,159 decisions in the 92 blocked episodes. Across 652 runs,
+  101/77, 102/1 and 102/32 resisted every intervention. The temporary
+  projects are gone. The [diagnosis](DEBUG.md#current-causal-conclusion)
+  records the controls, limitations and evidence formats.
+
+### Evidence for comparisons
+
+Use `ROS1/build/cp5-v2-diagnosis-400069/` for `closed-loop.csv`,
+`episodes.csv`, `replay.npz`, `observations.npz` and the bearing sweep
+chart and arrays. These are local, Git-ignored artifacts. Keep them
+with the run directories if moving machines. The published branch
+alone lacks this evidence and the latest uncommitted documentation.
+
+The [offline diagnosis](DEBUG.md#phase-1--what-ppo-could-learn-from-these-episodes)
+and [saved critic analysis](DEBUG.md#saved-critic-follow-up) are complete.
+Historical training summaries include rehearsal. They lack per-decision
+advantages and update histories. Use the new traces to investigate which
+updates changed behavior. Exclude 102/1 from reconstructed historical
+route returns only, retaining its timeout in all outcome counts.
+
+Final frozen candidate: `attempt-003-stage-2/checkpoint.pt`, SHA-256
+`bf0fe0d042c0b086948f5350497dba41367609e1647b623794bdf9d182ee1cdf`;
+model SHA-256 `63e790f3c0a104e1d3b68512b73079eb7aff6ff552879badddb72e5f3bb07e22`.
+Preserve the earlier passing Stage 1 and both Stage 2 candidates. Launch PIDs
+below are historical identities, not evidence that processes are still running.
+
+## Historical records — previous experiments and related work
+
+### Preflight and launch history
 
 - Added opt-in `shared_move_wait_v2`, four measured-history inputs, symmetric
   `loop_recovery_v2` cost, strict model checks and a prepare-only random-weight
@@ -31,16 +178,13 @@ Round 6 stays deployed. Four of six PPO checkpoints remain verified.
   available was 11.87 GiB. Identity/command are in `authorized-resume-001.json`;
   launcher output is `authorized-resume-001.log`. Sources and readiness hashes
   matched before launch; no prior weights were imported.
-- The runner evaluates both seeds 101/102 every 100k target and stops at the
-  first Stage 1 pass or 300k cap with `review_required`. **Stage 2 needs review
-  and a recorded approval; do not advance it automatically.** Preserve blocked
-  `-01` as historical evidence. Do not resume either old trained experiment,
-  advance to Stage 3 or deploy. Round 6 remains deployed.
+- Preserve the blocked `-01` preparation and both older trained experiments.
 
 ### i9 benchmark and migration preparation
 
 The user wants only the necessary i9 benchmarks, then future training moved
-there. Publish the minimal helper on `feat/milestone2`; the user will pull and
+there. The helper and v2 dependencies were pushed to `feat/milestone2` as
+[`db91583`](https://github.com/Dzzz83/DroneSortingProject/commit/db9158375e50b7a79080a75ddf36eda2daf8e6fb); the user will pull and
 use Codex on that laptop. Follow [minimal v2 benchmark](cpu-benchmark.md#minimal-v2-arena-benchmark-on-the-i9):
 two 5k-step CPU trials, one/two arenas from the same random v2 initialization,
 with exact restore/export checks. No current checkpoint transfer is required
@@ -61,10 +205,9 @@ on seeds 101/102. Both candidates and all partial evidence remain preserved.
 User explicitly authorized Stage 2. `--approve-stage2` revalidated the passing
 200,019 checkpoint, strictly restored policy/critic/optimizer/step, matched 200
 recorded actions and produced byte-identical exports. Decision:
-`stage-1-review.json` in the `-02` run. Stage 2 continues this model with
+`stage-1-review.json` in the `-02` run. Stage 2 continued this model with
 seeds **21/22**, targets **300,019 / 400,019**, and 20% earlier-stage rehearsal.
-Both stages must be evaluated on seeds 101/102 after each chunk; do both chunks
-even if the first passes. Stop for review before Stage 3 regardless of outcome.
+Both chunks and their evaluations finished. The runner stopped before Stage 3.
 
 Runner PID **53642**, creation time **1797990074.7**; verify identity before
 signaling. Launch command and decision hash are in `authorized-stage2-001.json`,
@@ -115,10 +258,12 @@ automatically or interpret the old `KeyboardInterrupt()` text as a new failure.
 
 ### Workspace
 
-On `feat/milestone2` at `8343427`, the existing runner and reward tools are
-committed (`5fffe71`). The current diagnosis and documentation are local.
-Inspect Git status and preserve unrelated edits. The recovery preflight code and verification are now local alongside those edits. Historical notes below
-describe earlier work. Use the start of this file for current instructions.
+On `feat/milestone2` at published commit `db91583`, the v2 preflight, runner,
+benchmark and dependencies are committed. Current result/handoff updates are
+local documentation edits. Inspect Git status and preserve unrelated edits.
+Experiment artifacts remain ignored under `ROS1/build/`; they are not in GitHub.
+Historical notes below describe earlier work. Use the start of this file for
+current instructions.
 
 ## Previous dashboard and demo work — 2026-12-21
 

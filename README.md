@@ -53,8 +53,15 @@ review before Stage 3. See the [results](docs/verification.md#cp5-reward-results
 and [loop diagnosis](docs/DEBUG.md). The separate 32-value preflight is
 implemented and [verified](docs/verification.md#cp5-recovery-preflight), including
 configured Noetic checks. Its [prepare-only command](docs/operations.md#recovery-preflight-v2)
-creates no weights. Stage 1 passed and the user authorized Stage 2 in the new v2 run;
+creates no weights. The v2 run stopped for review at 400,069: Stage 1 retained 100/100 on both
+seeds; Stage 2 scored 95/93 and failed. No Stage 3 is authorized;
 see [handoff](docs/HANDOFF.md) for its review boundary. Round 6 remains deployed.
+
+The next recovery comparison will run on the i9 with **one arena**, using a
+fresh traced control fork of the passing Stage 1 parent. See the
+[i9 transfer and launch guide](docs/i9-recovery-control.md). Checkpoints and
+local evidence must be transferred separately from Git; preparation starts no
+learner. Stage 3 remains blocked pending the recovery review.
 
 ## Setup and commands
 
@@ -280,6 +287,10 @@ training with elapsed-time rewards. Round 6 remains the default. See
 [dynamic training and live Move/Wait](docs/operations.md#dynamic-training-and-live-movewait)
 for opt-in commands and [Checkpoint 4 evidence](docs/verification.md#ppo-dynamic-movewait-checkpoint-4).
 No candidate policy-quality or predictive-safety claim follows from these controls.
+
+For the next v2 investigation, [stage the traced runner](docs/operations.md#ppo-learning-traces)
+before preparation. It records Unity rewards and PPO decisions through each
+optimizer update in a separate copy. Existing runners keep their original logging.
 
 The [PPO refactor record](docs/verification.md#ppo-refactor-checkpoint-1)
 documents the Round 6 baseline, seeded replay and loaded smoke checks.
