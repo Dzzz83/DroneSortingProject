@@ -39,9 +39,10 @@ not establish live obstacle avoidance or collision-free loaded travel.
 
 ## PPO curriculum Checkpoint 5
 
-2026-12-21 · **Blocked and paused, not verified.** Benchmark dependencies are
-published in `4f18fec`; remaining runner/launcher/export and progress changes
-are local on `feat/milestone2`. Round 6 remains deployed.
+2026-12-22 · **Stage 2 remains below target.** See the [completed reward
+comparison](#cp5-reward-results) and [next experiment](PLAN.md#preflight).
+The original pause below predates the revised run. The runner and reward
+tools are committed in `5fffe71`. Round 6 remains deployed.
 The curriculum work changed no scene/prefab or ROS movement source; the warehouse
 update above is separate. Both deployed model copies
 retain SHA-256 `efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
@@ -169,7 +170,7 @@ Warm training spans were approximately 60–75 agent steps/s; all proposed caps
 sum to 13.5 million steps, roughly 50–63 training hours at those rates, excluding
 evaluations. Actual later-stage costs and passing step counts are unknown.
 
-**Active experiment.** `ROS1/build/curriculum-results/cp5-20261221-01` started
+**Original experiment at launch.** `ROS1/build/curriculum-results/cp5-20261221-01` started
 fresh at 10:51 local time on 2026-12-21 with the recorded defaults. It is separate
 from smoke results and has no initialization model. The original runner owned PID 18664 and later stopped. The resumed runner
 owns PID 46642; use its recorded process-start identity before signaling. Inspect `state.json`
@@ -270,11 +271,158 @@ identities are recorded in `startup-processes.json`. Startup warned that the new
 that file tracks lesson/checkpoint/self-play metadata, while policy/optimizer
 and global step come from the imported checkpoint. This config uses the external
 stage controller and no built-in lessons or self-play. No old-run status file
-was copied, preserving separate run history. The runner will evaluate both stages
-and then train seed 22 to 500,056, stopping before Stage 3. No new gate results
-are available yet. Read live state and logs for current progress; the preparation
-paragraphs above record the earlier pre-training verification state.
+was copied, preserving separate run history.
 
+<a id="cp5-reward-results"></a>
+
+### Revised reward experiment results — 2026-12-22
+
+The 28-value `stage2_reward_v1` run retained −0.01 per elapsed second and
+used +0.05 per metre of new best route progress, −0.05 per rejected second,
++2 for arrival, −2 for timeout and −3 for contact. Training used seeds 21
+and 22. Each cell below gives goals out of 100 deterministic episodes.
+
+| Saved step | Stage 1 / 101 | Stage 1 / 102 | Stage 2 / 101 | Stage 2 / 102 |
+| --- | ---: | ---: | ---: | ---: |
+| 400,082 | 100 | 100 | 85 | 84 |
+| 500,067 | 100 | 100 | 95 | 89 |
+
+All failures were timeouts. Neither checkpoint met the Stage 2 gate of
+95/100 on **each** seed. The runner stopped at `review_required` before
+Stage 3. Under `ROS1/build/curriculum-results/cp5-reward-v1-20261221-01/`
+use the paths in `state.json` → `completed_chunks`. Both final Stage 2
+sets used `-retry-1` after interruptions. Exclude the 75- and 94-episode
+partials. Final `attempt-001-stage-2/export-check/result.json` records
+optimizer restoration, 200 matching actions and byte-identical exports.
+
+The [loop investigation](DEBUG.md) reproduced all 87,750 decisions in 82
+blocked episodes and compared nine diagnostic interventions. It used Unity
+Edit mode and frozen ONNX inference. These controls do not establish warehouse
+performance. The separate 32-value model has no training results yet.
+
+<a id="cp5-recovery-preflight"></a>
+
+## Checkpoint 5 recovery preflight — 2026-12-22
+
+Implemented `shared_move_wait_v2` (32 floats + unchanged 5×48×48 grid),
+`loop_recovery_v2` and the separate prepare-only fresh-run profile. Existing
+v1 observations/rewards and Round 6 defaults remain available. No learning,
+stage approval, old-run resume or model deployment ran. The only new network
+is an untrained step-zero test fixture; it is separate from experiment weights.
+
+Evidence: `ROS1/build/cp5-preflight-20261222/`. The fresh isolated project is
+its `unity/` subdirectory. `RecoveryVerification.Run` compiled and passed
+**905 assertions**, including zero initialization, duplicate timestamps,
+mirrored tight loops, a single bend/reversal, straight/narrow travel,
+stationary turning and translation-only charging. Wait, transition, rejected
+motion and qualifying progress controls had no extra loop cost.
+`DynamicScenarioVerification` passed **76 assertions** across all three
+schedules, seeded traffic, contact, terminal accounting and wait/detour ordering.
+
+Regenerated all 82 final blocked Stage 2 layouts from saved actions: 16 timeouts
+and 66 goals. Every outcome and rejection count matched. Exact replay required
+the measured float tick `0.0199999921`, used directly rather than round-tripped
+through Unity's time-setting property, and the runtime's turn multiplication
+order. Earlier divergent attempts remain logged; their results are not acceptance
+evidence. `recovery-final.json` is the final fixture. Python comparisons passed
+for every decision and both mirrored controls: maximum feature error
+**0.000004963**, with identical loop-window eligibility. This is recorded-action
+reconstruction, not a new policy or coupled warehouse trial.
+
+The proposed numerical defaults were retained. `analysis/result.json` and
+`episodes.csv` report:
+
+| Control group | Episodes with actual loop cost | Episodes |
+| --- | ---: | ---: |
+| Prior timeouts | 16 | 16 |
+| Prior blocked goals | 21 | 66 |
+
+There were 38,794 qualifying decision windows and 2,838.846 eligible translation
+seconds after route-progress, Wait/transition and blocked-tick exclusions.
+Seed 102 episode 62 incurred 1.006414 in loop cost (50.321 eligible seconds),
+including detection of its tight late circling. Episode 50 triggered only 56
+decision windows and cost 0.0796: ongoing route progress suppresses most charges.
+The 21 charged successes cost 0.0044–1.937491. All seven above 0.3 accumulated
+13–34 net rotations. Their success does not make every such window a false
+positive; these controls cannot show whether a faster productive detour existed.
+All 66 complete successful trajectories still scored above the stationary-timeout
+return of −5 (minimum −3.535615). The schedule discourages sustained loops while
+retaining those recorded success preferences. It does not prove future learning
+will improve or that useful detours can never be charged.
+
+The real 32-input communicator replayed the overtaking stationary-contact
+control twice with identical tensor hashes and terminal rewards. Both processes
+exited 0 without forced shutdown. A separate inference-only probe captured
+12 real tensor/action fixtures. CPU ONNX and Unity Inference Engine CPU both matched all 12 actions
+(`cpu.json`, `unity-parity.log`). Seeded curriculum controls passed 18,873
+assertions, including 32-input arena wiring and earlier-stage rehearsal. Strict policy/critic/optimizer/global-step restoration
+at **step 0**, recorded action equality and byte-identical repeated exports
+passed on all 12 fixtures; there was no optimizer update. Post-learning Adam
+moments for the new network remain untested until authorized learning occurs.
+
+**Python checks:** 28 buffered runner tests passed in the pinned Python 3.10.12
+environment. They cover preparation without children, blocked readiness,
+fixed retry seeds/targets, exact-restore-before-retry, reuse of completed seeds,
+partial-set retries, integrity failures, Stage 1 early-pass/cap stops and Stage 2
+pass/failure stops. No normal resume crosses review; explicit Stage 1 approval
+selects a passing frozen checkpoint and prepares Stage 2 without training.
+Host Python with read-only Noetic import sources passed 13 Move/Wait tests,
+7 pilot-adapter tests, 4 recovery tests, 5 curriculum gates and 5 worker tests.
+This fallback does not verify ROS system Python/NumPy. Supplemental Pyright
+using the same rules plus explicit installed Noetic package paths passed with
+0 errors/warnings. All 19 changed Python files parsed, and `git diff --check` passed.
+
+**Readiness verified after container startup:** the initial Distrobox launch
+failed with `newuidmap: Could not set caps`. Once the user started `ros-noetic`,
+`bash ROS1/scripts/run_typecheck.sh` passed with **0 errors and 0 warnings**.
+Noetic's `/usr/bin/python3` imported NumPy **1.17.4**. All **34 affected tests**
+passed there: 13 Move/Wait, 7 pilot adapter, 4 recovery, 5 curriculum gate and
+5 planning-worker tests. An initial malformed unittest command collected no
+suite; the corrected explicit suite command ran all 34 successfully.
+`noetic-verification.json` records these results. Earlier Unity, runner and
+export results were reused after verifying their evidence hashes were unchanged.
+
+The original `cp5-loop-v2-20261222-01` remains sealed as `preflight_blocked`.
+The fresh `ROS1/build/curriculum-results/cp5-loop-v2-20261222-02` is **prepared
+at step 0**, using `readiness-noetic.json`, with frozen source/manifest hashes
+and no experiment weights. Its prepare-only command launched no learner.
+Training requires separate authorization. Neither existing trained experiment
+nor deployed Round 6 was modified. Checkpoint 5 remains open pending training.
+
+**Authorized launch — 2026-12-22 21:47 +07.** The user authorized starting
+training. Frozen sources, readiness evidence, empty fresh results, available RAM,
+ML-Agents port and process/project ownership were checked before launch. The
+runner started Stage 1 seed 18 with target 100,000 and no imported checkpoint.
+Process identity and command are recorded in the run's `authorized-resume-001.json`.
+No learning result or gate pass is claimed at launch. The first passing Stage 1
+checkpoint or 300k cap requires review before Stage 2.
+
+**Recovery — 2026-12-22 22:29 +07.** After laptop closure/reboot, the first
+chunk's frozen and working checkpoint/model hashes matched at 100,032 steps.
+The incomplete seed-101 set contained 66 goals and 17 timeouts, zero contacts,
+in 83 episodes. No seed gate is claimed from that partial set. No owned
+processes remained; the isolated Unity lock predated reboot and was removed.
+Source/manifest integrity and available RAM checks passed. User-authorized
+resume starts with pending evaluation, preserving partial files under their
+original paths and using a retry directory. `authorized-resume-002.json`
+records process identity, stale-lock evidence and the resume step. Stage 1
+review before Stage 2 remains mandatory.
+
+**Stage 1 result and Stage 2 authorization.** At 100,032 steps, complete
+seed-101/102 results were 79/100 and 90/100 goals. At 200,019 steps both
+scored 100/100, with no contacts, timeouts, full waits, rejected ticks or
+≥720-degree net turns across all 200 episodes. Median elapsed was 36.351 s,
+maximum 148.815 s; median waiting was the 0.08 s startup transition.
+Strict restoration/export parity passed on 200 recorded samples at 200,019.
+The runner stopped for review with no pending evaluation.
+
+The user authorized Stage 2. Approval rechecked the selected frozen candidate
+and repeated exact restoration/action/export checks successfully, recording
+`stage-1-review.json`. Stage 2 launched at 2026-12-23 08:41 +07 from 200,019,
+using seeds 21/22 and targets 300,019/400,019. Both stages are evaluated after
+each chunk; the runner stops before Stage 3 regardless of outcome. Launch
+identity and decision hash are in `authorized-stage2-001.json`. These are
+launch checks, not Stage 2 acceptance evidence.
 
 ## PPO dynamic Move/Wait Checkpoint 4
 

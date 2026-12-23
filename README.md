@@ -46,13 +46,15 @@ and current loaded clearance. Its 0.25 m probe increment remains the lateral
 bypass step, so opening detection still uses short decisions. All four modes use
 the same movement publisher and fresh loaded clearance checks.
 
-Checkpoint 5 adds [staged curriculum training](docs/operations.md#curriculum-training)
-with seeded outcome gates and checkpoint/export records. The current run is
-paused after retention regression; see [handoff](docs/HANDOFF.md). Round 6
-remains deployed. The
-[revised reward experiment](docs/PLAN.md#stage-2-reward-experiment) has an explicit
-checkpoint import that prepares a separate run without training; its two Stage 2
-chunks require a later authorized resume and stop for review before Stage 3.
+[Checkpoint 5](docs/PLAN.md#ppo-5) remains open. The revised reward run
+finished at 500,067 steps. Stage 1 passed both seeds, but Stage 2 scored
+95/100 and 89/100 against a 95/100 target on each. The runner stopped for
+review before Stage 3. See the [results](docs/verification.md#cp5-reward-results)
+and [loop diagnosis](docs/DEBUG.md). The separate 32-value preflight is
+implemented and [verified](docs/verification.md#cp5-recovery-preflight), including
+configured Noetic checks. Its [prepare-only command](docs/operations.md#recovery-preflight-v2)
+creates no weights. Stage 1 passed and the user authorized Stage 2 in the new v2 run;
+see [handoff](docs/HANDOFF.md) for its review boundary. Round 6 remains deployed.
 
 ## Setup and commands
 

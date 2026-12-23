@@ -75,7 +75,10 @@ class PlanningEngine:
                 self.planner = HeuristicPlanner(local_map, request.envelope, self.tuning)
             elif self.algorithm == 'ppo':
                 started = time.perf_counter()
-                planner_type = MoveWaitPlanner if self.tuning.get('contract') == 'shared_move_wait_v1' else PpoPlanner
+                contract = self.tuning.get('contract', 'round6')
+                if contract not in ('round6', 'shared_move_wait_v1', 'shared_move_wait_v2'):
+                    raise ValueError('Unknown PPO contract')
+                planner_type = MoveWaitPlanner if contract != 'round6' else PpoPlanner
                 self.planner = planner_type(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
                 startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'dstar_lite':
@@ -90,7 +93,14 @@ class PlanningEngine:
             # bookkeeping from a join point that was never reached. Retain grid
             # memory across ordinary STOP, but discard state from canceled work.
             if reactive:
-                planner.reset()
+                if isinstance(planner, MoveWaitPlanner) and planner.recovery_enabled and planner.destination == request.goal:
+                    recovery, heading = planner.recovery, planner.heading
+                    planner.reset()
+                    planner.recovery = recovery
+                    planner.destination = request.goal
+                    planner.heading = heading
+                else:
+                    planner.reset()
             elif isinstance(planner, LocalGoalPlanner) and self.generation is not None:
                 planner.reset('canceled_proposal')
         self.generation = request.reactive_generation

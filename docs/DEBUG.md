@@ -1,17 +1,219 @@
-# Checkpoint 5 retention regression — training paused
+# Checkpoint 5 — Stage 2 timeouts
 
 Separate warehouse investigation: [Round 6 at 2 m/s on the extended yard](round6-highspeed-diagnosis.md).
 The refill/reporting repair passed three subsequent 1.2 m/s trials; 1.6 and 2.0 m/s
 remain unsuitable for the demo after moving-forklift contacts. The curriculum
 investigation below is preserved.
 
-## Problem and scope
+## Revised reward experiment — 2026-12-22
+
+The runner stopped at `review_required` before Stage 3. Use the completed
+evaluation directories indexed by `completed_chunks` in
+`ROS1/build/curriculum-results/cp5-reward-v1-20261221-01/state.json`.
+Both final Stage 2 reports use the `-retry-1` directories. Exclude the
+interrupted partial attempts. The final export report confirms optimizer
+restoration, matching actions and byte-identical exports at 500,067 steps.
+
+Stage 1 passed 200/200 at both checkpoints. Stage 2 improved from 85/84
+to 95/89 goals on seeds 101/102. All 16 remaining failures were timeouts.
+Seed 102 missed the 95/100 target by six. No contact was recorded.
+On the 200 matched Stage 2 starts, 167 succeeded twice, 17 recovered,
+14 failed twice and two regressed (seed 102 episodes 49 and 75).
+Stage 2 action digests matched for both checkpoints. All 154,264 and
+118,139 decisions selected Move. The 0.08 s of waiting per episode was
+the startup transition. Rejected physics ticks fell from 318,330 to 85,883.
+On the 167 paired successes median time fell from 25.8 to 25.4 seconds.
+The original 400,115 model achieved 139/200. On the only 33 comparable
+original 500,085 starts, goals rose from 15 to 31 with the revised model.
+These results do not establish that any one reward change caused the gains.
+
+### Failure mechanism
+
+All 16 timeouts involved sustained left turns. After the first rejected
+movement, 13 never issued another right turn. Across all 16, 45,576 of
+45,729 decisions from first rejection onward turned left. Net heading change
+was 35–88 full rotations per episode. In 13 cases the last 100 seconds
+fit inside a bounding box with diagonal under 5 m. The closest sampled
+approach among failures was 5.28 m away (arrival radius 1 m).
+
+Both successful and unsuccessful trajectories turn left when blocked.
+Every decision containing a rejected tick turned left, including 6,726
+such decisions in 66 successful episodes. The failures repeatedly returned
+to blocked positions. Rejections consumed 28–116 seconds per timeout.
+Rejection means the safety check prevented translation, not physical contact.
+`DronePolicyPilotAgent.DynamicAction` still updates heading while blocked.
+
+| Blocked stretches on direct route | Episodes | Timeouts at 400,082 | Timeouts at 500,067 |
+| --- | ---: | ---: | ---: |
+| None | 118 | 1 | 0 |
+| One | 63 | 20 | 8 |
+| Two or more | 19 | 10 | 8 |
+
+Using the generated arena, sample `SafetyBox.Blocked` at 2 cm intervals
+from start to the edge of the goal radius. Count contiguous blocked stretches,
+which can include several objects. This describes the layout, not the
+actual flown path. Seed 102 had 44 obstructed routes versus 38 for seed 101,
+including 11 versus 8 with multiple obstructions. Both regressions had one
+obstruction. The 5 versus 11 failures alone give weak evidence of a seed
+effect (two-sided Fisher exact p ≈ 0.19, treating layouts as independent).
+
+### Focused controls and limits
+
+- At the 11,572 decisions with rejected motion in the failures, test nine
+  turns from −12° to +12° in 3° increments from the pre-decision state.
+  In 1,251 cases at least one sampled turn cleared all five physics ticks.
+  The rest may need earlier steering or additional turning time. A clear
+  next step does not establish a route to the goal.
+- At decisions 2100, 2400, 2700 and 3000 in each failure, deterministic
+  inference exactly reproduced all 64 turns. All turned left, including 38
+  with the goal to the right. A synthetic X reflection of the grid, heading,
+  velocity, relative bearing, previous turn and trail directions still gave
+  64 left turns. Clearing trail values alone retained all 64. This supports
+  a learned directional bias in these states. It does not identify its
+  training cause or prove that turning right would succeed.
+- Reconstructed all 200 final episodes and the same 16 layouts at 400,082
+  in disposable Unity Edit mode using the evaluation seeds, episode indices,
+  saved turns, initial 80 ms transition, runtime timestep and loaded safety
+  box. All outcomes and rejection counts matched. All 2,357 sampled input
+  hashes matched, covering starts, periodic timeout observations and samples
+  after blocked movement. This was recorded-action replay, not new training
+  or a coupled warehouse trial.
+
+Local evidence in `ROS1/build/reward-experiment-check/` includes
+`stage2-500067-diagnosis.csv`, `stage2-timeouts.png` and
+`stage2-500067-replay.npz`. Archive keys use chunk index, seed and episode.
+Trace columns are Unity X/Z, goal X/Z, speed, distance, relative goal angle
+in radians, normalized turn, rejected ticks, route distance and end distance.
+Samples store the decision index as int32 bits followed by the grid and vector.
+Options store the direct obstruction count then clear turn counts per decision.
+Maps mark blocked loaded positions at 0.25 m cell centres.
+
+### When the left bias appeared
+
+Feed each export the same 16 observations immediately after the first
+rejected decision in the final failures. The Stage 1 parent turned left
+3/16 times, the revised 400,082 model 15/16 and the revised 500,067 model
+16/16. Earlier Stage 1 attempts 001 and 002 gave 16/16 and 11/16 respectively.
+Both original Stage 2 exports also produced 16/16 left turns, though
+the original 500,085 model selected Wait in all 16. The parent already
+turned left on 62/64 late loop inputs. Thus the tendency near first
+blockage strengthened during Stage 2 in both runs. These selected inputs
+do not establish why training favored left or how often earlier policies
+would reach those states themselves.
+
+### Goal direction and trail memory
+
+For each of the 64 late inputs above, vary only the sine and cosine of
+the goal bearing from −180° through 175° in 5° steps. Count inputs where
+the final model turns left at every sampled angle.
+
+| Grid | Trail memory | Always left |
+| --- | --- | ---: |
+| Recorded | Recorded | 64/64 |
+| Recorded | Zeroed | 57/64 |
+| Clear reference | Recorded | 27/64 |
+| Clear reference | Zeroed | 0/64 |
+
+These are synthetic sensitivity tests. Clearing the grid uses a saved
+open Stage 1 grid with the same footprint boundary. No clearance checks
+are disabled during motion. The two input groups together can outweigh
+the influence of goal bearing. An always-left response on these inputs
+does not imply that the policy always turns left elsewhere.
+
+`TrailMemory.Write` probes 3 m away with a 1.5 m radius. A loop confined
+within 1.5 m of the current position can escape those probes. Eleven of 64
+late samples had no active directional probes. The separate distance flown
+since best progress saturates at 50 m and was saturated in 44/64. This
+observation encodes no additional distance beyond that point. Zeroing only
+this scalar weakened the left turn on 63/64 inputs (median change 0.63°
+per decision). Thus the model responds to a signal of prolonged poor
+progress by steering farther left on these samples.
+
+### Closed-loop diagnostic controls
+
+Use the 82 final Stage 2 episodes with at least one blocked physics tick,
+including all 16 timeouts and 66 goals. In a disposable Unity Edit-mode
+copy, regenerate the static layouts and feed fresh observations to the
+frozen 500,067 ONNX policy at each decision. Reuse sensor grids within a
+layout only at identical snapped origins. Retain the normal loaded safety
+box, 80 ms branch transition, 1 m arrival radius and 300 s timeout.
+
+Brief turn controls override steering by 9° per decision for eight decisions
+(72° total), then return control to the same policy. Start at the first
+decision containing a rejected tick in the baseline, or ten decisions
+earlier, clipped at episode start. These are diagnostic interventions with
+advance knowledge of a blockage. Memory tests zero selected inputs from
+the original first blocked decision onward while still recording the trail.
+No model update, new training or warehouse trial is involved.
+
+For sustained reflection, mirror the observation about world X = 0 from
+the trigger onward (reverse grid columns, negate X velocity and heading,
+relative bearing sine and previous turn, reverse the directional probe
+order around the forward axis). Negate the resulting steering action back
+into the real layout. The same safety checks still run in the original
+world. This changes the policy's preferred side throughout the detour.
+
+| Intervention | Rescued of 16 | Lost of 66 |
+| --- | ---: | ---: |
+| Brief left, early | 2 | 2 |
+| Brief right, early | 4 | 2 |
+| Brief left, at blockage | 1 | 0 |
+| Brief right, at blockage | 0 | 1 |
+| Sustained reflection, early | 10 | 9 |
+| Sustained reflection, at blockage | 11 | 10 |
+| Zero all trail inputs | 0 | 2 |
+| Zero directional probes | 0 | 1 |
+| Zero both progress history inputs | 0 | 1 |
+
+All 87,750 baseline steering and branch outputs matched the recorded
+actions exactly, as did episode lengths, rejection counts and outcomes.
+Both Unity runs exited successfully. All 820 episodes used Move throughout.
+See `ROS1/build/reward-experiment-check/stage2-turn-study.csv` and
+`stage2-turn-study.png`. The CSV records the baseline first blocked decision
+(zero-based), decision count, arrival, rejected physics ticks, closest goal
+distance in metres, net left rotations and Wait decisions.
+
+### Conclusion and limits
+
+Sustained reflection at blockage rescued 11 failures but created 10 new
+timeouts. The five persistent failures under that control accumulated
+50–79 net **right** rotations. The loop persists with either handedness.
+Removing all memory reduced median net left rotations on the original
+failures from 58 to 39 but recovered none. Fourteen different failures
+reached the goal under at least one control. This is a retrospective
+union across different interventions, not an achievable score for a
+single tested policy. Seed 102 episodes 1 and 50 resisted every control.
+
+The two unresolved baseline traces differ. Episode 1 reached its best
+route-field distance of 35.70 m at 185.2 s. At 298.6 s it was just 7.04 m
+from the goal in a straight line but still 38.83 m away by the route field.
+Trail progress uses straight-line distance while reward uses route distance,
+so those signals can disagree. Episode 50 at 0.314 m/s was still improving
+its route distance at 299.5 s (35.02 m initially, 8.34 m remaining) after
+about 49 net rotations. The field is a training estimate of traversable
+distance. These traces do not prove that either layout is impossible.
+
+The evidence implicates persistent circling and sensitivity to detour side
+and timing. It does not identify a training update responsible for the bias.
+No repair was applied. The runner remains at review before Stage 3.
+
+### Recovery preflight follow-up — 2026-12-22
+
+The separate v2 recovery contract and direction-neutral cost are implemented;
+no new learning ran. [Preflight controls](verification.md#cp5-recovery-preflight)
+reproduced all 82 blocked episodes exactly and compared Unity/ROS features.
+The retained trigger charged all 16 failures and 21 successful controls, including
+tight circling in seed 102 episode 62. All 66 successful totals remained above
+stationary timeout, but the controls cannot establish future learning gains or
+rule out charges on useful detours. Configured Noetic verification now passes;
+the fresh `-02` preparation is ready at step 0. Training has not started and
+requires separate authorization.
+
+## Original retention regression
 
 The user requested a pause after repeated regression while learning Stage 2.
-That original run remains paused. The separate revised reward experiment was
-subsequently authorized and launched; its latest timestamped evaluation snapshot
-is in [handoff](HANDOFF.md). A complete candidate gate and second-chunk comparison
-are still pending in that snapshot. No restart of the original run is authorized.
+That original run remains paused. The revised experiment above used a separate
+run directory. No restart of the original run is authorized.
 The independent i9 CPU benchmark remains
 running on the other machine according to the user and was not controlled here.
 Round 6 remains deployed.

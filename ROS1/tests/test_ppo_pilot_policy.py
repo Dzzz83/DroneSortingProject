@@ -51,6 +51,14 @@ class PilotPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ppo_pilot_policy.PilotPolicy('unused')
 
+    def test_recovery_network_is_separate_and_never_pads_v1(self):
+        self.session.get_inputs.return_value = [tensor('obs_0', (5, 48, 48)), tensor('obs_1', (32,))]
+        policy = ppo_pilot_policy.PilotPolicy('unused')
+        self.assertEqual(policy.vector_size, 32)
+        policy([np.zeros((1, 5, 48, 48)), np.zeros((1, 32))])
+        with self.assertRaises(ValueError):
+            policy([np.zeros((1, 5, 48, 48)), np.zeros((1, 28))])
+
     def test_stacked_mlp_does_not_require_a_grid(self):
         self.session.get_inputs.return_value = [tensor('obs_0', (76,)), tensor('action_masks', (2,))]
         policy = ppo_pilot_policy.PilotPolicy('unused')

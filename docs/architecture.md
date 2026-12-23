@@ -235,6 +235,27 @@ fixture only establish the encoder/transport path. `ppo_pilot_policy.py` validat
 hybrid exports for the evaluator and CPU comparison and has no command authority.
 See the [provisional contract and commands](operations.md#experimental-ppo-training-pilot).
 
+The separate `shared_move_wait_v2` candidate appends four float32 inputs to
+v1's unchanged 28 values: time without 0.5 m horizontal goal progress,
+hysteretic local returns, signed integrated steering and displacement efficiency.
+`RecoveryMemory.cs` and `mapping/ppo_recovery.py` sample measured Unity X/Z or
+ROS X/Y once per decision, before applying the next action. Clockwise Unity +Y
+is positive; ROS heading is negated. Time-bounded history includes ordinary
+waits and same-trip STOP/restart, clears on destination/trip reset, ignores
+duplicate timestamps and rejects backward/nonfinite time. Ten-second boundaries
+are interpolated for irregular samples. All four values start at zero.
+No queued endpoint, static route field or privileged map enters these inputs.
+
+The v2 grid remains 5×48×48. Both adapters reject a mismatched vector/model;
+unknown contracts fail before movement. `loop_recovery_v2` retains revised
+rewards and charges 0.02 per eligible second of actual translation. The latest
+completed ten-second window must include a completed local return, ≥360° net
+turning, ≥1 m travel, efficiency ≤0.25 and <0.5 m best route improvement.
+Route progress clears eligibility immediately. Stationary Wait, transition and
+rejected ticks have no loop charge. Terminal rewards remain idempotent; reward
+components are logged separately. See [definitions](PLAN.md#preflight) and
+[controls and limitations](verification.md#cp5-recovery-preflight).
+
 The shared candidate is explicitly selected with `ppo_contract:=shared_move_wait_v1`
 and a matching `ppo_model`; the default remains Round 6. `MoveWaitPlanner` uses
 current version 2 48×48×24 evidence, the 28-value navigation vector and five
@@ -345,6 +366,11 @@ any rounding offset. D* Lite can still reuse costs for the same local goal.
 
 
 ## Curriculum ownership
+
+This section describes the implemented 28-value `shared_move_wait_v1`
+curriculum. The separate [recovery features and review stops](PLAN.md#preflight)
+are implemented as a separate opt-in profile. The existing runner's Stage 2 import path is
+specific to the [completed reward comparison](verification.md#cp5-reward-results).
 
 `CurriculumScenario` selects one of six training stages. `AvoidanceArena` owns
 the seeded episode, static route field and stage-specific traffic count;

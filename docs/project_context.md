@@ -12,19 +12,17 @@ Published on `feat/milestone2`: scene `064ef12`, curriculum/reward experiment
 `5fffe71`, refill/reporting repair `aa831fe`. Use 1.2 m/s for demo rehearsal;
 it is a tested configuration, not a proven safety threshold.
 
-The active [PPO plan](PLAN.md#ppo-checkpoint-tracker) has **4 of 6 checkpoints
-verified**: Round 6 refactoring, the Linux GPU/inference pilot,
-[shared sensing with 12 m coverage](verification.md#ppo-shared-sensing-checkpoint-3),
-and [dynamic scenarios and Move/Wait](PLAN.md#ppo-4). [Curriculum training](PLAN.md#ppo-5) is blocked and paused by the user at
-500,085 steps after Stage 1 retention fell from 100%/100% to 57%/56%.
-The original Stage 2 evaluation is incomplete. The revised reward experiment
-`cp5-reward-v1-20261221-01` started with user authorization at 20:03 +07, using
-two fixed Stage 2 chunks with a review stop. The 21:15 +07 snapshot is evaluating
-400,082 steps: Stage 1 has 100/100 goals on both seeds, Stage 2 seed 101 has
-85/100 and seed 102 is incomplete. Checkpoint 5 remains blocked. Read live state
-before taking action; read the
-[handoff](HANDOFF.md) and [diagnosis](DEBUG.md). The separate i9 CPU benchmark
-is still running according to the user; results are pending.
+The [PPO tracker](PLAN.md#ppo-checkpoint-tracker) has **4 of 6 verified**.
+The [revised reward run](verification.md#cp5-reward-results) stopped at
+500,067 with Stage 1 retained and Stage 2 below target. The original run
+remains paused at 500,085. Preserve both. Start with the [handoff](HANDOFF.md)
+and [diagnosis](DEBUG.md) for the [Checkpoint 5 preflight](PLAN.md#preflight).
+The opt-in 32-value contract, loop penalty and two review stops are implemented.
+[Preflight checks](verification.md#cp5-recovery-preflight), including configured
+Noetic verification, passed. The new `-02` experiment was authorized and
+launched for Stage 2 after Stage 1 passed at 200,019; it must stop for review
+before Stage 3.
+
 Round 6 remains deployed. Version 2 shares instantaneous collider velocity and
 full 3D occupancy; 36 tensor fixtures, a real-grid GPU pilot and all four final
 loaded trials passed. The 16 m attempts include two starvation failures and
@@ -79,10 +77,11 @@ See [verification](verification.md) for course revisions and earlier results,
 | Occupancy heuristic | `mapping/heuristic_planner.py`; goal bearing and latched bypass decisions without graph search |
 | Experimental PPO | `mapping/ppo_planner.py` owns trip/navigation state; `mapping/ppo_policy.py` owns Round 6 sensing, encoding and ONNX inference. Model: `ROS1/package/models/ppo_avoidance.onnx`, [setup](../README.md#setup-and-commands) |
 | PPO training and evaluation | `Unity/Assets/PPO/`: `AvoidanceArena` owns episode setup, `AvoidanceLayout` generates obstacles, `AvoidanceRouteField` supplies training reward distance. Evaluation in `Training/ppo_avoidance/`; optional Windows ROS container in `ROS1/docker/` |
-| Shared Move/Wait candidate | `mapping/ppo_move_wait.py`; explicit `ppo_contract:=shared_move_wait_v1` + matching model. Worker proposes `ppo_wait`; controller owns STOP/acknowledged restart. Default stays Round 6. |
+| Shared Move/Wait candidate | `mapping/ppo_move_wait.py`; explicit `ppo_contract:=shared_move_wait_v1|shared_move_wait_v2` + matching 28/32-input model. Worker proposes `ppo_wait`; controller owns STOP/acknowledged restart. Default stays Round 6. |
 | Seeded traffic, episode rewards and controls | Unity `DynamicAvoidanceScenario`, `PilotObstacleMotion`, `MoveWaitEpisode`, `LoadedTrainingContact`; Editor `DynamicScenarioVerification`, `MoveWaitWarehouseVerification`; `Training/ppo_avoidance/check_scenarios.py`, `ROS1/tools/run_move_wait_trial.py`, `verify_move_wait.py`, `ROS1/tests/test_ppo_move_wait.py`. [Commands](operations.md#dynamic-training-and-live-movewait). |
+| Recovery preflight | `mapping/ppo_recovery.py`, Unity `RecoveryMemory`, Editor `RecoveryVerification`; `Training/ppo_avoidance/check_recovery.py` compares measured-history fixtures and loop controls; `preflight_model.py` creates step-zero export fixtures without learning. [Results](verification.md#cp5-recovery-preflight). |
 | Curriculum training and gates | `Training/ppo_avoidance/run_curriculum.py`, `curriculum.py`, `evaluate_curriculum.py`, `memory_pressure.py`, `ppo_curriculum.yaml`; Unity `CurriculumScenario`, Editor `CurriculumVerification`; gate tests `ROS1/tests/test_ppo_curriculum.py`, runner/monitor tests `Training/ppo_avoidance/test_curriculum_runner.py`, `test_memory_pressure.py`. [Commands and records](operations.md#curriculum-training). |
-| Independent CPU machine benchmark | `Training/ppo_avoidance/benchmark/run_cpu.py`; [setup, commands and interpretation](cpu-benchmark.md). Fresh CPU training, resume and short seeded evaluations; never joins the active experiment. |
+| Independent CPU machine benchmark | `Training/ppo_avoidance/benchmark/run_cpu.py`; minimal v2 one/two-arena comparison: `run_arena_scaling.py`. [Setup, commands and interpretation](cpu-benchmark.md). Fresh CPU training, resume and short seeded evaluations; never joins the active experiment. |
 | PPO encoder/trainer pilot | `Training/ppo_avoidance/headless.py`, `ppo_pilot.yaml`, `ppo_shared_sensing.yaml`, `probe.py`, `verify_export.py`, `verify_cpu.py`, `stress_fixtures.py`; Unity `DronePolicyPilotAgent`, `PilotGridSensorComponent`, Editor `PilotParity`; ROS `mapping/ppo_pilot_policy.py`. [Commands and provisional contract](operations.md#experimental-ppo-training-pilot). Never selected by warehouse launch. |
 | Sole command owner | `control/motion_controller.py`; entry `ROS1/package/nodes/motion_controller.py`. Feedback wakes bounded refill; periodic deadlines/status remain 50 Hz. |
 | Route proposal worker | `control/planning_worker.py`; owns mutable planner state and immutable map snapshots, with no command authority. See [architecture](architecture.md#planning-and-movement). |

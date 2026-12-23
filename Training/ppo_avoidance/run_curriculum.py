@@ -10,6 +10,7 @@ import copy
 import fcntl
 import hashlib
 import json
+import importlib.metadata
 from pathlib import Path
 import signal
 import shutil
@@ -19,7 +20,7 @@ import sys
 import torch
 import yaml
 
-from curriculum import CONTRACT, STAGES, evaluation_passes, paired_evaluations_pass
+from curriculum import CONTRACT, RECOVERY_CONTRACT, LOOP_SETTINGS, STAGES, evaluation_passes, paired_evaluations_pass
 from memory_pressure import GUARD_SETTINGS
 
 DIRECTORY = Path(__file__).resolve().parent
@@ -37,7 +38,12 @@ def source_hashes(project):
     sources = [*DIRECTORY.glob('*.py'), DIRECTORY / 'ppo_curriculum.yaml',
                *project.glob('Assets/PPO/**/*.cs'), *project.glob('Assets/Scripts/Sensors/*.cs'),
                project / 'Assets/PPO/AvoidanceTraining.unity',
-               Path('ROS1/package/python/drone_sorting/mapping/ppo_pilot_policy.py')]
+               *[Path('ROS1/package/python/drone_sorting/mapping') / name for name in
+                 ('ppo_pilot_policy.py', 'ppo_move_wait.py', 'ppo_recovery.py', 'ppo_planner.py', 'occupancy_projection.py')],
+               *[Path('ROS1/package/python/drone_sorting/control') / name for name in
+                 ('planning_worker.py', 'motion_controller.py')],
+               project / 'Packages/manifest.json', project / 'Packages/packages-lock.json',
+               project / 'ProjectSettings/ProjectVersion.txt']
     return {str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
 
 
@@ -125,6 +131,8 @@ PARENT_MODEL_SHA256 = '2b65212d35ede7151b05e040f4c8d0ddbd3e3fb894e7648a8c41b79d9
 REWARD_SCHEDULES = {
     'baseline': dict(time_per_second=-.01, progress_per_metre=.02,
                      rejection_per_physics_step=-.02, goal=1, timeout=-1, contact=-1),
+    'loop_recovery_v2': dict(time_per_second=-.01, progress_per_metre=.05,
+                              rejection_per_second=-.05, goal=2., timeout=-2., contact=-3., loop_per_second=-.02),
     'stage2_reward_v1': dict(time_per_second=-.01, progress_per_metre=.05,
                             rejection_per_second=-.05, goal=2, timeout=-2, contact=-3),
 }
@@ -139,10 +147,14 @@ def experiment_paths(root):
     return run / 'DronePolicyPilot/checkpoint.pt', run / 'DronePolicyPilot.onnx'
 
 
-def verify_candidate(checkpoint, model, fixtures, config, output):
-    run_owned([sys.executable, str(DIRECTORY / 'verify_export.py'), str(checkpoint),
-               str(model), str(output), '--fixtures', str(fixtures),
-               '--trainer-config', str(config)], output.with_suffix('.log'))
+def verify_candidate(checkpoint, model, fixtures, config, output, contract=None):
+    command = [sys.executable, str(DIRECTORY / 'verify_export.py'), str(checkpoint),
+               str(model), str(output), '--trainer-config', str(config)]
+    if fixtures is not None:
+        command += ['--fixtures', str(fixtures)]
+    if contract is not None:
+        command += ['--contract', contract]
+    run_owned(command, output.with_suffix('.log'))
 
 
 def prepare_reward_experiment(root, manifest, parent):
@@ -219,25 +231,50 @@ def validate_complete_evaluation(report, stage, seed, model_hash):
         raise RuntimeError('Incomplete, malformed or mismatched evaluation evidence')
 
 
+def experiment_schedule(manifest, state):
+    if manifest.get('experiment') != 'loop_recovery_v2':
+        return 2, manifest['targets'], manifest['training_seeds'], 0
+    stage = state['stage']
+    previous_chunks = sum(chunk['stage'] != stage for chunk in state['completed_chunks'])
+    if stage == 1:
+        return stage, manifest['stage1_targets'], manifest['stage1_seeds'], previous_chunks
+    targets = [state['stage_start_step'] + steps for steps in manifest['stage2_additional_targets']]
+    return stage, targets, manifest['stage2_seeds'], previous_chunks
+
+
+def evaluation_hashes(directory):
+    return {name: file_sha256(directory / name)
+            for name in ('evaluation.json', 'action-fixtures.npz', 'actions.jsonl')}
+
+
 def run_reward_experiment(project, root, manifest, state):
-    """Two fixed Stage 2 chunks, with durable evaluation progress on resume."""
+    """Run fixed review budgets, completing pending evaluations before learning."""
     checkpoint, model = experiment_paths(root)
+    recovery = manifest.get('experiment') == 'loop_recovery_v2'
+    stage_number, targets, seeds, offset = experiment_schedule(manifest, state)
     common = ['--project', str(project), '--pilot', 'cnn', '--shared-grid', '48',
-              '--arenas', '1', '--dynamic', '--memory-guard', '--reward-schedule', 'stage2_reward_v1']
+              '--arenas', '1', '--dynamic', '--memory-guard', '--reward-schedule', manifest['reward_schedule']]
+    if recovery:
+        common += ['--contract', 'shared_move_wait_v2']
     if state['status'] == 'review_required':
         return
     try:
-        while len(state['completed_chunks']) < 2:
+        while len(state['completed_chunks']) - offset < len(targets):
             if source_hashes(project) != manifest['source_sha256']:
                 raise RuntimeError('Experiment sources changed during execution')
             index = len(state['completed_chunks'])
-            target, seed = manifest['targets'][index], manifest['training_seeds'][index]
+            target, seed = targets[index - offset], seeds[index - offset]
             if state['pending'] is None:
+                if recovery and index == 0:
+                    if checkpoint.exists() or model.exists():
+                        raise RuntimeError('Fresh recovery run must start with random weights')
                 expected = (state['completed_chunks'][-1]['checkpoint_sha256']
-                            if state['completed_chunks'] else manifest['parent']['checkpoint_sha256'])
-                if not checkpoint.is_file() or file_sha256(checkpoint) != expected:
+                            if state['completed_chunks'] else manifest.get('parent', {}).get('checkpoint_sha256'))
+                if recovery and stage_number == 2 and index == offset:
+                    expected = state['stage_decision']['checkpoint_sha256']
+                if expected is not None and (not checkpoint.is_file() or file_sha256(checkpoint) != expected):
                     raise RuntimeError('Working checkpoint differs from the verified candidate')
-                directory = root / ('attempt-%03d-stage-2' % index)
+                directory = root / ('attempt-%03d-stage-%d' % (index, stage_number))
                 directory.mkdir()
                 state['pending'] = dict(directory=str(directory), target=target, training_seed=seed,
                                         evaluations={}, frozen=False)
@@ -249,20 +286,24 @@ def run_reward_experiment(project, root, manifest, state):
             config_path = directory / 'trainer.yaml'
             config_path.write_text(yaml.safe_dump(config, sort_keys=False))
             if not pending['frozen']:
-                if not checkpoint.is_file() or not model.is_file():
+                if not (recovery and index == 0 and not checkpoint.exists()) and (not checkpoint.is_file() or not model.is_file()):
                     raise RuntimeError('Missing resumable checkpoint or export')
                 step = checkpoint_step(checkpoint)
-                minimum_step = manifest['stage2_start_step'] if index == 0 else state['completed_chunks'][-1]['step']
+                minimum_step = state['stage_start_step'] if index == offset else state['completed_chunks'][-1]['step']
                 if step < minimum_step:
                     raise RuntimeError('Checkpoint step moved backwards')
+                if recovery and checkpoint.exists():
+                    verify_candidate(checkpoint, model, None, config_path,
+                        unused_attempt_path(directory, 'resume-export-check'), 'shared_move_wait_v2')
                 if step < target:
                     state.update(status='training', step=step)
                     write_json(root / 'state.json', state)
                     launch = unused_attempt_path(directory, 'train')
                     run_owned([sys.executable, str(DIRECTORY / 'headless.py'), 'train', *common,
-                               '--stage', '2', '--training-seed', str(seed), '--config', str(config_path),
-                               '--run-id', root.name, '--results-dir', str(root / 'results'), '--resume',
-                               '--output', str(launch), '--timeout', '14400'], launch.with_suffix('.log'))
+                               '--stage', str(stage_number), '--training-seed', str(seed), '--config', str(config_path),
+                               '--run-id', root.name, '--results-dir', str(root / 'results'),
+                               '--output', str(launch), '--timeout', '14400',
+                               *(['--resume'] if checkpoint.exists() else [])], launch.with_suffix('.log'))
                 step = checkpoint_step(checkpoint)
                 # ML-Agents may overshoot by one buffer; a whole extra chunk is never acceptable.
                 if not target <= step < target + 512:
@@ -277,7 +318,7 @@ def run_reward_experiment(project, root, manifest, state):
                 if file_sha256(directory / name) != pending[key]:
                     raise RuntimeError('Frozen candidate changed during evaluation')
             stage_passes = []
-            for stage in (1, 2):
+            for stage in range(1, stage_number + 1):
                 reports = []
                 for eval_seed in (101, 102):
                     label = 'eval-stage-%d-seed-%d' % (stage, eval_seed)
@@ -292,18 +333,29 @@ def run_reward_experiment(project, root, manifest, state):
                         report = json.loads((evaluation / 'evaluation.json').read_text())
                         validate_complete_evaluation(report, stage, eval_seed, pending['model_sha256'])
                         pending['evaluations'][label] = str(evaluation)
+                        if recovery:
+                            pending.setdefault('evidence_sha256', {})[label] = evaluation_hashes(evaluation)
                         write_json(root / 'state.json', state)
+                    if recovery and evaluation_hashes(Path(pending['evaluations'][label])) != pending['evidence_sha256'][label]:
+                        raise RuntimeError('Recovery evaluation evidence changed')
                     report = json.loads((Path(pending['evaluations'][label]) / 'evaluation.json').read_text())
                     validate_complete_evaluation(report, stage, eval_seed, pending['model_sha256'])
+                    if recovery and report.get('contract') != 'shared_move_wait_v2':
+                        raise RuntimeError('Recovery evaluation contract mismatch')
+                    if recovery and not (Path(pending['evaluations'][label]) / 'action-fixtures.npz').is_file():
+                        raise RuntimeError('Missing recovery action fixtures')
                     reports.append(report)
                 stage_passes.append(paired_evaluations_pass(reports, stage, [101, 102]))
             fixtures = Path(pending['evaluations']['eval-stage-1-seed-101']) / 'action-fixtures.npz'
             parity = unused_attempt_path(directory, 'export-check')
-            verify_candidate(directory / 'checkpoint.pt', directory / 'model.onnx', fixtures, config_path, parity)
+            verify_candidate(directory / 'checkpoint.pt', directory / 'model.onnx', fixtures, config_path, parity, 'shared_move_wait_v2' if recovery else None)
             state['completed_chunks'].append(dict(pending, stages_passed=stage_passes,
-                                                   accepted=all(stage_passes), parity=str(parity)))
+                                                   accepted=all(stage_passes), stage=stage_number, parity=str(parity)))
             state.update(pending=None, step=pending['step'], status='chunk_evaluated')
             write_json(root / 'state.json', state)
+            if recovery and stage_number == 1 and all(stage_passes):
+                break
+        state.pop('error', None)
         state['status'] = 'review_required'
     except BaseException as error:
         state.update(status='interrupted' if isinstance(error, KeyboardInterrupt) else 'error', error=repr(error))
@@ -312,12 +364,104 @@ def run_reward_experiment(project, root, manifest, state):
         write_json(root / 'state.json', state)
 
 
+def validate_recovery_project(project):
+    # An old isolated copy ignores PPO_CONTRACT and could silently train a
+    # 28-input random network. Require the verified sources before any launch.
+    reference = DIRECTORY.parents[1] / 'Unity'
+    for folder in ('Assets/PPO', 'Assets/Scripts/Sensors'):
+        expected = {str(path.relative_to(reference)): file_sha256(path)
+                    for path in (reference / folder).rglob('*.cs')}
+        actual = {str(path.relative_to(project)): file_sha256(path)
+                  for path in (project / folder).rglob('*.cs')}
+        if actual != expected:
+            raise RuntimeError('Recovery project differs from the verified Unity sources')
+
+
+def pilot_environment():
+    return dict(python=sys.version, packages={name: importlib.metadata.version(name)
+                for name in ('mlagents', 'mlagents-envs', 'torch', 'numpy', 'onnx', 'onnxruntime')})
+
+
+def validate_recovery_state(root, state):
+    if state['stage'] not in (1, 2):
+        raise RuntimeError('Recovery experiment cannot advance beyond Stage 2')
+    for chunk in state['completed_chunks']:
+        directory = Path(chunk['directory'])
+        for name, key in [('checkpoint.pt', 'checkpoint_sha256'), ('model.onnx', 'model_sha256')]:
+            if file_sha256(directory / name) != chunk[key]:
+                raise RuntimeError('Completed candidate changed')
+        for label, evaluation in chunk['evaluations'].items():
+            stage, seed = int(label.split('-')[2]), int(label.split('-')[-1])
+            path = Path(evaluation)
+            if evaluation_hashes(path) != chunk['evidence_sha256'][label]:
+                raise RuntimeError('Completed evaluation evidence changed')
+            report = json.loads((path / 'evaluation.json').read_text())
+            validate_complete_evaluation(report, stage, seed, chunk['model_sha256'])
+            if report.get('contract') != 'shared_move_wait_v2' or not (path / 'action-fixtures.npz').is_file():
+                raise RuntimeError('Missing or incompatible recovery evaluation fixtures')
+        parity = json.loads((Path(chunk['parity']) / 'result.json').read_text())
+        if not all(parity.get(key) is True for key in ('optimizer_restored', 'deterministic_actions_match', 'exports_byte_identical')) or parity.get('restored_step') != chunk['step']:
+            raise RuntimeError('Missing strict recovery restoration evidence')
+    if state['stage'] == 2:
+        decision = json.loads((root / 'stage-1-review.json').read_text())
+        if state.get('stage_decision') != decision or decision['manifest_sha256'] != file_sha256(root / 'manifest.json'):
+            raise RuntimeError('Stage 2 requires a recorded matching review decision')
+        if file_sha256(Path(decision['selected'])) != decision['checkpoint_sha256']:
+            raise RuntimeError('Reviewed Stage 1 checkpoint changed')
+
+
+def validate_recovery_manifest(root, project, manifest):
+    if file_sha256(root / 'preflight.json') != manifest['preflight_sha256']:
+        raise RuntimeError('Preflight evidence changed')
+    seal = json.loads((root / 'manifest.sha256.json').read_text())['sha256']
+    if file_sha256(root / 'manifest.json') != seal:
+        raise RuntimeError('Recovery manifest changed')
+    if (manifest['contract'] != RECOVERY_CONTRACT or manifest['loop'] != LOOP_SETTINGS
+            or manifest['project'] != str(project) or manifest['python'] != str(Path(sys.executable).resolve()) or manifest['environment'] != pilot_environment()):
+        raise RuntimeError('Recovery contract, environment or project changed')
+
+
+def approve_stage2(root, manifest, state, checkpoint):
+    """Record an explicit human review; this operation never launches a trainer."""
+    if state['status'] != 'review_required' or state['stage'] != 1 or state['pending'] is not None:
+        raise RuntimeError('Stage 2 requires the Stage 1 review stop')
+    checkpoint = checkpoint.resolve()
+    selected = next((chunk for chunk in state['completed_chunks']
+                     if Path(chunk['directory']).resolve() / 'checkpoint.pt' == checkpoint), None)
+    if selected is None or not selected['accepted'] or selected['stage'] != 1:
+        raise RuntimeError('Review must select a passing Stage 1 checkpoint')
+    directory = checkpoint.parent
+    for name, key in [('checkpoint.pt', 'checkpoint_sha256'), ('model.onnx', 'model_sha256')]:
+        if file_sha256(directory / name) != selected[key]:
+            raise RuntimeError('Selected review candidate changed')
+    for seed in (101, 102):
+        report = json.loads((Path(selected['evaluations']['eval-stage-1-seed-%d' % seed]) / 'evaluation.json').read_text())
+        validate_complete_evaluation(report, 1, seed, selected['model_sha256'])
+        if not evaluation_passes(report, 1, seed):
+            raise RuntimeError('Selected review evidence fails Stage 1')
+    verify_candidate(checkpoint, directory / 'model.onnx',
+        Path(selected['evaluations']['eval-stage-1-seed-101']) / 'action-fixtures.npz',
+        directory / 'trainer.yaml', unused_attempt_path(directory, 'review-export-check'), 'shared_move_wait_v2')
+    working_checkpoint, working_model = experiment_paths(root)
+    shutil.copy2(checkpoint, working_checkpoint)
+    shutil.copy2(directory / 'model.onnx', working_model)
+    decision = dict(stage=1, selected=str(checkpoint), checkpoint_sha256=selected['checkpoint_sha256'],
+                    model_sha256=selected['model_sha256'], step=selected['step'], manifest_sha256=file_sha256(root / 'manifest.json'))
+    write_json(root / 'stage-1-review.json', decision)
+    state.update(stage=2, stage_start_step=selected['step'], step=selected['step'],
+                 status='prepared', stage_decision=decision)
+    write_json(root / 'state.json', state)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True, help='New experiment root, or explicit --resume')
     parser.add_argument('--start-from-checkpoint', type=Path,
                         help='Prepare the revised Stage 2 experiment only; does not train')
+    parser.add_argument('--prepare-recovery', action='store_true', help='Prepare a fresh v2 run only; never starts learning')
+    parser.add_argument('--preflight-evidence', type=Path, help='Required readiness report for recovery preparation')
+    parser.add_argument('--approve-stage2', type=Path, help='Record review of a passing Stage 1 checkpoint; prepare Stage 2 only')
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--revise-monitoring', help='Explicit reason to archive and revise monitoring sources on resume')
     parser.add_argument('--chunk-steps', type=int, default=100_000)
@@ -329,6 +473,14 @@ def main():
         parser.error('--revise-monitoring requires --resume and a nonempty reason')
     if args.start_from_checkpoint and (args.resume or args.chunk_steps != 100_000 or args.training_seed != 17):
         parser.error('Checkpoint import requires a new run with the planned chunk size and seeds')
+    if args.prepare_recovery and args.preflight_evidence is None:
+        parser.error('--prepare-recovery requires --preflight-evidence')
+    if args.preflight_evidence and not args.prepare_recovery:
+        parser.error('--preflight-evidence applies only to --prepare-recovery')
+    if args.prepare_recovery and (args.resume or args.start_from_checkpoint or args.chunk_steps != 100_000 or args.training_seed != 17):
+        parser.error('--prepare-recovery requires a fresh run with fixed seeds and chunks')
+    if args.approve_stage2 and not args.resume:
+        parser.error('--approve-stage2 requires --resume')
     project, root = args.project.resolve(), args.output.resolve()
     if not (project / 'Assets').is_dir():
         parser.error('--project must be an existing closed Unity copy')
@@ -363,6 +515,41 @@ def main():
             write_json(manifest_path, manifest)
             snapshot_sources(root, manifest['source_sha256'])
             state = dict(stage=1, stage_start_step=0, attempts=0, passed_stages=[], status='created')
+        if args.prepare_recovery:
+            protected = [DIRECTORY.parents[1] / 'Unity',
+                         DIRECTORY.parents[1] / 'ROS1/build/curriculum-check/unity',
+                         DIRECTORY.parents[1] / 'ROS1/build/reward-experiment-check/unity']
+            if project in [path.resolve() for path in protected]:
+                raise RuntimeError('Recovery requires a fresh isolated Unity copy')
+            validate_recovery_project(project)
+            evidence = json.loads(args.preflight_evidence.read_text())
+            if evidence.get('contract') != RECOVERY_CONTRACT or evidence.get('loop') != LOOP_SETTINGS or type(evidence.get('ready')) is not bool:
+                raise RuntimeError('Preflight evidence does not match the recovery settings')
+            shutil.copy2(args.preflight_evidence, root / 'preflight.json')
+            manifest.update(preflight_sha256=file_sha256(root / 'preflight.json'),
+                            experiment='loop_recovery_v2', contract=RECOVERY_CONTRACT,
+                            reward_schedule='loop_recovery_v2', rewards=REWARD_SCHEDULES['loop_recovery_v2'],
+                            loop=LOOP_SETTINGS, stage1_targets=[100000, 200000, 300000],
+                            stage2_additional_targets=[100000, 200000], stage1_seeds=[18, 19, 20], stage2_seeds=[21, 22],
+                            initialization='random', project=str(project), python=str(Path(sys.executable).resolve()), environment=pilot_environment())
+            write_json(manifest_path, manifest)
+            write_json(root / 'manifest.sha256.json', dict(sha256=file_sha256(manifest_path)))
+            state = dict(stage=1, stage_start_step=0, step=0, status='prepared' if evidence['ready'] else 'preflight_blocked', completed_chunks=[], pending=None)
+            write_json(root / 'state.json', state)
+            print('Prepared recovery preflight; no training started:', root)
+            return
+        if manifest.get('experiment') == 'loop_recovery_v2':
+            validate_recovery_manifest(root, project, manifest)
+            validate_recovery_state(root, state)
+            if not json.loads((root / 'preflight.json').read_text())['ready']:
+                raise RuntimeError('Preflight verification is incomplete; training remains blocked')
+            if args.approve_stage2:
+                approve_stage2(root, manifest, state, args.approve_stage2)
+                return
+            run_reward_experiment(project, root, manifest, state)
+            return
+        if args.approve_stage2:
+            raise RuntimeError('Stage review applies only to the recovery experiment')
         if args.start_from_checkpoint:
             prepare_reward_experiment(root, manifest, args.start_from_checkpoint)
             print('Prepared and verified; training has not started:', root)

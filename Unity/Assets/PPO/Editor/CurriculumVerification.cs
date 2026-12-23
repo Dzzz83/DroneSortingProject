@@ -33,6 +33,9 @@ public static class CurriculumVerification
             root.SetActive(false);
             var arena = root.AddComponent<AvoidanceArena>();
             arena.Build(true);
+            var behavior = root.transform.Find("DroneAgent").GetComponent<Unity.MLAgents.Policies.BehaviorParameters>();
+            Require(behavior.BrainParameters.VectorObservationSize == DronePolicyPilotAgent.ConfiguredVectorSize,
+                "selected vector contract");
             UnityEngine.Object.DestroyImmediate(root.transform.Find("DroneAgent").gameObject);
             root.SetActive(true);
             for (int episode = 0; episode < 20; episode++)

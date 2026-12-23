@@ -85,10 +85,15 @@ namespace DroneSorting.PPO
             drone.SetActive(false);
 
             var parameters = drone.AddComponent<BehaviorParameters>();
+            if (policyPilot && DronePolicyPilotAgent.Contract == "shared_move_wait_v2" && !Dynamic)
+                throw new System.InvalidOperationException("Recovery contract requires dynamic shared grid training");
             bool cnn = System.Environment.GetEnvironmentVariable("PPO_PILOT") == "cnn";
+            if (policyPilot && DronePolicyPilotAgent.Contract == "shared_move_wait_v2"
+                && (!cnn || System.Environment.GetEnvironmentVariable("PPO_SHARED_GRID") != "48"))
+                throw new System.InvalidOperationException("Recovery contract requires a 5x48x48 CNN");
             parameters.BehaviorName = policyPilot ? "DronePolicyPilot" : DroneAvoidanceAgent.BehaviorNameValue;
             parameters.BrainParameters.VectorObservationSize = policyPilot
-                ? (cnn ? DronePolicyPilotAgent.VectorSize : DronePolicyPilotAgent.StackedSize)
+                ? (cnn ? DronePolicyPilotAgent.ConfiguredVectorSize : DronePolicyPilotAgent.StackedSize)
                 : DroneAvoidanceAgent.ObservationSize;
             parameters.BrainParameters.NumStackedVectorObservations = 1;
             parameters.BrainParameters.ActionSpec = policyPilot

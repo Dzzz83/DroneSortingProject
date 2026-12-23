@@ -1,65 +1,168 @@
-# Handoff — PPO refactor and dynamic obstacle training
+# Handoff — Checkpoint 5 loop recovery
 
-## Continuation snapshot — 2026-12-21, about 21:15 +07
+## Start here — 2026-12-22
 
-The user is preparing a live demo for **2026-12-22** and wants fast, consistent
-Round 6 navigation. The agreed refill/reporting fixes and publication are complete.
-The subsequent Run Analysis scroll repair is local and uncommitted: live updates
-retain chart and event controls instead of replacing the panel. The user reported
-that the first attempt still jumped to the top. A follow-up browser inspection
-found cached old code (canvas parent `DIV`) while HTTP served the new renderer
-(canvas parent `SECTION`). Versioned workspace entry, analysis import and CSS URLs
-now force the updated module graph on refresh. Both focused Node suites passed,
-including renderer and asset-version checks. The live page loaded the new DOM after
-reload; the run had arrived by then. A separate simulated 2 Hz feed confirmed the
-new renderer, retained scroll at 887.2 px across updates 8–18 and preserved expanded
-events/focus. Earlier simulated browser evidence had used cached code and does not
-verify the repair. The user’s browser still needs confirmation. Refresh the analysis
-tab once (this starts a new browser observation window); ROS needs no restart.
-The user also requested plain dashboard wording. The follow-up removes the
-rolling-estimates subtitle, states the chart clock as time since opening the page,
-collapses the colour explanation under Chart key, and simplifies labels/messages
-across analysis, history, comparison and diagnostics. Asset URLs now use
-`wording-3`; the browser loaded the new wording and Chart key correctly. The two
-Node suites passed; source syntax and diff checks passed. These UI changes remain
-local and uncommitted.
-Do not automatically start predictive-avoidance work or more mission trials.
-Read the demo section below, [diagnosis/results](round6-highspeed-diagnosis.md),
-and [README demo settings](../README.md#status-and-limits) for that workflow. Read
-[Checkpoint 5](PLAN.md#ppo-5) only when continuing training work.
+**Checkpoint 5 preflight is verified; Stage 1 passed and Stage 2 was authorized and launched.** Read
+[verification](verification.md#cp5-recovery-preflight) and [operations](operations.md#recovery-preflight-v2).
+Round 6 stays deployed. Four of six PPO checkpoints remain verified.
 
-**Published state:** branch `feat/milestone2`, HEAD and fetched upstream
-`aa831fe`, with the push independently verified against GitHub. Commits:
-`064ef12` teammate extended scene; `5fffe71` curriculum/reward experiment;
-`aa831fe` refill/reporting repair and project records. No additional merge was
-needed because the scene commit was already an ancestor. Both training paths
-remain in the repository; the deployed model is still Round 6. Only
-`docs/DESIGN.md` and `docs/.impeccable/design-full.md` remained staged and
-unpublished after the push. Preserve them. This compaction documentation update
-is local and uncommitted; no new publication was requested.
+- Added opt-in `shared_move_wait_v2`, four measured-history inputs, symmetric
+  `loop_recovery_v2` cost, strict model checks and a prepare-only random-weight
+  runner with both mandatory review stops. Stage 1 approval is now recorded;
+  no Stage 3 transition or deployment is authorized.
+- Fresh controls are under `ROS1/build/cp5-preflight-20261222/`; 905 recovery
+  assertions and all 82 recorded outcomes/rejection counts matched. Unity/ROS
+  maximum feature error was 0.000004963. The retained trigger charged all 16
+  failures and 21/66 blocked successes; every successful total stayed above
+  stationary timeout. See verification for screening limitations.
+- The seeded 32-input contact/reset control, real tensor probe and strict
+  step-zero restoration/export checks passed without learning. All 28 runner tests
+  passed, including interruption recovery and both review stops.
+- **Readiness verified:** after the user started `ros-noetic`, the configured
+  `bash ROS1/scripts/run_typecheck.sh` passed with 0 errors/warnings. All 34
+  affected tests passed in `/usr/bin/python3` with NumPy 1.17.4: Move/Wait,
+  pilot adapter, recovery, curriculum gates and planning worker. The earlier
+  namespace failure is resolved; see `noetic-verification.json` and
+  `readiness-noetic.json` under the preflight evidence directory.
+- User authorized training on 2026-12-22. Launched the prepared fresh run
+  `ROS1/build/curriculum-results/cp5-loop-v2-20261222-02` at **21:47 +07**,
+  Stage 1, seed 18, first target 100,000. Runner PID 14341, creation time
+  1797950849.1; always verify creation time before signaling. Startup RAM
+  available was 11.87 GiB. Identity/command are in `authorized-resume-001.json`;
+  launcher output is `authorized-resume-001.log`. Sources and readiness hashes
+  matched before launch; no prior weights were imported.
+- The runner evaluates both seeds 101/102 every 100k target and stops at the
+  first Stage 1 pass or 300k cap with `review_required`. **Stage 2 needs review
+  and a recorded approval; do not advance it automatically.** Preserve blocked
+  `-01` as historical evidence. Do not resume either old trained experiment,
+  advance to Stage 3 or deploy. Round 6 remains deployed.
 
-**Training snapshot, read from files without controlling processes:** original
-`cp5-20261221-01` remains `interrupted` at 500,085. Separate authorized
-`cp5-reward-v1-20261221-01` is `evaluating`, Stage 2, step **400,082**, in
-`attempt-000-stage-2`, target 400,056. Its completed reports have:
+### i9 benchmark and migration preparation
 
-| Evaluation | Goals | Timeouts | Contacts |
-| --- | ---: | ---: | ---: |
-| Stage 1 seed 101 | 100/100 | 0 | 0 |
-| Stage 1 seed 102 | 100/100 | 0 | 0 |
-| Stage 2 seed 101 | 85/100 | 15 | 0 |
+The user wants only the necessary i9 benchmarks, then future training moved
+there. Publish the minimal helper on `feat/milestone2`; the user will pull and
+use Codex on that laptop. Follow [minimal v2 benchmark](cpu-benchmark.md#minimal-v2-arena-benchmark-on-the-i9):
+two 5k-step CPU trials, one/two arenas from the same random v2 initialization,
+with exact restore/export checks. No current checkpoint transfer is required
+for this throughput test. Do not repeat the old four-phase benchmark or start
+curriculum learning/Stage 3 there. Actual transfer and continuation need the
+latest frozen candidate, reviewed stage outcome and recorded CPU/environment
+migration. Existing manifests remain immutable. Earlier notes saying to leave
+the independent i9 alone are historical; this new benchmark is now authorized.
 
-Stage 2 seed 102 was still incomplete: the latest read contained 85 episodes,
-72 goals and 13 timeouts. Its count was advancing between reads. The first
-candidate already misses Stage 2's 95% requirement on seed 101. Do not promote it,
-mark Checkpoint 5 complete, or treat the partial seed set as a final gate.
-All these reports identify model SHA-256
-`fc7e97d857c6dead2222969bb44e62c1588995e04a371e6ef270163e660695e9`.
-The runner had zero completed chunks recorded; evaluation/export verification
-and the second authorized chunk may still be pending. Re-read live state before
-reporting progress or taking action. This update does not authorize any additional
-training beyond the existing two-chunk experiment and its `review_required` stop.
-Do not resume the original run or disturb the independent i9 benchmark.
+### Stage 2 authorized and launched — 2026-12-23 08:41 +07
+
+Stage 1 stopped at `review_required` at **200,019** steps. Its two complete
+seed sets scored 100/100 goals each, with zero contacts, timeouts, full waits,
+rejected ticks or two-net-rotation flags. Median elapsed time across 200 episodes
+was 36.351 s; maximum was 148.815 s. The 100,032 candidate scored 79/90 goals
+on seeds 101/102. Both candidates and all partial evidence remain preserved.
+
+User explicitly authorized Stage 2. `--approve-stage2` revalidated the passing
+200,019 checkpoint, strictly restored policy/critic/optimizer/step, matched 200
+recorded actions and produced byte-identical exports. Decision:
+`stage-1-review.json` in the `-02` run. Stage 2 continues this model with
+seeds **21/22**, targets **300,019 / 400,019**, and 20% earlier-stage rehearsal.
+Both stages must be evaluated on seeds 101/102 after each chunk; do both chunks
+even if the first passes. Stop for review before Stage 3 regardless of outcome.
+
+Runner PID **53642**, creation time **1797990074.7**; verify identity before
+signaling. Launch command and decision hash are in `authorized-stage2-001.json`,
+output in `authorized-stage2-001.log`. Available RAM was 11.92 GiB. Frozen
+sources, paired evidence, model hashes, port and process/project ownership
+checks passed. Do not touch the two older trained experiments or deploy.
+
+### Resumed after laptop closure — 2026-12-22 22:29 +07
+
+First Stage 1 chunk finished at **100,032** steps. The seed-101 evaluation
+was interrupted at 83 episodes (66 goals, 17 timeouts, zero contacts); seed 102
+had not started. The partial set cannot establish a gate result. Frozen and
+working checkpoint/model hashes matched, checkpoint loaded at 100,032, source
+and manifest checks passed, and no owned training/Unity processes remained.
+Only the isolated project's pre-reboot stale lock was removed after checking
+process ownership. Both old trained experiments remain untouched.
+
+User authorized resume. Runner restarted with PID **4246**, creation time
+**1797953372.23**, at 22:29 +07; identity and cleanup evidence are in
+`authorized-resume-002.json`, output in `authorized-resume-002.log` under `-02`.
+It resumes pending evaluation first under a fresh `-retry-1` path, preserving
+the partial evidence and frozen 100,032 candidate. Available RAM was 11.41 GiB.
+The Stage 1 budget/review boundary remains unchanged. Do not approve Stage 2
+automatically or interpret the old `KeyboardInterrupt()` text as a new failure.
+
+### Evidence to preserve
+
+- `ROS1/build/curriculum-results/cp5-reward-v1-20261221-01` finished at
+  **500,067 steps** with `review_required`. Use `completed_chunks` in
+  `state.json`, including the two final Stage 2 `-retry-1` sets. The old
+  interrupt text is historical. Final export parity passed. Stage 1 scored
+  100/100 on each seed, Stage 2 scored 95/100 and 89/100 with zero contacts.
+  [Stage 2 failed](verification.md#cp5-reward-results). Use this model as
+  the comparison baseline only. Do not import it into the new network.
+- All 16 failures involved sustained left turns. Reversing steering at first
+  blockage rescued 11 but lost 10 previous successes. Clearing memory rescued
+  none. Reuse `stage2-500067-diagnosis.csv`, `stage2-500067-replay.npz`,
+  `stage2-turn-study.csv` and both charts under
+  `ROS1/build/reward-experiment-check/`. The diagnostic copies were removed.
+  The archive contains selected inputs and traces for the 16 failures.
+  Use the original action logs for the 66 successful blocked controls.
+- Keep the [original paused run](#paused-experiment) at 500,085 and both
+  isolated Unity projects under `ROS1/build/{curriculum-check,reward-experiment-check}/unity`.
+  Use a fresh copy for new controls. Preserve source snapshots, partial
+  reports, checkpoints and memory logs. An earlier evaluation froze under
+  low available RAM. The cause remains uncertain. Keep the memory guard
+  and verify process ownership before any cleanup. Leave the i9 benchmark alone.
+
+### Workspace
+
+On `feat/milestone2` at `8343427`, the existing runner and reward tools are
+committed (`5fffe71`). The current diagnosis and documentation are local.
+Inspect Git status and preserve unrelated edits. The recovery preflight code and verification are now local alongside those edits. Historical notes below
+describe earlier work. Use the start of this file for current instructions.
+
+## Previous dashboard and demo work — 2026-12-21
+
+### Dashboard work completed
+
+- Run Analysis keeps charts and event controls mounted during live updates,
+  preserving scroll anchors and the expanded events control.
+- The user reported the first fix still jumped to the top. Browser inspection
+  found cached old code (canvas parent `DIV`) while HTTP served the new renderer
+  (canvas parent `SECTION`). Versioned script, dependency and stylesheet URLs
+  made the browser load the new renderer. Current asset version is `wording-3`.
+- Earlier simulated browser checks had used cached code and do not verify the
+  repair. After confirming the new renderer, a simulated 2 Hz feed retained
+  scroll at 887.2 px across updates 8–18 and kept events expanded and focused.
+  The actual page loaded the new DOM after reload, but the run had arrived by
+  then. **The user has not confirmed scrolling in their browser after that fix.**
+- The user strongly prefers short, plain dashboard text. Removed “Live estimates
+  from rolling speed and heading”; changed the chart clock to “Time since opening
+  this page (seconds). Shows the last 5 minutes.” The colour explanation is
+  collapsed under **Chart key**. Simplified labels and messages across Run
+  Analysis, History, Comparison and Diagnostics; kept measurement meanings intact.
+  The browser loaded the new wording and Chart key correctly.
+
+Relevant files: `ROS1/package/web/dashboard/analysis.js`, `workspace.js`,
+`workspace.html`, `workspace.css`, `history.js`, `comparison.js`, `diagnostics.js`
+and `index.html`. Regression coverage is in `ROS1/tests/test_dashboard_analysis.mjs`.
+The existing index change shortening “Straight-line distance to goal” to
+“Distance to goal” was preserved.
+
+**Checks actually run:** both `node ROS1/tests/test_dashboard_analysis.mjs` and
+`node ROS1/tests/test_dashboard_render.mjs` passed. The analysis suite covers
+retained chart/event nodes, missing data, resets and matching asset versions.
+Changed JS source syntax and `git diff --check` passed. No Python, Unity or
+navigation behavior changed, so no new mission trial was run. Temporary browser
+fixtures were removed. These UI checks do not establish physical flight safety.
+Reloading Run Analysis loads the new assets and starts a new browser observation
+window; ROS does not need restarting.
+
+### Evaluation interruptions — resolved
+
+A freeze interrupted seed 101 after 75 episodes and a later shutdown
+interrupted seed 102 after 94. Both partial sets remain on disk. The
+authorized retries completed evaluation and export verification without
+more training. See [final results](verification.md#cp5-reward-results).
 
 ## Round 6 demo preparation — 2026-12-21
 
@@ -87,51 +190,18 @@ Preserve both evidence roots `ROS1/build/round6-highspeed-20261221-01/` and
 `ROS1/build/round6-demo-fix-20261221-01/`; disposable trial Unity copies are removed.
 Publication to `feat/milestone2` completed as `5fffe71` and `aa831fe`, including
 the existing curriculum/reward experiment implementation and this demo repair.
-The separate staged design files remain excluded. This task did not stop or
+At the `aa831fe` push the separate staged design files were excluded; they are
+now included in `8343427`. The demo repair task did not stop or
 restart curriculum training or inspect the independent i9 benchmark. Read its live state before reporting progress;
 the earlier curriculum handoff below retains its original context.
 
-## Earlier reward experiment launch record — 2026-12-21 20:03 +07
+## Earlier reward experiment launch record — 2026-12-21
 
-Four of six checkpoints remain verified. Checkpoint 5 is still blocked by the
-original retention regression; Round 6 remains deployed. See the
-[experiment plan](PLAN.md#stage-2-reward-experiment) and [verification](verification.md#cp5-reward-experiment).
-
-The separate run `ROS1/build/curriculum-results/cp5-reward-v1-20261221-01`
-started from **step 300,056**, Stage 2. Its first chunk uses seed 21 and target
-400,056 in `attempt-000-stage-2`. Its project
-is `ROS1/build/reward-experiment-check/unity`, a fresh isolated copy of the
-revised sources. The import rechecked the accepted parent SHA-256 from the pause
-record, copied the full checkpoint and saved Stage 1 evidence, strictly restored
-policy/critic/Adam state and global step, and matched all 400 saved action samples
-across seeds 101/102. Repeated exports were byte-identical to the accepted ONNX.
-The manifest records rewards, parent/evidence hashes, frozen sources, config,
-seeds 21/22 and targets 400,056/500,056. Preserve this project and run directory.
-
-Verification passed: 63 Unity controls, seeded communicator contact replay twice,
-17 runner/preflight tests, five curriculum gate tests, five Python parses and
-the required typecheck (zero errors/warnings). No new policy-quality result was
-available at launch. Full evidence and the existing Unity warnings are recorded in
-[verification](verification.md#cp5-reward-experiment).
-
-**The user authorized the prepared two-chunk experiment. Keep the original run paused.**
-Runner identity and launch command are recorded in the new run’s
-`authorized-resume-001.json`; launch log is `authorized-resume-001.log`. Recorded
-PID is 638141 (check process-start identity before signaling). The trainer reached 305,000 steps in its first summary (108.851 s after launch).
-At launch no new evaluation results were available; inspect live `state.json` and logs
-before reporting progress. State records the last saved chunk boundary, not
-every in-memory training step.
-The new runner stays in Stage 2 for both planned chunks,
-evaluates stages 1 and 2 with seeds 101/102 after each, retains both candidates,
-and stops at `review_required` before Stage 3 even if the first candidate passes.
-Explicit resume completes pending evaluation before any more training; interrupted
-sets remain preserved and missing sets restart under new paths. Do not interpret
-implementation checks as evidence of improved policy quality.
-
-The original run remains paused at 500,085 steps. Its state and all checkpoint,
-export and deployed-model hashes still match the pause snapshot. The independent
-i9 benchmark was not inspected, stopped or duplicated. This launch record predates
-the publication recorded above; staged design changes remain preserved.
+The separate two-chunk run imported the accepted Stage 1 checkpoint at
+300,056 steps. Training seeds 21 and 22 targeted 400,056 and 500,056.
+[Preparation and checks](verification.md#cp5-reward-experiment) and
+[final results](verification.md#cp5-reward-results) document its full lifecycle.
+The import path remains specific to the 28-value reward comparison.
 
 ## CPU benchmark publication — 2026-12-21
 
@@ -318,9 +388,7 @@ summary is preserved and `summary-reviewed.json` rejects it. Corrected `live-02`
 passes that gate. The isolated Unity copy is disposable after source consistency
 and process-exit checks; preserve the original project's lock and all evidence.
 
-**Next.** Implement Checkpoint 5's staged curriculum and seeded evaluations using
-new run IDs and recorded configs/contracts. Start from random weights; no
-Checkpoint 4 model was trained or deployed. The existing shared-sensing export
+**Historical limits.** No Checkpoint 4 model was trained or deployed. The existing shared-sensing export
 is a systems pilot, not a candidate with demonstrated quality. Preserve all
 Checkpoint 2/3 evidence and the unresolved Unity native-inference allocation
 warning. The 80 ms delay is representative, not measured transport equivalence.
@@ -333,7 +401,7 @@ deferred; moving obstacles can still hit a stopped drone or enter approved paths
 
 **Checkpoint 3 is verified (`fae4a0c`).** This is the sensing baseline retained
 for the completed Checkpoint 4 work above. Stay on `feat/milestone2` and preserve the staged
-design files. Read the [sensing plan](PLAN.md#ppo-3),
+design files. Read the [sensing evidence](verification.md#ppo-shared-sensing-checkpoint-3),
 [contract](architecture.md#occupancy-transport) and
 [Checkpoint 3 evidence](verification.md#ppo-shared-sensing-checkpoint-3).
 
@@ -431,7 +499,7 @@ The [Checkpoint 1 replay](verification.md#ppo-refactor-checkpoint-1) and
 remain baseline evidence. No new loaded mission was needed for Checkpoint 2's
 isolated training/inference path.
 
-## Decisions for later PPO checkpoints
+## Historical decisions before curriculum training
 
 - Keep Round 6 deployed until paired trials demonstrate improvement.
   Prioritize contact-free loaded arrival, then completion time including
@@ -457,7 +525,7 @@ The repair was committed and pushed to `origin/feat/milestone2` as
 Start with `AGENTS.md` and [project context](project_context.md). Use
 [architecture](architecture.md#planning-and-movement) for the implemented contracts
 and [verification](verification.md#command-starvation-repair) for commands, exact
-trial versions and evidence. [Repair plan](PLAN.md#prevent-command-starvation-during-loaded-navigation) records the completed work.
+trial versions and evidence. The [repair evidence](verification.md#command-starvation-repair) records the completed work.
 [DEBUG](DEBUG.md) separates the original diagnosis from remaining uncertainty.
 
 **Worker and feedback-refill repair implemented and verified.** See [PLAN.md](PLAN.md),
