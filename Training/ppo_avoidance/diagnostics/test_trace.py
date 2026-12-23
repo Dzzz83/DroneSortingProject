@@ -111,6 +111,26 @@ class TraceTest(unittest.TestCase):
             self.assertFalse(first['done'][0])
             self.assertTrue(np.isfinite(first['bootstrap']).all())
 
+    def test_checkpoint_load_maps_to_cpu_only_within_trace(self):
+        checkpoint = self.path.parent / 'checkpoint.pt'
+        torch.save({'value': torch.tensor([2.])}, checkpoint)
+        original_load = torch.load
+
+        def keep(owner, batch):
+            batch.resequence_and_append(owner.update_buffer, training_length=1)
+
+        def restore_and_replay():
+            restored = torch.load(checkpoint)
+            torch.testing.assert_close(restored['value'], torch.tensor([2.]))
+            self.replay()
+
+        with patch.object(trainer.PPOTrainer, '_append_to_update_buffer', keep), \
+                patch.object(TorchPPOOptimizer, 'update', lambda *args: {}), \
+                patch.object(torch, 'load', wraps=original_load) as loader:
+            self.trace.run(restore_and_replay)
+            loader.assert_called_once_with(checkpoint, map_location='cpu')
+        self.assertIs(torch.load, original_load)
+
     def test_misalignment_stops_before_update(self):
         self.path.write_text(self.path.read_text().replace('1,0,1,1', '1,0,0,1'))
         with self.assertRaisesRegex(RuntimeError, 'mismatch'):

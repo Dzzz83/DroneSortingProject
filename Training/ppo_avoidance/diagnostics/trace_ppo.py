@@ -1,6 +1,7 @@
 """Single-arena v2 ML-Agents entry point. Install process-local observers only."""
 import csv
 from contextlib import nullcontext
+from functools import partial
 import json
 import os
 import shutil
@@ -133,7 +134,11 @@ class Trace:
             return stats
 
         try:
-            with patch.object(trainer, 'get_gae', capture_gae), \
+            # Transferred checkpoints retain their original CUDA storage tags.
+            # Map loads inside this CPU trace process without changing ML-Agents
+            # on disk or rewriting the preserved parent checkpoint.
+            with patch.object(torch, 'load', partial(torch.load, map_location='cpu')), \
+                    patch.object(trainer, 'get_gae', capture_gae), \
                     patch.object(trainer.PPOTrainer, '_append_to_update_buffer', capture_rollout), \
                     patch.object(TorchPPOOptimizer, 'update', capture_update), \
                     (patch.object(RewardSignalUtil, 'value_estimates_key',

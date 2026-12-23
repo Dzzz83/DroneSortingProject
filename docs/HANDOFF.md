@@ -2,11 +2,43 @@
 
 ## Start here — 2026-12-23
 
-**Next launch is on the i9, using one arena.** The user authorized preparation
-and publication of the new traced recovery workflow. Follow
-[i9 recovery control](i9-recovery-control.md), then [PLAN](PLAN.md) and
-[diagnosis](DEBUG.md). Do not resume the old v2 run or start Stage 3.
-No new curriculum learning ran on this laptop during this preparation.
+**Experiment 0 completed on the i9 at 400,030 steps and is stopped at
+`review_required`.** Both Stage 2 training chunks and all eight 100-episode
+static evaluations finished normally; no process remains active. Stage 2
+failed the two-seed gate. No Stage 3, corrected-critic treatment or deployment
+was started. Review the control before authorizing the next experiment.
+
+| Saved step | Stage 1 goals, seeds 101 / 102 | Stage 2 goals, seeds 101 / 102 | Contacts |
+| --- | --- | --- | --- |
+| 300,034 | 100 / 100 | 90 / 88 | 0 |
+| 400,030 | 100 / 100 | 95 / 93 | 0 |
+
+All remaining episodes timed out. Stage 2 requires 95/100 on each seed.
+Both final strict restores matched policy/critic/optimizer/step, 200 recorded
+actions and byte-identical exports. Published results and original JSON records:
+[artifacts/ppo/i9-control-0-20261223](../artifacts/ppo/i9-control-0-20261223/README.md).
+[Verification](verification.md#i9-control-results) records validation and limits.
+
+The unchanged one-arena CPU control used the verified 200,019 parent and
+seeds 21/22. Measured training throughput was 97.72 / 99.21 steps/s; full
+training phases took 1,080.88 / 1,030.61 seconds. Recorded control/campaign
+budget use was 5,270.01 seconds (87.83 minutes), including the failed initial
+launch and preparation. External preflight/manual time is recorded separately
+and still belongs in campaign review. Preserve the shared ledger; do not reset it.
+
+Raw local evidence remains under
+`ROS1/build/recovery-campaign/control-0-cpu-load-02`, including all weights,
+learning/decision/resource traces, reports, inspections and historical process
+identities. The first `control-0` failed before learning because the pinned
+trainer did not map CUDA-tagged checkpoint tensors to CPU; it is preserved.
+A process-local CPU loader repair in the new trace entry point fixed this
+without modifying installed ML-Agents or the transferred parent. Thirteen
+diagnostic tests passed; 28 unchanged staged runner tests were valid reused
+evidence. Fresh warmup passed 76 controls; two parent inference episodes
+matched 2,238 historical decisions and reward/physical records. Both original
+parent fixture sets passed 200-sample exact restoration/parity. The first live
+rollout/update and 5k telemetry passed numerical inspection. All eight final
+CSV/report joins and recorded hashes were revalidated for publication.
 
 ### Current implementation and transfer
 
@@ -66,9 +98,10 @@ project. The staged startup assertion fails fast on that condition. Full
 inference-only Unity trace checks are recorded in [verification](verification.md#i9-control-preflight).
 The required Noetic check was attempted but Distrobox again failed at
 `newuidmap: Could not set caps`; no ROS production code changed in this work.
-Live optimizer-update tracing and production overhead still need inspection
-on the **first control rollout/update and at 5k steps** on the i9. Stop on
-trace gaps, failed parity, insufficient disk or memory pressure. Do not enable
+The subsequent i9 control passed its **first rollout/update and 5k checks**,
+then completed both chunks with measured trace throughput as recorded above.
+Future runs must still stop on trace gaps, failed parity, insufficient disk
+or memory pressure. Do not enable
 the critic correction halfway through a control; use a separate matched run.
 The i9 handoff starts experiment 0 first, not the full treatment queue.
 

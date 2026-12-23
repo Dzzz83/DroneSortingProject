@@ -484,6 +484,33 @@ reward attribution would require a separate single-factor comparison
 from identical weights. Neither comparison ran. No repair or training
 was undertaken.
 
+#### i9 control launch: CUDA storage tags on CPU — 2026-12-23
+
+The first i9 control prepared and passed both parent fixture restores, but
+its first training launch failed before any rollout/update. The pinned
+`TorchModelSaver._load_model` uses `torch.load(load_path)` without
+`map_location`; the transferred checkpoint contains CUDA storage tags.
+The CPU preflight/export checks explicitly use `map_location='cpu'`, so
+those successful checks did not exercise the failing loader path.
+
+The trace process now temporarily supplies CPU mapping to `torch.load`
+for its lifetime, restoring the original callable on exit. Installed
+ML-Agents and the transferred checkpoint are unchanged. A focused fixture
+checks the actual call and scoped restoration without an optimizer update.
+The failed `ROS1/build/recovery-campaign/control-0` and its immutable
+manifest remain preserved. A fresh staged project/output is required;
+reuse the shared campaign budget and record the retry's CPU loader change.
+The 13 diagnostic controls passed, including the scoped-loader regression.
+An additional no-update check exercised the actual trainer loader and exactly
+restored all parent modules at 200,019. The fresh retry's first live rollout
+and optimizer update passed row/reward/bootstrap/GAE/normalization/loss-input
+and action-probability checks. See its `first-update-inspection.json` and
+`first-5k-telemetry.json`. The control subsequently completed at 400,030:
+Stage 1 scored 100/100 on both seeds, Stage 2 scored 95/93 and failed the
+paired gate. Both chunks, all seed evaluations and strict export checks
+finished normally. See [published i9 results](../artifacts/ppo/i9-control-0-20261223/README.md).
+These aggregate results alone do not identify a cause of the remaining failures.
+
 #### Logging for the next run
 
 The [isolated trace runner](operations.md#ppo-learning-traces) captures

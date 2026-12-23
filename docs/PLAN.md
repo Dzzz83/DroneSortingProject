@@ -128,9 +128,10 @@ The implementation for the first i9 run is described in
 [i9 recovery control](i9-recovery-control.md). Local checks validate the traced
 CPU fork and separate critic key path without learning. The i9 must verify
 its transferred evidence/environment, run the prescribed preflight and inspect
-the first real rollout/update before continuing. No other treatment or Stage 3
-is launched by preparation. Full live trace cost and the configured Noetic
-retry remain verification limitations, not passing results.
+the first real rollout/update before continuing. Experiment 0 subsequently
+completed with measured live trace cost and retained the Stage 2 review stop;
+see [i9 results](verification.md#i9-control-results). No other treatment or
+Stage 3 was launched. The configured Noetic retry remains unverified.
 
 ### Training budget
 
@@ -153,12 +154,16 @@ with evaluation therefore took about 2 h 10 min before other overhead.
 These are historical timings on the original machine. The budget cannot
 guarantee every experiment or all six stages.
 
-- [ ] After authorization, inspect the first completed rollout and update
+- [x] After authorization, inspect the first completed rollout and update
   of the control. At the first 5k summary measure steps/s, bytes/step,
   RAM, GPU memory and time remaining. Check the saved starting weights,
   Unity row alignment, raw and normalized advantages, bootstrap values,
   loss inputs and before/after action probabilities. Stop for missing
   or corrupt evidence. Use the measured rate to revise the queue.
+  Experiment 0 completed on the i9 at 400,030; first live update and 5k checks
+  passed. Full training measured 97.72 / 99.21 steps/s; Stage 2 scored 95/93
+  and remains below gate. See [completed control evidence](verification.md#i9-control-results).
+  Further treatments still require control review.
 - [ ] Before each launch allow for a complete comparison, evaluation,
   checkpoint and shutdown. Protect confirmation time. Defer lower-priority
   tests if they no longer fit. Stop safely on memory or disk pressure.

@@ -24,8 +24,11 @@ on both seeds; Stage 2 scored 95/93 and failed. The [replay study](DEBUG.md#clos
 isolated slow steering and persistent circling. The [offline investigation](PLAN.md#training-cause-investigation) is complete.
 Start the next recovery experiment with the [handoff](HANDOFF.md) and
 [preflight](PLAN.md#preflight). No Stage 3 is authorized. The minimal i9 benchmark completed (user-reported 53.5% gain for two arenas).
-The next diagnostic control uses one arena by user choice; see the
-[i9 import/launch guide](i9-recovery-control.md) and separate transfer bundle.
+The one-arena i9 diagnostic control completed at 400,030: Stage 1 retained
+100/100 on both seeds; Stage 2 scored 95/93 and remains below gate. See
+[results](verification.md#i9-control-results) and the
+[i9 import/launch guide](i9-recovery-control.md). Review is required before
+any further treatment; no Stage 3 or deployment occurred.
 
 Round 6 remains deployed. Version 2 shares instantaneous collider velocity and
 full 3D occupancy; 36 tensor fixtures, a real-grid GPU pilot and all four final

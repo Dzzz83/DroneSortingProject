@@ -1,0 +1,106 @@
+{
+  "created": "2026-12-23T08:56:34.035429+00:00",
+  "revision": "aedf19338258e937e5cd0d352084deb0e1748c7e",
+  "ready": true,
+  "critic_loss": true,
+  "parent_import": true,
+  "seed_controls": true,
+  "trace_controls": true,
+  "evaluator_records": true,
+  "source_contract": true,
+  "holdout_audit": true,
+  "diagnostic_tests": {
+    "passed": 13,
+    "exit": 0
+  },
+  "staged_runner_tests": {
+    "passed": 28,
+    "exit": 0
+  },
+  "warmup_assertions": 76,
+  "warmup_exit": 0,
+  "parent_step": 200019,
+  "parent_parity": [
+    {
+      "samples": 200,
+      "recorded_evaluation_actions": true,
+      "deterministic_actions_match": true,
+      "exports_byte_identical": true,
+      "optimizer_restored": true,
+      "restored_step": 200019,
+      "export_sha256": [
+        "9413404a4b90e10d73ec013a9384a1b4f43f8c33c984ff3542ead072bf963e53",
+        "9413404a4b90e10d73ec013a9384a1b4f43f8c33c984ff3542ead072bf963e53"
+      ]
+    },
+    {
+      "samples": 200,
+      "recorded_evaluation_actions": true,
+      "deterministic_actions_match": true,
+      "exports_byte_identical": true,
+      "optimizer_restored": true,
+      "restored_step": 200019,
+      "export_sha256": [
+        "9413404a4b90e10d73ec013a9384a1b4f43f8c33c984ff3542ead072bf963e53",
+        "9413404a4b90e10d73ec013a9384a1b4f43f8c33c984ff3542ead072bf963e53"
+      ]
+    }
+  ],
+  "evaluation_check": {
+    "evaluator_records": true,
+    "episodes": 2,
+    "decisions": 2238,
+    "trailing_unscored_rows": 30,
+    "historical_match": true
+  },
+  "evaluation_exits": {
+    "trainer_exit": 0,
+    "editor_exit": 0,
+    "forced_editor_shutdown": false,
+    "timed_out": false
+  },
+  "python": "3.10.12 (main, Jul 26 2023, 13:20:36) [Clang 16.0.3 ]",
+  "versions": {
+    "mlagents": "1.2.0.dev0",
+    "mlagents-envs": "1.2.0.dev0",
+    "torch": "2.5.1+cpu",
+    "numpy": "1.23.5",
+    "onnxruntime": "1.19.2",
+    "psutil": "7.2.2"
+  },
+  "available_ram_bytes": 26601803776,
+  "free_disk_bytes": 483073462272,
+  "cuda_build": null,
+  "cuda_available": false,
+  "paths": {
+    "critic": "ROS1/build/i9-critic-check.json",
+    "holdout": "ROS1/build/i9-holdout-audit.json",
+    "warmup": "ROS1/build/i9-trace-warmup-02.json",
+    "evaluation": "ROS1/build/i9-trace-eval-02/evaluation.json",
+    "evaluation_run": "ROS1/build/i9-trace-eval-launch-02/run.json",
+    "parent_parity": [
+      "ROS1/build/i9-parent-restore-101/result.json",
+      "ROS1/build/i9-parent-restore-102/result.json"
+    ]
+  },
+  "limitations": [
+    "No ROS runtime required by this CPU guide; prior laptop Noetic typecheck was blocked at newuidmap.",
+    "Live optimizer trace correctness and overhead must be checked immediately after launch."
+  ],
+  "external_preflight": {
+    "start_epoch": 1798015499.4897254,
+    "end_epoch": 1798015807.0368738,
+    "accounting": "Elapsed since archive extraction; record separately for campaign review; excludes preceding pull/download."
+  },
+  "staged_project": "ROS1/build/i9-traced-control-cpu-load-02/project",
+  "cpu_loader_check": "ROS1/build/i9-loader-check.json",
+  "cpu_loader_change": "Process-local torch.load map_location=cpu; installed trainer unchanged",
+  "source_delta": [
+    "diagnostics/trace_ppo.py CPU storage mapping only"
+  ],
+  "reused_checks": [
+    "28 staged runner controls: identical runner bytes",
+    "Both 200-sample parent restores: identical parent, CPU config, verifier and package bytes",
+    "No-update critic fixture and holdout audit: unchanged inputs"
+  ]
+}

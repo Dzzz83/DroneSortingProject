@@ -1,0 +1,12 @@
+{
+  "samples": 200,
+  "recorded_evaluation_actions": true,
+  "deterministic_actions_match": true,
+  "exports_byte_identical": true,
+  "optimizer_restored": true,
+  "restored_step": 300034,
+  "export_sha256": [
+    "e17486fc1787a832af9e4b60163705f05323a344f291d4ebafeab4acd9285ea8",
+    "e17486fc1787a832af9e4b60163705f05323a344f291d4ebafeab4acd9285ea8"
+  ]
+}

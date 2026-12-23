@@ -456,6 +456,54 @@ for the diagnostic comparison. The benchmark-specific Noetic typecheck retry was
 blocked by a stopped container; the earlier successful v2 Noetic checks remain
 recorded above. No ROS production code changed for the helper.
 
+<a id="i9-control-results"></a>
+
+## One-arena i9 recovery control results — 2026-12-23
+
+Experiment 0 completed at **400,030** and stopped at `review_required`.
+The unchanged traced CPU control started from the verified 200,019 parent,
+using one arena, sampling/layout seeds 21/22 and targets 300,019/400,019.
+The initial CUDA-storage import failure is preserved; a process-local CPU
+mapping fixed checkpoint loading without changing installed ML-Agents.
+See [published summary and original JSON records](../artifacts/ppo/i9-control-0-20261223/README.md).
+
+| Saved step | Stage 1 goals, seeds 101 / 102 | Stage 2 goals, seeds 101 / 102 | Training steps/s | Training wall seconds |
+| --- | --- | --- | ---: | ---: |
+| 300,034 | 100 / 100 | 90 / 88 | 97.72 | 1,080.88 |
+| 400,030 | 100 / 100 | 95 / 93 | 99.21 | 1,030.61 |
+
+All eight sets contain 100 unique completed episodes; all non-goals were
+timeouts and contacts were zero. Stage 2 failed because seed 102 remained
+below 95/100. Final aggregate counts match the original v2 reference's 95/93,
+but paired trajectory/causal equivalence is not established by those counts.
+
+All ten trainer/evaluator and Editor pairs exited 0 without forced shutdown.
+Both checkpoint/model hashes and all recorded evaluation evidence hashes
+matched. Both strict restorations matched optimizer/global step and 200 actions,
+with byte-identical repeated exports. Normal training trace completion markers
+recorded 100,015 / 99,996 rows and 4,521 / 4,533 minibatch updates. Publication
+validation joined all eight evaluation CSVs with the saved physical/reward
+reports: 454,004 scored decisions; shutdown tails remain unscored and preserved.
+
+The 13 affected diagnostic tests passed after the CPU-loader repair; 28 staged
+runner tests were reused with unchanged runner bytes. Fresh Unity warmup passed
+76 controls and parent inference matched 2,238 historical scored decisions.
+Both original 200-sample parent fixture sets passed restoration/parity. First
+live update checks matched starting weights/optimizer, Unity rows/rewards,
+critic bootstrap, GAE/targets, normalization and actual loss inputs, and recorded
+real before/after probability changes. The control retained the original
+old-value/target key alias. No critic treatment or holdout outcome was evaluated.
+
+Training peak summed RSS was 10.75 / 5.52 GiB (shared pages may be counted
+more than once). Throughput excludes startup using summary timestamps; wall
+times include startup/shutdown. The ledger charged 5,270.01 seconds, including
+the failed attempt and preparation; external interactive preflight time is
+separate and must be counted at campaign review. Unity/import/allocation-eviction,
+licensing/prewarm/debugger and PyTorch load warnings remain in local logs.
+Normal exits do not establish long-run allocation stability. No ROS production
+source changed; the prior configured Noetic attempt was blocked before execution.
+No Stage 3, deployment or additional treatment was started.
+
 <a id="i9-control-preflight"></a>
 
 ## One-arena i9 recovery control preparation
@@ -463,7 +511,8 @@ recorded above. No ROS production code changed for the helper.
 The user selected one arena for a fresh traced Stage 2 control and matched
 experiments. New tools live only in `Training/ppo_avoidance/diagnostics/` and
 staged copies; no frozen top-level training or Unity runtime sources were edited.
-The installed trainer remains unchanged. No new curriculum training ran locally.
+The installed trainer remains unchanged. The preparation below was completed
+on the original laptop without new learning; the subsequent i9 run is recorded above.
 
 **Critic check.** The actual pinned `trust_region_value_loss` was evaluated
 with unequal old predictions and targets, without optimizer steps. With target
@@ -528,8 +577,8 @@ states, reports/actions/fixtures, source snapshots and completed diagnosis.
 It does not contain the new source implementation; pull that through Git.
 No historical manifest or checkpoint was modified. The identical archive is
 now tracked through Git LFS at `artifacts/ppo/i9-recovery-transfer-20261223.tar.gz`,
-with its checksum as text. Download/extraction on the i9 has not been performed
-by this chat.
+with its checksum as text. The subsequent i9 download/extraction and full
+control passed verification as recorded in the results above.
 
 Static holdout 6101/6102 and final holdout 7101/7102 are reserved without
 outcome exposure. The recipe-space check covers previous evaluation reports
@@ -541,8 +590,9 @@ machine preflight and create a new readiness record. CPU migration and one
 arena are recorded in a new manifest, not edited into the old experiment.
 The control uses the 200,019 parent and targets 300,019/400,019, sampling and
 layout seeds 21/22, 20% rehearsal and v2 reward/observation settings. Inspect
-its first actual rollout/update and 5k bytes/step/resources. Live optimizer
-trace overhead and long-run stability remain unverified. An initial 3-hour
+its first actual rollout/update and 5k bytes/step/resources. Live trace cost
+was subsequently measured in the i9 results; long-run stability remains
+unverified. An initial 3-hour
 control cap and shared 24-hour campaign ledger include child phases and
 retries; interrupted active time is charged conservatively. Stop before Stage 3.
 
