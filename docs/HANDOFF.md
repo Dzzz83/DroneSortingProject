@@ -1,10 +1,70 @@
-# Handoff — Checkpoint 5 loop recovery
+# Handoff — Investigate PPO experiment 0 on the i9
 
 ## Start here — 2026-12-23
 
+**Next task: analyze the existing raw learning traces on the i9.** Find
+out which actions PPO reinforced when blocked, why persistent right turns
+survived, and whether the critic buffer issue affected real updates.
+Report findings and uncertainties before proposing another experiment.
+This is diagnosis only. Do not launch or resume training, apply fixes,
+use held-out seeds, deploy, or upload raw data. The launch instructions
+in the i9 guide belong to the completed run.
+
+### Find and validate the evidence
+
+The published results are on `feat/milestone2` at `dfda161`. On the i9,
+check `git status` and `git worktree list`. The published state records
+the checkout at `~/.codex/worktrees/cpu-benchmark/DroneSortingProject`.
+Look there if the active checkout lacks the ignored run directory.
+
+From that checkout, locate
+`ROS1/build/recovery-campaign/control-0-cpu-load-02/`. Use its
+`state.json` and the completed launches below. The earlier `control-0`
+failed before learning. Keep both intact. Git contains the
+[compact reports](../artifacts/ppo/i9-control-0-20261223/README.md)
+and a **pre-run** LFS archive. Neither contains the new raw traces.
+If the files are missing, report exactly which evidence is unavailable.
+
+| Attempt | End step | Processed decisions | Minibatch updates |
+| --- | ---: | ---: | ---: |
+| `attempt-000-stage-2` | 300,034 | 100,015 | 4,521 |
+| `attempt-001-stage-2` | 400,030 | 99,996 | 4,533 |
+
+Check each training launch's `learning/complete.json` and reconcile these
+counts with the actual files. Use the [trace format](operations.md#ppo-learning-traces)
+and `Training/ppo_avoidance/diagnostics/trace_ppo.py`. Join
+`learning/rollout-*.npz` and `learning/update-*.npz` to `decisions.csv`
+by zero-based data row **within the launch**. Rows repeat across epochs.
+Check missing rows and incomplete segments. Exclude unscored shutdown
+tails. Keep sampled training with Stage 1 rehearsal separate from
+deterministic evaluation. Write analysis outputs outside frozen runs.
+
+### Questions for the trace review
+
+1. Compare the two chunks at first rejection, sustained blockage,
+   circling, successful escape and intentional Wait. For comparable
+   situations, split by turn direction and magnitude. Report sample
+   counts, reward components, bootstrap, raw and normalized advantages,
+   and changes in steering mean and sampled action log probability across
+   updates. Check whether both directions were sampled often enough to
+   compare. A minibatch change alone cannot identify one action's effect.
+2. Use rollout `value` for the original critic estimate. The unchanged
+   control fed the same field to `loss_old_value` and `loss_target`.
+   With the saved pre-update estimates, targets and actual epsilon,
+   quantify how often using the original value would change clipping
+   and the loss. Compare failures and successful detours. A local loss
+   difference does not establish how a retrained policy would behave.
+3. Check the evaluation CSVs for sustained stalls, repeated returns
+   and new regressions. Verify matching starts and speeds before treating
+   seed/episode comparisons as paired. Save reproducible findings in
+   [DEBUG.md](DEBUG.md) and summarize whether the evidence supports
+   testing the separate critic correction next.
+
+### Published results and comparison
+
 **Experiment 0 completed on the i9 at 400,030 steps and is stopped at
 `review_required`.** Both Stage 2 training chunks and all eight 100-episode
-static evaluations finished normally; no process remains active. Stage 2
+static evaluations finished normally. Stage 2
 failed the two-seed gate. No Stage 3, corrected-critic treatment or deployment
 was started. Review the control before authorizing the next experiment.
 
@@ -12,6 +72,17 @@ was started. Review the control before authorizing the next experiment.
 | --- | --- | --- | --- |
 | 300,034 | 100 / 100 | 90 / 88 | 0 |
 | 400,030 | 100 / 100 | 95 / 93 | 0 |
+
+All 37 published checksums passed on the receiving laptop. Comparing
+the final i9 reports with the earlier 400,069 v2 reports by seed and
+episode, both reached 188/200 Stage 2 goals. Four failures became goals,
+four goals became failures and eight failures persisted. Rejected ticks
+fell from 156,661 to 94,585 while episodes with ≥2 net rotations rose
+from 72 to 89. All 12 i9 timeouts accumulated 49–85 net right rotations.
+Inspect new failures 101/48, 101/65, 102/44 and 102/50 alongside rescues
+101/40, 101/77, 102/49 and 102/74. Four Stage 1 successes also exceeded
+two net rotations (101/73 and 102/29, 60, 94). Check how these developed
+despite perfect Stage 1 arrival scores.
 
 All remaining episodes timed out. Stage 2 requires 95/100 on each seed.
 Both final strict restores matched policy/critic/optimizer/step, 200 recorded
@@ -75,12 +146,11 @@ CSV/report joins and recorded hashes were revalidated for publication.
   including downtime. Do not reset counters to bypass a cap. External manual
   checks must be included in campaign review; confirmation time remains protected.
 
-### Bundle for the i9 (Git LFS)
+### Historical transfer to the i9 (Git LFS)
 
 `artifacts/ppo/i9-recovery-transfer-20261223.tar.gz` (about 101 MiB) is tracked
-through Git LFS with a text `.sha256` sidecar. Pull it with `git lfs pull`,
-verify the checksum and extract under `ROS1/build` using the i9 guide. No
-separate laptop-to-laptop transfer is required. The archive contains
+through Git LFS with a text `.sha256` sidecar. It was already transferred
+before experiment 0. The archive contains
 the preserved experiment, parent/model/optimizer weights, reports, traces,
 source snapshots, diagnosis and numerical critic check. `transfer.py verify`
 checks every member and the pinned parent hashes. Never rewrite old manifests
@@ -103,7 +173,11 @@ then completed both chunks with measured trace throughput as recorded above.
 Future runs must still stop on trace gaps, failed parity, insufficient disk
 or memory pressure. Do not enable
 the critic correction halfway through a control; use a separate matched run.
-The i9 handoff starts experiment 0 first, not the full treatment queue.
+Experiment 0 is complete. Further experiments require separate authorization.
+Reusing the Stage 1 parent isolates Stage 2 changes for diagnosis only.
+After selecting fixes, retrain Stage 1 from scratch and then Stage 2
+from that new Stage 1 model. Check for both original and new failures
+before considering any later stage.
 
 The user wants recovery fixed before later curriculum work. Allow at most
 24 hours across training/evaluation and retries, stopping earlier if evidence
