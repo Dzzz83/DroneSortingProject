@@ -143,7 +143,7 @@ class CurriculumRunnerTests(unittest.TestCase):
 
 
 
-class RewardExperimentTests(unittest.TestCase):
+class RewardExperimentFixture:
     def setUp(self):
         CurriculumRunnerTests.setUp(self)
         import yaml
@@ -200,6 +200,7 @@ class RewardExperimentTests(unittest.TestCase):
             runner.main()
         return json.loads((self.output / 'state.json').read_text())
 
+class RewardExperimentTests(RewardExperimentFixture, unittest.TestCase):
     def test_import_verifies_parent_and_prepares_without_training(self):
         state = self.execute()
         self.assertEqual(state['status'], 'prepared')
@@ -295,6 +296,180 @@ class RewardExperimentTests(unittest.TestCase):
             runner.validate_complete_evaluation(report, 1, 101, report['model_sha256'])
         with self.assertRaisesRegex(RuntimeError, 'Incomplete'):
             runner.validate_complete_evaluation(self.report(1, 101), 1, 101, 'another-model')
+
+
+class RecoveryExperimentTests(RewardExperimentFixture, unittest.TestCase):
+    # Exercise the new state machine with fake processes, never a learner.
+    def execute(self, resume=False, parent=None, approve=None):
+        arguments = ['run_curriculum', '--project', str(self.project), '--output', str(self.output)]
+        evidence = self.root / 'preflight.json'
+        evidence.write_text(json.dumps(dict(ready=getattr(self, 'preflight_ready', True), contract=runner.RECOVERY_CONTRACT, loop=runner.LOOP_SETTINGS)))
+        arguments += ['--resume'] if resume else ['--prepare-recovery', '--preflight-evidence', str(evidence)]
+        if approve:
+            arguments += ['--approve-stage2', str(approve)]
+        with patch('sys.argv', arguments), patch.object(runner, 'validate_recovery_project'), \
+                patch.object(runner, 'source_hashes', return_value={}), \
+                patch.object(runner, 'checkpoint_step', side_effect=lambda path: int(path.read_text()) if path.exists() else 0), \
+                patch.object(runner, 'run_owned', side_effect=self.command):
+            runner.main()
+        return json.loads((self.output / 'state.json').read_text())
+
+    def report(self, stage, seed):
+        return dict(super().report(stage, seed), contract='shared_move_wait_v2')
+
+    def command(self, command, log):
+        checkpoint, _ = runner.experiment_paths(self.output)
+        if command[2] == 'train':
+            checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        if command[2] == 'curriculum-eval' and int(command[-1]) == getattr(self, 'interrupt_seed', None):
+            self.interrupt_seed = None
+            self.fail_evaluation = True
+        super().command(command, log)
+        if command[2] == 'train' and getattr(self, 'interrupt_training', False):
+            self.interrupt_training = False
+            checkpoint.write_text('50000')
+            raise KeyboardInterrupt
+        if command[2] == 'curriculum-eval':
+            (Path(command[-3]) / 'actions.jsonl').write_text('fixture trace')
+        if Path(command[1]).name == 'verify_export.py':
+            path = Path(command[4])
+            path.mkdir()
+            (path / 'result.json').write_text(json.dumps(dict(optimizer_restored=True,
+                deterministic_actions_match=True, exports_byte_identical=True,
+                restored_step=int(Path(command[2]).read_text()))))
+
+    def test_old_unity_copy_cannot_silently_train_v1(self):
+        with self.assertRaisesRegex(RuntimeError, 'verified Unity sources'):
+            runner.validate_recovery_project(self.project)
+
+    def test_prepare_is_random_and_does_not_launch(self):
+        state = self.execute()
+        self.assertEqual((state['stage'], state['step'], state['status']), (1, 0, 'prepared'))
+        self.assertEqual(self.calls, [])
+        self.assertFalse(runner.experiment_paths(self.output)[0].exists())
+        manifest = json.loads((self.output / 'manifest.json').read_text())
+        self.assertEqual(manifest['contract']['vector'], 32)
+        self.assertNotIn('parent', manifest)
+        self.assertEqual(manifest['stage1_seeds'], [18, 19, 20])
+        with self.assertRaises(SystemExit):
+            self.execute()
+
+    def test_incomplete_preflight_blocks_training(self):
+        self.preflight_ready = False
+        state = self.execute()
+        self.assertEqual(state['status'], 'preflight_blocked')
+        with self.assertRaisesRegex(RuntimeError, 'verification is incomplete'):
+            self.execute(resume=True)
+        self.assertEqual(self.calls, [])
+
+    def test_both_review_stops_and_explicit_checkpoint_decision(self):
+        self.execute()
+        state = self.execute(resume=True)
+        self.assertEqual(state['status'], 'review_required')
+        self.assertEqual(len(state['completed_chunks']), 1)
+        self.assertEqual(state['stage'], 1)
+        before = len(self.calls)
+        self.execute(resume=True)
+        self.assertEqual(len(self.calls), before)
+        selected = Path(state['completed_chunks'][0]['directory']) / 'checkpoint.pt'
+        state = self.execute(resume=True, approve=selected)
+        self.assertEqual(state['stage'], 2)
+        self.assertEqual(state['status'], 'prepared')
+        self.assertEqual(sum(c[2] == 'train' for c in self.calls), 1)
+        state = self.execute(resume=True)
+        self.assertEqual((state['stage'], state['status']), (2, 'review_required'))
+        self.assertEqual(len(state['completed_chunks']), 3)
+        training = [c for c in self.calls if c[2] == 'train']
+        self.assertEqual([c[c.index('--training-seed') + 1] for c in training], ['18', '21', '22'])
+        self.assertNotIn('--resume', training[0])
+        self.assertTrue(all('--resume' in c for c in training[1:]))
+        before = len(self.calls)
+        self.execute(resume=True)
+        self.assertEqual(len(self.calls), before)
+        with self.assertRaisesRegex(RuntimeError, 'Stage 1 review'):
+            self.execute(resume=True, approve=selected)
+
+    def test_failed_stage1_uses_three_seeds_then_stops_without_transition(self):
+        self.execute()
+        self.failed_gates = True
+        state = self.execute(resume=True)
+        self.assertEqual((state['stage'], state['status']), (1, 'review_required'))
+        training = [c for c in self.calls if c[2] == 'train']
+        self.assertEqual([c[c.index('--training-seed') + 1] for c in training], ['18', '19', '20'])
+        self.assertEqual([c['target'] for c in state['completed_chunks']], [100000, 200000, 300000])
+        selected = Path(state['completed_chunks'][0]['directory']) / 'checkpoint.pt'
+        with self.assertRaisesRegex(RuntimeError, 'passing Stage 1'):
+            self.execute(resume=True, approve=selected)
+
+    def test_interrupted_set_retries_before_more_learning(self):
+        self.execute()
+        self.fail_evaluation = True
+        with self.assertRaises(KeyboardInterrupt):
+            self.execute(resume=True)
+        before = len(self.calls)
+        state = self.execute(resume=True)
+        self.assertEqual(self.calls[before][2], 'curriculum-eval')
+        self.assertIn('retry-1', self.calls[before][-3])
+        self.assertEqual(sum(c[2] == 'train' for c in self.calls), 1)
+        self.assertEqual(state['status'], 'review_required')
+
+    def test_completed_seed_is_reused_and_only_partial_seed_retries(self):
+        self.execute()
+        self.interrupt_seed = 102
+        with self.assertRaises(KeyboardInterrupt):
+            self.execute(resume=True)
+        before = len(self.calls)
+        self.execute(resume=True)
+        self.assertEqual(self.calls[before][2], 'curriculum-eval')
+        self.assertEqual(self.calls[before][-1], '102')
+        self.assertEqual(sum(c[2] == 'curriculum-eval' and c[-1] == '101' for c in self.calls), 1)
+        partial = self.output / 'attempt-000-stage-1/eval-stage-1-seed-102/evaluation.json'
+        self.assertEqual(len(json.loads(partial.read_text())['episodes']), 33)
+
+    def test_partial_training_restores_before_retrying_same_chunk_seed(self):
+        self.execute()
+        self.interrupt_training = True
+        with self.assertRaises(KeyboardInterrupt):
+            self.execute(resume=True)
+        before = len(self.calls)
+        state = self.execute(resume=True)
+        self.assertEqual(Path(self.calls[before][1]).name, 'verify_export.py')
+        training = [c for c in self.calls if c[2] == 'train']
+        self.assertEqual([c[c.index('--training-seed') + 1] for c in training], ['18', '18'])
+        self.assertIn('--resume', training[-1])
+        self.assertEqual(len(state['completed_chunks']), 1)
+
+    def test_missing_completed_fixtures_block_all_children(self):
+        self.execute()
+        state = self.execute(resume=True)
+        evaluation = Path(state['completed_chunks'][0]['evaluations']['eval-stage-1-seed-101'])
+        (evaluation / 'action-fixtures.npz').unlink()
+        before = len(self.calls)
+        with self.assertRaises((RuntimeError, FileNotFoundError)):
+            self.execute(resume=True)
+        self.assertEqual(len(self.calls), before)
+
+    def test_stage2_failure_still_stops_after_two_chunks(self):
+        self.execute()
+        state = self.execute(resume=True)
+        selected = Path(state['completed_chunks'][0]['directory']) / 'checkpoint.pt'
+        self.execute(resume=True, approve=selected)
+        self.failed_gates = True
+        state = self.execute(resume=True)
+        self.assertEqual((state['stage'], state['status']), (2, 'review_required'))
+        self.assertTrue(state['completed_chunks'][0]['accepted'])
+        self.assertTrue(all(not c['accepted'] for c in state['completed_chunks'][1:]))
+        self.assertTrue(selected.is_file())
+
+    def test_manifest_tampering_blocks_resume(self):
+        self.execute()
+        path = self.output / 'manifest.json'
+        manifest = json.loads(path.read_text())
+        manifest['stage1_targets'] = [999999]
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(RuntimeError, 'manifest changed'):
+            self.execute(resume=True)
+        self.assertEqual(self.calls, [])
 
 if __name__ == '__main__':
     unittest.main()

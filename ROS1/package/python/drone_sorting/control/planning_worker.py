@@ -10,6 +10,7 @@ from drone_sorting.mapping.dstar_lite import DStarLite
 from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.local_planner import LocalPlanner, PlanResult
+from drone_sorting.mapping.occupancy import apply_motion_hazard
 from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
 from drone_sorting.mapping.ppo_traffic import TrafficPpoPlanner
@@ -76,8 +77,16 @@ class PlanningEngine:
                 self.planner = HeuristicPlanner(local_map, request.envelope, self.tuning)
             elif self.algorithm == 'ppo':
                 started = time.perf_counter()
-                planner_type = {'shared_move_wait_v1': MoveWaitPlanner,
-                                'traffic_v1': TrafficPpoPlanner}.get(str(self.tuning.get('contract')), PpoPlanner)
+                contract = str(self.tuning.get('contract', 'round6'))
+                planner_types = {
+                    'round6': PpoPlanner,
+                    'shared_move_wait_v1': MoveWaitPlanner,
+                    'shared_move_wait_v2': MoveWaitPlanner,
+                    'traffic_v1': TrafficPpoPlanner,
+                }
+                if contract not in planner_types:
+                    raise ValueError('Unknown PPO contract')
+                planner_type = planner_types[contract]
                 self.planner = planner_type(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
                 startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'dstar_lite':
@@ -91,10 +100,17 @@ class PlanningEngine:
             # A canceled speculative call may have advanced local-goal/visited
             # bookkeeping from a join point that was never reached. Retain grid
             # memory across ordinary STOP, but discard state from canceled work.
-            if isinstance(planner, PpoPlanner):
+            if isinstance(planner, TrafficPpoPlanner):
                 planner.cancel()
             elif reactive:
-                planner.reset()
+                if isinstance(planner, MoveWaitPlanner) and planner.recovery_enabled and planner.destination == request.goal:
+                    recovery, heading = planner.recovery, planner.heading
+                    planner.reset()
+                    planner.recovery = recovery
+                    planner.destination = request.goal
+                    planner.heading = heading
+                else:
+                    planner.reset()
             elif isinstance(planner, LocalGoalPlanner) and self.generation is not None:
                 planner.reset('canceled_proposal')
         self.generation = request.reactive_generation
@@ -108,6 +124,20 @@ class PlanningEngine:
             if planner.last_time is None or request.observed_time > planner.last_time:
                 planner.observe(request.physical, request.target, request.observed_time)
         evidence = local_map.current if reactive else local_map.memory()
+        if not isinstance(planner, PpoPlanner) and hasattr(local_map, 'motion_hazard'):
+            hazard = local_map.motion_hazard(
+                request.anchor[2] - request.envelope.below,
+                request.anchor[2] + request.envelope.above,
+            )
+            if hazard is not None:
+                evidence = apply_motion_hazard(
+                    evidence, hazard,
+                    keep_clear=request.anchor, envelope=request.envelope,
+                    resolution=local_map.settings.resolution,
+                )
+                if isinstance(planner, HeuristicPlanner):
+                    planner.map = copy(local_map)
+                    planner.map.current = evidence
         started = time.perf_counter()
         if isinstance(planner, MoveWaitPlanner) and request.paused:
             planner.pause()

@@ -1,0 +1,19 @@
+{
+  "parent_step": 200019,
+  "holdout_audit": true,
+  "static_holdout": [
+    6101,
+    6102
+  ],
+  "final_holdout": [
+    7101,
+    7102
+  ],
+  "prior_evaluation_seeds": [
+    101,
+    102
+  ],
+  "training_seed_bound": "17..22, arenas 0/1, first 1000000 episodes",
+  "holdout_results_exposed": false,
+  "transfer_verified": true
+}

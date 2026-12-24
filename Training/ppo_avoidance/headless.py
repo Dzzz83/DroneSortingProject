@@ -30,7 +30,8 @@ def main():
     parser.add_argument('--pilot', choices=('cnn', 'mlp'))
     parser.add_argument('--shared-grid', choices=('48', '64'), help='Opt-in real voxel CNN sensing (Checkpoint 3)')
     parser.add_argument('--dynamic', action='store_true', help='Seeded traffic and timed Move/Wait episodes; requires shared grid 48')
-    parser.add_argument('--reward-schedule', choices=('baseline', 'stage2_reward_v1'), default='baseline')
+    parser.add_argument('--reward-schedule', choices=('baseline', 'stage2_reward_v1', 'loop_recovery_v2'), default='baseline')
+    parser.add_argument('--contract', choices=('shared_move_wait_v1', 'shared_move_wait_v2'), default='shared_move_wait_v1')
     parser.add_argument('--stage', type=int, choices=range(1, 7), help='Curriculum stage; requires --dynamic')
     parser.add_argument('--training-seed', type=int, default=17)
     parser.add_argument('--arenas', type=int, choices=(1, 2), help='Pilot arena count; defaults to 2')
@@ -55,6 +56,10 @@ def main():
         parser.error('--shared-grid requires --pilot cnn')
     if args.dynamic and (args.pilot != 'cnn' or args.shared_grid != '48'):
         parser.error('--dynamic requires --pilot cnn --shared-grid 48')
+    if args.contract == 'shared_move_wait_v2' and not args.dynamic:
+        parser.error('v2 requires --dynamic')
+    if (args.reward_schedule == 'loop_recovery_v2') != (args.contract == 'shared_move_wait_v2'):
+        parser.error('loop_recovery_v2 requires the v2 contract and vice versa')
     if args.reward_schedule != 'baseline' and not args.dynamic:
         parser.error('--reward-schedule requires --dynamic')
     if args.mode == 'scenario-check' and not args.dynamic:
@@ -78,6 +83,8 @@ def main():
     with socket.socket() as probe:
         if probe.connect_ex(('127.0.0.1', 5004)) == 0:
             parser.error('ML-Agents port 5004 is occupied; refusing a shared session')
+    if args.memory_guard and psutil.virtual_memory().available < max(512 * 2**20, psutil.virtual_memory().total * .05):
+        parser.error('Insufficient available RAM before launch; preserve evidence and retry later')
     if args.mode == 'train':
         run = args.results_dir / args.run_id
         if run.exists() != args.resume:
@@ -92,9 +99,9 @@ def main():
                   'scenario-check': 'check_scenarios.py', 'curriculum-eval': 'evaluate_curriculum.py'}[args.mode]
         command = [sys.executable, str(Path(__file__).with_name(script))]
         if args.mode == 'scenario-check':
-            command.extend(['--reward-schedule', args.reward_schedule])
+            command.extend(['--reward-schedule', args.reward_schedule, '--contract', args.contract])
         if args.mode == 'curriculum-eval':
-            command.extend(['--stage', str(args.stage)])
+            command.extend(['--stage', str(args.stage), '--contract', args.contract])
         if args.mode == 'eval' and args.pilot:
             command.append('--pilot')
     command.extend(extra)
@@ -102,6 +109,7 @@ def main():
     output = args.output.resolve()
     stop_file = output / 'stop.request'
     env = dict(os.environ, PYTHONUNBUFFERED='1', PPO_STOP_FILE=str(stop_file))
+    env['PPO_CONTRACT'] = args.contract
     env['PPO_REWARD_SCHEDULE'] = args.reward_schedule
     env.pop('PPO_CURRICULUM_STAGE', None)
     env['PPO_TRAINING_SEED'] = str(args.training_seed)
@@ -127,7 +135,7 @@ def main():
                 for name in ('mlagents', 'mlagents-envs', 'torch', 'numpy', 'onnx', 'onnxruntime')}
     report = dict(command=command, editor_command=editor_command, pilot=args.pilot,
                   shared_grid=args.shared_grid, dynamic=args.dynamic, stage=args.stage,
-                  reward_schedule=args.reward_schedule,
+                  reward_schedule=args.reward_schedule, contract=args.contract,
                   training_seed=args.training_seed, arenas=args.arenas or (2 if args.pilot else None),
                   python=sys.version, versions=versions, peak_summed_rss_bytes=0,
                   peak_compute_vram_mib=0, peak_task_swap_bytes=0,
@@ -152,6 +160,8 @@ def main():
         try:
             trainer = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
             editor = subprocess.Popen(editor_command, env=env, stdout=log, stderr=subprocess.STDOUT)
+            report['owned_processes'] = [dict(pid=child.pid, create_time=psutil.Process(child.pid).create_time())
+                                         for child in (trainer, editor)]
             while trainer.poll() is None:
                 if editor.poll() is not None:
                     raise RuntimeError('Unity exited before trainer; inspect unity.log')
@@ -173,7 +183,7 @@ def main():
                         memory = process.memory_full_info()
                         rss += memory.rss
                         task_swap += memory.swap
-                        process_memory.append(dict(pid=process.pid, name=process.name(),
+                        process_memory.append(dict(pid=process.pid, create_time=process.create_time(), name=process.name(),
                             rss_bytes=memory.rss, swap_bytes=memory.swap,
                             private_bytes=getattr(memory, 'uss', None),
                             proportional_bytes=getattr(memory, 'pss', None)))

@@ -41,9 +41,10 @@ not establish live obstacle avoidance or collision-free loaded travel.
 
 ## PPO curriculum Checkpoint 5
 
-2026-12-21 · **Blocked and paused, not verified.** Benchmark dependencies are
-published in `4f18fec`; remaining runner/launcher/export and progress changes
-are local on `feat/milestone2`. Round 6 remains deployed.
+2026-12-22 · **Stage 2 remains below target.** See the [completed reward
+comparison](#cp5-reward-results) and [next experiment](PLAN.md#preflight).
+The original pause below predates the revised run. The runner and reward
+tools are committed in `5fffe71`. Round 6 remains deployed.
 The curriculum work changed no scene/prefab or ROS movement source; the warehouse
 update above is separate. Both deployed model copies
 retain SHA-256 `efd2e03b15239098e11f7b9a3b85dd3e7d15f2daa21e975be460ee18ae1abfe3`.
@@ -171,7 +172,7 @@ Warm training spans were approximately 60–75 agent steps/s; all proposed caps
 sum to 13.5 million steps, roughly 50–63 training hours at those rates, excluding
 evaluations. Actual later-stage costs and passing step counts are unknown.
 
-**Active experiment.** `ROS1/build/curriculum-results/cp5-20261221-01` started
+**Original experiment at launch.** `ROS1/build/curriculum-results/cp5-20261221-01` started
 fresh at 10:51 local time on 2026-12-21 with the recorded defaults. It is separate
 from smoke results and has no initialization model. The original runner owned PID 18664 and later stopped. The resumed runner
 owns PID 46642; use its recorded process-start identity before signaling. Inspect `state.json`
@@ -272,11 +273,330 @@ identities are recorded in `startup-processes.json`. Startup warned that the new
 that file tracks lesson/checkpoint/self-play metadata, while policy/optimizer
 and global step come from the imported checkpoint. This config uses the external
 stage controller and no built-in lessons or self-play. No old-run status file
-was copied, preserving separate run history. The runner will evaluate both stages
-and then train seed 22 to 500,056, stopping before Stage 3. No new gate results
-are available yet. Read live state and logs for current progress; the preparation
-paragraphs above record the earlier pre-training verification state.
+was copied, preserving separate run history.
 
+<a id="cp5-reward-results"></a>
+
+### Revised reward experiment results — 2026-12-22
+
+The 28-value `stage2_reward_v1` run retained −0.01 per elapsed second and
+used +0.05 per metre of new best route progress, −0.05 per rejected second,
++2 for arrival, −2 for timeout and −3 for contact. Training used seeds 21
+and 22. Each cell below gives goals out of 100 deterministic episodes.
+
+| Saved step | Stage 1 / 101 | Stage 1 / 102 | Stage 2 / 101 | Stage 2 / 102 |
+| --- | ---: | ---: | ---: | ---: |
+| 400,082 | 100 | 100 | 85 | 84 |
+| 500,067 | 100 | 100 | 95 | 89 |
+
+All failures were timeouts. Neither checkpoint met the Stage 2 gate of
+95/100 on **each** seed. The runner stopped at `review_required` before
+Stage 3. Under `ROS1/build/curriculum-results/cp5-reward-v1-20261221-01/`
+use the paths in `state.json` → `completed_chunks`. Both final Stage 2
+sets used `-retry-1` after interruptions. Exclude the 75- and 94-episode
+partials. Final `attempt-001-stage-2/export-check/result.json` records
+optimizer restoration, 200 matching actions and byte-identical exports.
+
+The [loop investigation](DEBUG.md) reproduced all 87,750 decisions in 82
+blocked episodes and compared nine diagnostic interventions. It used Unity
+Edit mode and frozen ONNX inference. These controls do not establish warehouse
+performance. The separate 32-value model has no training results yet.
+
+<a id="cp5-recovery-preflight"></a>
+
+## Checkpoint 5 recovery preflight — 2026-12-22
+
+Implemented `shared_move_wait_v2` (32 floats + unchanged 5×48×48 grid),
+`loop_recovery_v2` and the separate prepare-only fresh-run profile. Existing
+v1 observations/rewards and Round 6 defaults remain available. No learning,
+stage approval, old-run resume or model deployment ran. The only new network
+is an untrained step-zero test fixture; it is separate from experiment weights.
+
+Evidence: `ROS1/build/cp5-preflight-20261222/`. The fresh isolated project is
+its `unity/` subdirectory. `RecoveryVerification.Run` compiled and passed
+**905 assertions**, including zero initialization, duplicate timestamps,
+mirrored tight loops, a single bend/reversal, straight/narrow travel,
+stationary turning and translation-only charging. Wait, transition, rejected
+motion and qualifying progress controls had no extra loop cost.
+`DynamicScenarioVerification` passed **76 assertions** across all three
+schedules, seeded traffic, contact, terminal accounting and wait/detour ordering.
+
+Regenerated all 82 final blocked Stage 2 layouts from saved actions: 16 timeouts
+and 66 goals. Every outcome and rejection count matched. Exact replay required
+the measured float tick `0.0199999921`, used directly rather than round-tripped
+through Unity's time-setting property, and the runtime's turn multiplication
+order. Earlier divergent attempts remain logged; their results are not acceptance
+evidence. `recovery-final.json` is the final fixture. Python comparisons passed
+for every decision and both mirrored controls: maximum feature error
+**0.000004963**, with identical loop-window eligibility. This is recorded-action
+reconstruction, not a new policy or coupled warehouse trial.
+
+The proposed numerical defaults were retained. `analysis/result.json` and
+`episodes.csv` report:
+
+| Control group | Episodes with actual loop cost | Episodes |
+| --- | ---: | ---: |
+| Prior timeouts | 16 | 16 |
+| Prior blocked goals | 21 | 66 |
+
+There were 38,794 qualifying decision windows and 2,838.846 eligible translation
+seconds after route-progress, Wait/transition and blocked-tick exclusions.
+Seed 102 episode 62 incurred 1.006414 in loop cost (50.321 eligible seconds),
+including detection of its tight late circling. Episode 50 triggered only 56
+decision windows and cost 0.0796: ongoing route progress suppresses most charges.
+The 21 charged successes cost 0.0044–1.937491. All seven above 0.3 accumulated
+13–34 net rotations. Their success does not make every such window a false
+positive; these controls cannot show whether a faster productive detour existed.
+All 66 complete successful trajectories still scored above the stationary-timeout
+return of −5 (minimum −3.535615). The schedule discourages sustained loops while
+retaining those recorded success preferences. It does not prove future learning
+will improve or that useful detours can never be charged.
+
+The real 32-input communicator replayed the overtaking stationary-contact
+control twice with identical tensor hashes and terminal rewards. Both processes
+exited 0 without forced shutdown. A separate inference-only probe captured
+12 real tensor/action fixtures. CPU ONNX and Unity Inference Engine CPU both matched all 12 actions
+(`cpu.json`, `unity-parity.log`). Seeded curriculum controls passed 18,873
+assertions, including 32-input arena wiring and earlier-stage rehearsal. Strict policy/critic/optimizer/global-step restoration
+at **step 0**, recorded action equality and byte-identical repeated exports
+passed on all 12 fixtures; there was no optimizer update. Post-learning Adam
+moments for the new network remain untested until authorized learning occurs.
+
+**Python checks:** 28 buffered runner tests passed in the pinned Python 3.10.12
+environment. They cover preparation without children, blocked readiness,
+fixed retry seeds/targets, exact-restore-before-retry, reuse of completed seeds,
+partial-set retries, integrity failures, Stage 1 early-pass/cap stops and Stage 2
+pass/failure stops. No normal resume crosses review; explicit Stage 1 approval
+selects a passing frozen checkpoint and prepares Stage 2 without training.
+Host Python with read-only Noetic import sources passed 13 Move/Wait tests,
+7 pilot-adapter tests, 4 recovery tests, 5 curriculum gates and 5 worker tests.
+This fallback does not verify ROS system Python/NumPy. Supplemental Pyright
+using the same rules plus explicit installed Noetic package paths passed with
+0 errors/warnings. All 19 changed Python files parsed, and `git diff --check` passed.
+
+**Readiness verified after container startup:** the initial Distrobox launch
+failed with `newuidmap: Could not set caps`. Once the user started `ros-noetic`,
+`bash ROS1/scripts/run_typecheck.sh` passed with **0 errors and 0 warnings**.
+Noetic's `/usr/bin/python3` imported NumPy **1.17.4**. All **34 affected tests**
+passed there: 13 Move/Wait, 7 pilot adapter, 4 recovery, 5 curriculum gate and
+5 planning-worker tests. An initial malformed unittest command collected no
+suite; the corrected explicit suite command ran all 34 successfully.
+`noetic-verification.json` records these results. Earlier Unity, runner and
+export results were reused after verifying their evidence hashes were unchanged.
+
+The original `cp5-loop-v2-20261222-01` remains sealed as `preflight_blocked`.
+The fresh `ROS1/build/curriculum-results/cp5-loop-v2-20261222-02` is **prepared
+at step 0**, using `readiness-noetic.json`, with frozen source/manifest hashes
+and no experiment weights. Its prepare-only command launched no learner.
+Training requires separate authorization. Neither existing trained experiment
+nor deployed Round 6 was modified. Checkpoint 5 remains open pending training.
+
+**Authorized launch — 2026-12-22 21:47 +07.** The user authorized starting
+training. Frozen sources, readiness evidence, empty fresh results, available RAM,
+ML-Agents port and process/project ownership were checked before launch. The
+runner started Stage 1 seed 18 with target 100,000 and no imported checkpoint.
+Process identity and command are recorded in the run's `authorized-resume-001.json`.
+No learning result or gate pass is claimed at launch. The first passing Stage 1
+checkpoint or 300k cap requires review before Stage 2.
+
+**Recovery — 2026-12-22 22:29 +07.** After laptop closure/reboot, the first
+chunk's frozen and working checkpoint/model hashes matched at 100,032 steps.
+The incomplete seed-101 set contained 66 goals and 17 timeouts, zero contacts,
+in 83 episodes. No seed gate is claimed from that partial set. No owned
+processes remained; the isolated Unity lock predated reboot and was removed.
+Source/manifest integrity and available RAM checks passed. User-authorized
+resume starts with pending evaluation, preserving partial files under their
+original paths and using a retry directory. `authorized-resume-002.json`
+records process identity, stale-lock evidence and the resume step. Stage 1
+review before Stage 2 remains mandatory.
+
+**Stage 1 result and Stage 2 authorization.** At 100,032 steps, complete
+seed-101/102 results were 79/100 and 90/100 goals. At 200,019 steps both
+scored 100/100, with no contacts, timeouts, full waits, rejected ticks or
+≥720-degree net turns across all 200 episodes. Median elapsed was 36.351 s,
+maximum 148.815 s; median waiting was the 0.08 s startup transition.
+Strict restoration/export parity passed on 200 recorded samples at 200,019.
+The runner stopped for review with no pending evaluation.
+
+The user authorized Stage 2. Approval rechecked the selected frozen candidate
+and repeated exact restoration/action/export checks successfully, recording
+`stage-1-review.json`. Stage 2 launched at 2026-12-23 08:41 +07 from 200,019,
+using seeds 21/22 and targets 300,019/400,019. Both stages are evaluated after
+each chunk; the runner stops before Stage 3 regardless of outcome. Launch
+identity and decision hash are in `authorized-stage2-001.json`. These are
+launch checks, not Stage 2 acceptance evidence.
+
+**Completed v2 Stage 2 review stop — 2026-12-23.** State is `review_required`,
+step 400,069, no pending operation. At 300,053, Stage 1 goals were 100/100 on
+both seeds; Stage 2 scored 94/100 and 92/100. At 400,069, Stage 1 again scored
+100/100 on both; Stage 2 scored **95/100 and 93/100**. All failures were
+timeouts and no contact was recorded. Stage 2 failed the ≥95 per-seed gate.
+Final restoration passed at step 400,069 on 200 recorded samples with identical
+actions and byte-identical exports (model SHA-256
+`63e790f3c0a104e1d3b68512b73079eb7aff6ff552879badddb72e5f3bb07e22`).
+
+Final Stage 2 had no full waits, 72 episodes accumulating ≥720° net turning,
+156,661 rejected ticks and 80 arrivals among 92 blocked episodes. Both turning
+and rejection counts triggered the plan's investigation thresholds. Final
+Stage 1 had no full waits, two-rotation flags or rejections. No Stage 3 started.
+
+The [paired review](DEBUG.md#matched-stage-2-results) matched all 200 starts
+on shared inputs. On the 177 common goals, median time fell from 28.94 to
+26.08 s while mean time rose from 37.81 to 43.95 s. The
+[closed-loop study](DEBUG.md#closed-loop-follow-up) reproduced all 101,159
+decisions, outcomes and rejection counts on 92 blocked episodes before
+testing interventions. Both isolated Unity Editor sessions exited successfully.
+The 652 records are in `ROS1/build/cp5-v2-diagnosis-400069/closed-loop.csv`.
+These runs test the frozen policy in static training layouts. They establish
+neither the cause of learning nor physical warehouse performance.
+
+The minimal i9 CPU one/two-arena helper was published with v2 dependencies as
+`db91583` on `feat/milestone2`. Four benchmark controls and Python parsing passed;
+the user subsequently reported 67.17 versus 103.12 total learner steps/s
+(53.5% improvement) with no sampled memory pressure. One arena was selected
+for the diagnostic comparison. The benchmark-specific Noetic typecheck retry was
+blocked by a stopped container; the earlier successful v2 Noetic checks remain
+recorded above. No ROS production code changed for the helper.
+
+<a id="i9-control-results"></a>
+
+## One-arena i9 recovery control results — 2026-12-23
+
+Experiment 0 completed at **400,030** and stopped at `review_required`.
+The unchanged traced CPU control started from the verified 200,019 parent,
+using one arena, sampling/layout seeds 21/22 and targets 300,019/400,019.
+The initial CUDA-storage import failure is preserved; a process-local CPU
+mapping fixed checkpoint loading without changing installed ML-Agents.
+See [published summary and original JSON records](../artifacts/ppo/i9-control-0-20261223/README.md).
+
+| Saved step | Stage 1 goals, seeds 101 / 102 | Stage 2 goals, seeds 101 / 102 | Training steps/s | Training wall seconds |
+| --- | --- | --- | ---: | ---: |
+| 300,034 | 100 / 100 | 90 / 88 | 97.72 | 1,080.88 |
+| 400,030 | 100 / 100 | 95 / 93 | 99.21 | 1,030.61 |
+
+All eight sets contain 100 unique completed episodes; all non-goals were
+timeouts and contacts were zero. Stage 2 failed because seed 102 remained
+below 95/100. Final aggregate counts match the original v2 reference's 95/93,
+but paired trajectory/causal equivalence is not established by those counts.
+
+All ten trainer/evaluator and Editor pairs exited 0 without forced shutdown.
+Both checkpoint/model hashes and all recorded evaluation evidence hashes
+matched. Both strict restorations matched optimizer/global step and 200 actions,
+with byte-identical repeated exports. Normal training trace completion markers
+recorded 100,015 / 99,996 rows and 4,521 / 4,533 minibatch updates. Publication
+validation joined all eight evaluation CSVs with the saved physical/reward
+reports: 454,004 scored decisions; shutdown tails remain unscored and preserved.
+
+The 13 affected diagnostic tests passed after the CPU-loader repair; 28 staged
+runner tests were reused with unchanged runner bytes. Fresh Unity warmup passed
+76 controls and parent inference matched 2,238 historical scored decisions.
+Both original 200-sample parent fixture sets passed restoration/parity. First
+live update checks matched starting weights/optimizer, Unity rows/rewards,
+critic bootstrap, GAE/targets, normalization and actual loss inputs, and recorded
+real before/after probability changes. The control retained the original
+old-value/target key alias. No critic treatment or holdout outcome was evaluated.
+
+Training peak summed RSS was 10.75 / 5.52 GiB (shared pages may be counted
+more than once). Throughput excludes startup using summary timestamps; wall
+times include startup/shutdown. The ledger charged 5,270.01 seconds, including
+the failed attempt and preparation; external interactive preflight time is
+separate and must be counted at campaign review. Unity/import/allocation-eviction,
+licensing/prewarm/debugger and PyTorch load warnings remain in local logs.
+Normal exits do not establish long-run allocation stability. No ROS production
+source changed; the prior configured Noetic attempt was blocked before execution.
+No Stage 3, deployment or additional treatment was started.
+
+<a id="i9-control-preflight"></a>
+
+## One-arena i9 recovery control preparation
+
+The user selected one arena for a fresh traced Stage 2 control and matched
+experiments. New tools live only in `Training/ppo_avoidance/diagnostics/` and
+staged copies; no frozen top-level training or Unity runtime sources were edited.
+The installed trainer remains unchanged. The preparation below was completed
+on the original laptop without new learning; the subsequent i9 run is recorded above.
+
+**Critic check.** The actual pinned `trust_region_value_loss` was evaluated
+with unequal old predictions and targets, without optimizer steps. With target
+2, old value 0 and current prediction 1.5, the aliased path gave loss 0.25 and
+gradient −1, while the distinct-key path gave loss 3.24 and gradient 0. Inside
+the clipping interval both paths matched. Identical-weight rollout fixtures
+confirmed unchanged GAE values, bootstrap, targets, normalized advantages and
+actor probabilities. The process-local corrected-key variant leaves the old
+prediction distinct in value-loss inputs and restores the original key helper
+afterward. This supports a separate critic treatment; it does not establish
+that the defect caused navigation failures or that correcting it improves them.
+
+**Checks run.** Twelve diagnostic tests passed without learning. They cover
+numeric loss/gradient differences, old-key restoration, terminal/nonterminal
+segments, row identities through shuffling, no-extra-Torch-RNG behavior, missing
+CSV rows, separate layout/sampling seed wiring, one-arena/CPU selection,
+prepare-only import, tamper/output reuse rejection, transfer integrity and
+shared/per-run budget limits. The staged runner's 28 existing tests passed,
+including pending-evaluation recovery and mandatory review stops. Parsing and
+final diff checks accompany publication. Required Noetic typecheck was attempted
+but Distrobox failed before execution with `newuidmap: Could not set caps`;
+no ROS production module was changed in this preparation.
+
+**Real parent import.** Prepare-only restoration of the transferred 200,019
+Stage 1 parent passed on both recorded seed fixtures: 200 samples each, exact
+policy/critic/Adam/global-step restoration, deterministic action equality and
+byte-identical exports. Outputs: `ROS1/build/i9-control-prepare-check/` and final
+`ROS1/build/i9-control-clean-prepare-check/`.
+This is test preparation only, never a curriculum continuation.
+
+**Unity evaluation logging.** Initial staged controls compiled and two seeded
+Stage 1 episodes reproduced all 2,238 action/observation decision digests from
+the historical parent, with exact episode decisions/outcomes/rejected counts
+and reward component sums. Both processes exited 0. The 62 next-episode rows
+written before shutdown are retained, outside scored episodes. Evidence:
+`ROS1/build/i9-control-eval*/`, `i9-control-eval-proof.json`.
+The final metadata extension adds start/goal/speed and compiles; the final
+project passed 76 existing reward/scenario assertions in
+`i9-control-release-warmup-03.json`. Initial final-logger communicator attempts using a copied Library cache
+timed out or were deliberately interrupted for startup diagnosis; their logs
+remain preserved. The loaded scene had TrainingManager/OverviewCamera/Sun roots
+but zero training-manager components. Force reimport and the Editor reload
+setting did not restore that reference. These attempts are not passing evidence.
+The canonical staging path copies only Assets/Packages/ProjectSettings and now
+checks the manager component before Play, failing immediately on a missing
+reference rather than silently constructing a substitute.
+The clean cache-free staged project subsequently passed all 76 controls and
+completed both inference-only parent episodes. The final check matched all
+2,238 historical decisions and validated start/goal/speed, displacement, rewards
+and row identities; 41 unscored next-episode rows were retained. Both evaluator
+and Editor exited 0, no forced shutdown. `check_evaluation.py` passed;
+see `ROS1/build/i9-control-clean-eval*/` and `i9-control-clean-warmup.json`.
+This resolves the startup reproduction without changing the original scene
+or policy mechanics; copied-cache attempts remain historical failed evidence.
+
+**Portable evidence.** `ROS1/build/i9-recovery-transfer-20261223.tar.gz` is
+about 101 MiB, with SHA-256
+`46945a8754ff1cc800141f9f9b03e983ac5739e740d54ac351b36c55050b5d8e`.
+The sidecar `.sha256` and per-member `transfer.json` verify the archive/evidence.
+It contains the closed original run, pinned parent, baseline models, optimizer
+states, reports/actions/fixtures, source snapshots and completed diagnosis.
+It does not contain the new source implementation; pull that through Git.
+No historical manifest or checkpoint was modified. The identical archive is
+now tracked through Git LFS at `artifacts/ppo/i9-recovery-transfer-20261223.tar.gz`,
+with its checksum as text. The subsequent i9 download/extraction and full
+control passed verification as recorded in the results above.
+
+Static holdout 6101/6102 and final holdout 7101/7102 are reserved without
+outcome exposure. The recipe-space check covers previous evaluation reports
+and historical seeds 17–22, arenas 0/1, first one million episodes each. This
+bounded audit is recorded in `i9-control-holdout-audit.json`.
+
+**Launch boundary.** Follow [the i9 guide](i9-recovery-control.md), rerun its
+machine preflight and create a new readiness record. CPU migration and one
+arena are recorded in a new manifest, not edited into the old experiment.
+The control uses the 200,019 parent and targets 300,019/400,019, sampling and
+layout seeds 21/22, 20% rehearsal and v2 reward/observation settings. Inspect
+its first actual rollout/update and 5k bytes/step/resources. Live trace cost
+was subsequently measured in the i9 results; long-run stability remains
+unverified. An initial 3-hour
+control cap and shared 24-hour campaign ledger include child phases and
+retries; interrupted active time is charged conservatively. Stop before Stage 3.
 
 ## PPO dynamic Move/Wait Checkpoint 4
 
@@ -287,7 +607,7 @@ both model copies retain SHA-256
 Scene/prefab assets, package mechanics, safety budgets and movement authority are
 unchanged. The explicit `shared_move_wait_v1` candidate adds 48-cell hybrid
 inference under the existing worker and controller. See
-[contract](architecture.md#planning-and-movement) and
+[contract](data-contracts.md#planning-and-movement) and
 [commands](operations.md#dynamic-training-and-live-movewait).
 
 **Seeded training controls.** `DynamicScenarioVerification.Run` compiled in Unity
@@ -401,7 +721,7 @@ velocity. Overlaps select greatest 3D speed with a stable entity-ID tie break.
 The five unscaled CHW channels use spatial ROS Y/X: raw occupancy, loaded
 restriction, signed ROS X/Y m/s and validity. Footprint edges are conservative;
 current immutable evidence is shared across all modes. Velocity is never retained
-in search memory. See [contract](architecture.md#occupancy-transport) and
+in search memory. See [contract](data-contracts.md#occupancy-transport) and
 [scene setup/commands](operations.md#shared-sensing-and-scene-movers).
 
 **Equivalence and CPU.** Unity `SharedSensingVerification.Run` passed 36 fixtures
@@ -760,7 +1080,7 @@ snapshots remain the authority for earlier intermediate versions. This later
 chat-switch documentation update changes no runtime code and does not invalidate
 the recorded checks; no tests or physical trials were rerun for it.
 
-[Plan](PLAN.md), [diagnosis](DEBUG.md) and [worker ownership](architecture.md#planning-and-movement).
+[Plan](PLAN.md), [diagnosis](DEBUG.md) and [worker ownership](data-contracts.md#planning-and-movement).
 Keep raw evidence under ignored `ROS1/build/starvation-check/`. Each trial saves
 configuration, source hashes/snapshots, ROS/Unity logs, independent physical
 samples, observer traces, speed acceptance and a version 1 run record.

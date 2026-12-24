@@ -1,0 +1,6 @@
+{
+  "used_seconds": 5270.007423751995,
+  "includes": "preparation, prior failed attempt, child phases, exports and retries; campaign already charged prior attempt",
+  "carried_from": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0",
+  "prior_attempt_used_seconds": 46.15019374699477
+}

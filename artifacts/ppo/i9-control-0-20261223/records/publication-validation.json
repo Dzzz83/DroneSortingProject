@@ -1,0 +1,65 @@
+{
+  "passed": true,
+  "completed_chunks": 2,
+  "evaluations": {
+    "300034/eval-stage-1-seed-101": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 46527,
+      "trailing_unscored_rows": 7,
+      "historical_match": false
+    },
+    "300034/eval-stage-1-seed-102": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 48430,
+      "trailing_unscored_rows": 12,
+      "historical_match": false
+    },
+    "300034/eval-stage-2-seed-101": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 63204,
+      "trailing_unscored_rows": 13,
+      "historical_match": false
+    },
+    "300034/eval-stage-2-seed-102": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 75684,
+      "trailing_unscored_rows": 11,
+      "historical_match": false
+    },
+    "400030/eval-stage-1-seed-101": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 46268,
+      "trailing_unscored_rows": 0,
+      "historical_match": false
+    },
+    "400030/eval-stage-1-seed-102": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 48875,
+      "trailing_unscored_rows": 62,
+      "historical_match": false
+    },
+    "400030/eval-stage-2-seed-101": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 57958,
+      "trailing_unscored_rows": 44,
+      "historical_match": false
+    },
+    "400030/eval-stage-2-seed-102": {
+      "evaluator_records": true,
+      "episodes": 100,
+      "decisions": 67058,
+      "trailing_unscored_rows": 45,
+      "historical_match": false
+    }
+  },
+  "checkpoint_and_evidence_hashes_match": true,
+  "all_exits_normal": true,
+  "strict_restores_passed": true
+}

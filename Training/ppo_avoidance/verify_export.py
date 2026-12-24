@@ -40,10 +40,13 @@ def main():
     parser.add_argument('checkpoint', type=Path)
     parser.add_argument('model', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--contract', choices=('shared_move_wait_v1', 'shared_move_wait_v2'))
     parser.add_argument('--fixtures', type=Path, help='Recorded evaluation observations and actions')
     parser.add_argument('--trainer-config', type=Path, help='Also strictly restore optimizer, critic and global step')
     args = parser.parse_args()
     original = PilotPolicy(args.model)
+    if args.contract and (original.vector_size != (32 if args.contract == 'shared_move_wait_v2' else 28) or original.side != 48):
+        raise ValueError('Export does not match the selected Move/Wait contract')
     specs = []
     observations = []
     rng = np.random.RandomState(17)

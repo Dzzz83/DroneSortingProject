@@ -24,9 +24,10 @@ def main():
     for sample in samples:
         observations = [np.asarray(sample['vector'], dtype=np.float32)[None]]
         if sample['grid']:
-            grid = np.asarray(sample['grid'], dtype=np.float32).reshape(1, 5, 64, 64)
+            grid = np.asarray(sample['grid'], dtype=np.float32).reshape(1, 5, policy.side, policy.side)
             observations.append(grid)
-            assert grid[0, 2, 0, 0] == -.5 and grid[0, 3, 0, 0] == .75
+            if policy.side == 64:
+                assert grid[0, 2, 0, 0] == -.5 and grid[0, 3, 0, 0] == .75
         turn, move = policy(observations)
         np.testing.assert_allclose(turn[0, 0], sample['turn'], rtol=0, atol=1e-6)
         assert move[0, 0] == sample['move']

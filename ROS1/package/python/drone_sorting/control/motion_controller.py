@@ -17,7 +17,7 @@ from drone_sorting.interfaces.movement_request import MovementRequest
 from drone_sorting.interfaces import ros_topics
 from drone_sorting.interfaces.parameters import read_bool, read_float, read_float_list
 from drone_sorting.interfaces.run_observation import RunObservation
-from drone_sorting.mapping.occupancy import OccupancyMap
+from drone_sorting.mapping.occupancy import OccupancyMap, apply_motion_hazard
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import VehicleEnvelope
 from drone_sorting.mapping.ppo_planner import PpoPlanner
@@ -57,7 +57,7 @@ class MotionController:
             defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
             self.tuning = rospy.get_param('~ppo', defaults)
             contract = rospy.get_param('~ppo_contract', 'round6')
-            if contract not in ('round6', 'shared_move_wait_v1', 'traffic_v1'):
+            if contract not in ('round6', 'shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
                 raise ValueError('Invalid PPO contract')
             if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
                 raise ValueError('Invalid PPO tuning keys')
@@ -73,6 +73,13 @@ class MotionController:
             self.tuning['contract'] = contract
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
+        self.tight_envelope = None
+        self._escape_mode = False
+        self._recent_motion_time = -math.inf
+        self._clearance_cache_grid = None
+        self._clearance_cache = {}
+        self._hazard_clearance_grid = None
+        self._hazard_clearance_cache = {}
         self.map = OccupancyMap()
         self.execution = TrajectoryExecution()
         destination = read_float_list('destination', [34.0, 143.5, 2.8])
@@ -211,6 +218,7 @@ class MotionController:
         # Blocked sides are active recovery time in the existing heuristic.
         self.cancel_planning(pause=reason not in ('heuristic_sides_blocked', 'ppo_wait'))
         self.route = ()
+        self._escape_mode = False
         self.send(self.execution.request_stop(self.map.reset_sequence, now))
         return reason
 
@@ -338,8 +346,15 @@ class MotionController:
                 max((b[5] for b in boxes)) + 0.25,
             )
             self.envelope = envelope
+            self.tight_envelope = VehicleEnvelope(
+                max((max(abs(b[0]), abs(b[3])) for b in boxes)) + 0.05,
+                max((max(abs(b[1]), abs(b[4])) for b in boxes)) + 0.05,
+                max((-b[2] for b in boxes)) + 0.05,
+                max((b[5] for b in boxes)) + 0.05,
+            )
             self.geometry = boxes
             self.route = ()
+            self._escape_mode = False
         if self.route_target != target:
             if self.route_target is not None:
                 self.cancel_planning()
@@ -381,14 +396,60 @@ class MotionController:
             self.route = (self.command, goal)
         else:
             reactive = self.algorithm in ('heuristic', 'ppo')
-            needs_route = (len(self.route) < 2 or decision_due
-                           or (reactive and self.plan_request is not None))
+            hazard = None
+            in_hazard = False
+            margin_grazed = False
+            if self.algorithm in ('astar', 'dstar_lite', 'heuristic') and self.envelope is not None:
+                hazard = self.map.motion_hazard(
+                    self.command[2] - self.envelope.below,
+                    self.command[2] + self.envelope.above,
+                )
+                if hazard is not None:
+                    self._recent_motion_time = now
+                    raw_haz_clr = self._hazard_clearance(hazard, keep_clear=None)
+                    in_hazard = raw_haz_clr is not None and not raw_haz_clr.volume_free(self.command)
+                full_clr = self._current_clearance()
+                margin_grazed = (
+                    full_clr is not None
+                    and not full_clr.volume_free(self.command)
+                    and now - self._recent_motion_time <= 2.0
+                )
+            if in_hazard or margin_grazed:
+                if not self._escape_mode and math.dist(physical, self.command) > 0.02:
+                    self._escape_mode = True
+                    return self.hold(now, 'hazard_escape_stop')
+                escape = self._hazard_escape(self.command, goal, hazard)
+                if escape is not None:
+                    self.plan_request = self.plan_completion = None
+                    self.planning_worker.cancel_pending()
+                    self.route = escape
+                    self._escape_mode = True
+                    self.last_plan = plan_time
+                    needs_route = False
+                else:
+                    needs_route = True
+            else:
+                if self._escape_mode:
+                    self._escape_mode = False
+                    self.route = ()
+                route_threatened = (
+                    self.algorithm in ('astar', 'dstar_lite', 'heuristic')
+                    and len(self.route) >= 2
+                    and not self._route_clear_ahead(self.command, self.route, lookahead_m=3.5, hazard=hazard)
+                )
+                if self.algorithm == 'heuristic' and len(self.route) >= 2 and now - self.last_plan >= 0.25:
+                    decision_due = True
+                if (route_threatened or decision_due) and self.plan_request is not None and self.plan_request.anchor != self.command:
+                    self.plan_request = self.plan_completion = None
+                    self.planning_worker.cancel_pending()
+                needs_route = (len(self.route) < 2 or decision_due or route_threatened
+                               or (reactive and self.plan_request is not None))
             # Prefetch grid routes from the exact join point, never from an
             # estimated physical pose. Reactive decisions use the measured pose
             # at their existing boundary and freeze the approved tip meanwhile.
             remaining_route = sum(math.dist(a, b) for a, b in
                                   zip((self.command, *self.route[1:]), self.route[1:]))
-            prefetch = (not reactive and len(self.route) >= 2 and self.route[-1] != goal
+            prefetch = (not reactive and not self._escape_mode and len(self.route) >= 2 and self.route[-1] != goal
                         and remaining_route <= self.speed * .24)
             if (needs_route or prefetch) and self.plan_request is None:
                 anchor = self.route[-1] if prefetch and not needs_route else self.command
@@ -410,6 +471,7 @@ class MotionController:
                     self.cancel_planning()
                     return self.hold(now, 'obsolete_plan')
                 if not 0 <= now - request.requested_time <= ApprovedTrajectoryStream.PLAN_AGE:
+                    self.plan_request = self.plan_completion = None
                     return self.hold(now, 'planner_proposal_expired')
                 self.plan_request = self.plan_completion = None
                 result = completion.result
@@ -420,6 +482,7 @@ class MotionController:
                 if len(result.path) < 2 or result.path[0] != self.command:
                     return self.hold(now, 'invalid_planner_anchor')
                 self.route = result.path
+                self._escape_mode = False
                 self.last_plan = request.plan_time
             elif needs_route:
                 # Keep a still-valid queue alive, but do not extrapolate at a
@@ -498,6 +561,8 @@ class MotionController:
         self.command = next_point
         if next_point == endpoint:
             self.route = route[1:]
+            if len(self.route) < 2:
+                self._escape_mode = False
         return 'MOVING'
 
     def collect_plans(self):
@@ -553,15 +618,152 @@ class MotionController:
         finally:
             self.sweep_seconds += time.monotonic() - started
 
-    def _check_sweep(self, physical, next_point):
+    def _current_clearance(self, envelope=None):
         current = self.map.current
         if current is None:
+            return None
+        envelope = self.envelope if envelope is None else envelope
+        if envelope is None:
+            return None
+        if self._clearance_cache_grid is not current:
+            self._clearance_cache_grid = current
+            self._clearance_cache = {}
+        clearance = self._clearance_cache.get(envelope)
+        if clearance is None:
+            view = SimpleNamespace(settings=self.map.settings, bounds=current.bounds)
+            clearance = ObservedClearance(view, envelope, current)
+            self._clearance_cache[envelope] = clearance
+        return clearance
+
+    def _hazard_clearance(self, hazard, keep_clear=None):
+        current = self.map.current
+        if current is None or hazard is None or self.envelope is None:
+            return None
+        if self._hazard_clearance_grid is not current:
+            self._hazard_clearance_grid = current
+            self._hazard_clearance_cache = {}
+        key = (keep_clear, self.envelope)
+        clr = self._hazard_clearance_cache.get(key)
+        if clr is None:
+            haz_grid = apply_motion_hazard(
+                current, hazard, keep_clear=keep_clear, envelope=self.envelope,
+                resolution=self.map.settings.resolution,
+            )
+            view = SimpleNamespace(settings=self.map.settings, bounds=current.bounds)
+            clr = ObservedClearance(view, self.envelope, haz_grid)
+            self._hazard_clearance_cache[key] = clr
+        return clr
+
+    def _check_sweep(self, physical, next_point):
+        full = self._current_clearance(self.envelope)
+        if full is None:
             return False
-        view = SimpleNamespace(settings=self.map.settings, bounds=current.bounds)
-        clearance = ObservedClearance(view, self.envelope, current)
         path = self.execution.steering_path(physical, self.command)
         path.append(next_point)
-        return all(clearance.sweep_free(a, b) for a, b in zip(path, path[1:]))
+        if all(full.sweep_free(a, b) for a, b in zip(path, path[1:])):
+            return True
+        if self._escape_mode and self.tight_envelope is not None:
+            tight = self._current_clearance(self.tight_envelope)
+            if tight is not None:
+                if all(tight.sweep_free(a, b) for a, b in zip(path, path[1:])):
+                    return True
+                if tight.volume_free(next_point):
+                    return True
+        return False
+
+    def _route_clear_ahead(self, start, route, lookahead_m=3.5, hazard=None):
+        if len(route) < 2:
+            return True
+        clearance = self._current_clearance()
+        if clearance is None:
+            return True
+        haz_clr = self._hazard_clearance(hazard, keep_clear=start) if hazard is not None else None
+        remaining = lookahead_m
+        cursor = start
+        for waypoint in route[1:]:
+            if remaining <= 0.0:
+                break
+            seg_len = math.dist(cursor, waypoint)
+            if seg_len <= 1e-9:
+                continue
+            if seg_len > remaining:
+                frac = remaining / seg_len
+                waypoint = tuple(a + (b - a) * frac for a, b in zip(cursor, waypoint))
+            if not clearance.sweep_free(cursor, waypoint):
+                return False
+            if haz_clr is not None and not haz_clr.sweep_free(cursor, waypoint):
+                return False
+            remaining -= seg_len
+            cursor = waypoint
+        return True
+
+    def _hazard_escape(self, start, goal, hazard):
+        current = self.map.current
+        if current is None or self.tight_envelope is None or self.envelope is None:
+            return None
+        full = self._current_clearance(self.envelope)
+        tight = self._current_clearance(self.tight_envelope)
+        if full is None or tight is None:
+            return None
+        active = full if full.volume_free(start) else tight
+        if hazard is not None:
+            _, dx, dy, _ = hazard
+            raw_haz_clr = self._hazard_clearance(hazard, keep_clear=None)
+            if raw_haz_clr is None:
+                return None
+            cos_a = min(0.8, max(0.25, self.speed / 1.5))
+            sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+            dirs = (
+                (dx * cos_a - dy * sin_a, dy * cos_a + dx * sin_a),
+                (dx * cos_a + dy * sin_a, dy * cos_a - dx * sin_a),
+                (-dy, dx),
+                (dy, -dx),
+                ((dx - dy) / math.sqrt(2.0), (dy + dx) / math.sqrt(2.0)),
+                ((dx + dy) / math.sqrt(2.0), (dy - dx) / math.sqrt(2.0)),
+            )
+            best = None
+            for mx, my in dirs:
+                along = mx * dx + my * dy
+                perp = abs(mx * (-dy) + my * dx)
+                closing = max(0.15, 1.5 - self.speed * along)
+                last_clear = None
+                for k in range(1, 17):
+                    dist_step = 0.25 * k
+                    cand = (start[0] + dist_step * mx, start[1] + dist_step * my, start[2])
+                    if not active.sweep_free(start, cand):
+                        if k == 1 and tight.volume_free(cand):
+                            last_clear = (dist_step, cand)
+                            if raw_haz_clr.volume_free(cand) and full.volume_free(cand):
+                                fk_close = (dist_step / max(0.2, self.speed)) * closing
+                                score = (0, fk_close, math.dist(cand[:2], goal[:2]))
+                                if best is None or score < best[0]:
+                                    best = (score, cand)
+                        break
+                    last_clear = (dist_step, cand)
+                    if raw_haz_clr.volume_free(cand) and full.volume_free(cand):
+                        fk_close = (dist_step / max(0.2, self.speed)) * closing
+                        score = (0, fk_close, math.dist(cand[:2], goal[:2]))
+                        if best is None or score < best[0]:
+                            best = (score, cand)
+                        break
+                if last_clear is not None and (best is None or best[0][0] == 1):
+                    rate = (self.speed * perp) / closing
+                    score = (1, -(rate * min(2.0, last_clear[0])), math.dist(last_clear[1][:2], goal[:2]))
+                    if best is None or score < best[0]:
+                        best = (score, last_clear[1])
+            return (start, best[1]) if best is not None else None
+        best_m = None
+        for step_d in (0.5, 0.25):
+            for k in range(8):
+                ang = k * math.pi / 4.0
+                cand = (start[0] + step_d * math.cos(ang), start[1] + step_d * math.sin(ang), start[2])
+                if full.volume_free(cand) and (tight.sweep_free(start, cand) or tight.volume_free(cand)):
+                    sc = math.dist(cand[:2], goal[:2])
+                    if best_m is None or sc < best_m[0]:
+                        best_m = (sc, cand)
+            if best_m is not None:
+                break
+        return (start, best_m[1]) if best_m is not None else None
 
     def run(self):
         try:

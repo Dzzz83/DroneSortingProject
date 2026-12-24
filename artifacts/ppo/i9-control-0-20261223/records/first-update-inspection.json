@@ -1,0 +1,28 @@
+{
+  "passed": true,
+  "parent_policy_critic_optimizer_exact": true,
+  "parent_step": 200019,
+  "first_rollout_step": 200083,
+  "first_rollout_rows": 64,
+  "first_update_step": 200575,
+  "first_update_batch_rows": 64,
+  "normalization_buffer_rows": 556,
+  "unity_rows_and_reward_sums_match": true,
+  "max_reward_sum_error": 4.051063021669188e-08,
+  "critic_predictions_and_bootstrap_match": true,
+  "bootstrap": 1.5328630208969116,
+  "raw_gae_and_targets_match": true,
+  "normalized_advantages_match": true,
+  "sampled_action_log_probabilities_match": true,
+  "unchanged_control_loss_key_alias_confirmed": true,
+  "max_move_probability_change": 4.649162292480469e-06,
+  "max_turn_mean_change": 0.05572851747274399,
+  "max_log_probability_change": 0.1358342170715332,
+  "optimizer_statistics": {
+    "Losses/Policy Loss": 0.02692176029086113,
+    "Losses/Value Loss": 0.01402492355555296,
+    "Policy/Learning Rate": 9.943776913295492e-05,
+    "Policy/Epsilon": 0.13314590075961857,
+    "Policy/Beta": 0.0016639804479049664
+  }
+}

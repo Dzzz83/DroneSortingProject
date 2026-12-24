@@ -11,6 +11,9 @@ namespace DroneSorting.PPO
     public sealed class DronePolicyPilotAgent : Agent
     {
         public const int VectorSize = 28, StackedSize = VectorSize + 3 * SafetyBox.Directions;
+        public static string Contract => System.Environment.GetEnvironmentVariable("PPO_CONTRACT") ?? "shared_move_wait_v1";
+        public static int ConfiguredVectorSize => Contract == "shared_move_wait_v2" ? 32
+            : Contract == "shared_move_wait_v1" ? VectorSize : throw new System.ArgumentException("Unknown pilot contract");
         public IAvoidanceCourse course;
         public bool cnn;
         public AvoidanceArena dynamicArena;
@@ -18,6 +21,8 @@ namespace DroneSorting.PPO
             System.Environment.GetEnvironmentVariable("PPO_REWARD_SCHEDULE") ?? "baseline");
         private bool freshDecision;
         private double lastObservationTime;
+        private readonly RecoveryMemory recovery = new RecoveryMemory();
+        private readonly float[] recoveryValues = new float[4];
         private readonly TrailMemory memory = new TrailMemory();
         private readonly float[] trail = new float[TrailMemory.Size];
         private readonly float[] travel = new float[SafetyBox.Directions];
@@ -44,6 +49,7 @@ namespace DroneSorting.PPO
             measuredVelocity = Vector3.zero;
             lastMeasured = start;
             memory.Clear();
+            recovery.Clear();
             System.Array.Clear(stacked, 0, stacked.Length);
         }
 
@@ -72,6 +78,13 @@ namespace DroneSorting.PPO
             memory.Record(transform.position, goal.magnitude);
             memory.Write(transform.position, heading, goal.magnitude, trail);
             foreach (float value in trail) sensor.AddObservation(value);
+            if (Contract == "shared_move_wait_v2")
+            {
+                recovery.Record(transform.position, heading, Time.fixedTimeAsDouble, goal.magnitude);
+                recovery.Write(recoveryValues);
+                foreach (float value in recoveryValues) sensor.AddObservation(value);
+                episode.SetLoopWindow(recovery.LoopWindow);
+            }
             if (!cnn)
             {
                 SafetyBox.Measure(transform.position, heading, travel);
@@ -121,7 +134,7 @@ namespace DroneSorting.PPO
             bool rejected = episode.CanMove && SafetyBox.Blocked(next);
             if (episode.CanMove && !rejected) transform.position = next;
             remaining = course.RemainingDistance(transform.position);
-            AddReward(episode.Advance(seconds, remaining, rejected));
+            AddReward(episode.Advance(seconds, remaining, rejected, Vector3.Distance(previous, transform.position) > 1e-6f));
             bool contact = dynamicArena.Traffic.Contact(previous, transform.position);
             bool arrived = Vector3.Distance(transform.position, course.GoalPosition) <= 1f;
             if (!contact && !arrived && !episode.TimedOut) return;
@@ -131,6 +144,11 @@ namespace DroneSorting.PPO
             stats.Add("Avoidance/ElapsedSeconds", episode.Elapsed);
             stats.Add("Avoidance/WaitingSeconds", episode.WaitingSeconds);
             stats.Add("Avoidance/RejectedActions", episode.Rejections);
+            stats.Add("Reward/Time", episode.TimeReward);
+            stats.Add("Reward/Progress", episode.ProgressReward);
+            stats.Add("Reward/Rejection", episode.RejectionReward);
+            stats.Add("Reward/Loop", episode.LoopReward);
+            stats.Add("Reward/Terminal", episode.TerminalReward);
             course.RecordOutcome(outcome, episode.Rejections);
             EndEpisode();
         }

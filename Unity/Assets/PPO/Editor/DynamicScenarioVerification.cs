@@ -70,6 +70,7 @@ public static class DynamicScenarioVerification
         string schedule = Environment.GetEnvironmentVariable("PPO_REWARD_SCHEDULE") ?? "baseline";
         VerifyRewards("baseline");
         VerifyRewards("stage2_reward_v1");
+        VerifyRewards("loop_recovery_v2");
         float fastWait = SafeReward(25, schedule), longDetour = SafeReward(40, schedule), shortDetour = SafeReward(20, schedule), slowWait = SafeReward(30, schedule);
         Require(fastWait > longDetour, "waiting beats long detour");
         Require(shortDetour > slowWait, "short detour beats waiting");
@@ -134,7 +135,7 @@ public static class DynamicScenarioVerification
     }
     static void VerifyRewards(string schedule)
     {
-        bool experimental = schedule == "stage2_reward_v1";
+        bool experimental = schedule != "baseline";
         var waiting = new MoveWaitEpisode(schedule);
         var moving = new MoveWaitEpisode(schedule);
         var blocked = new MoveWaitEpisode(schedule);

@@ -1,0 +1,8 @@
+{
+  "actual_trainer_loader_passed": true,
+  "all_modules_exact": true,
+  "restored_step": 200019,
+  "optimizer_updates": 0,
+  "installed_trainer_modified": false,
+  "torch_load_callable_restored": true
+}

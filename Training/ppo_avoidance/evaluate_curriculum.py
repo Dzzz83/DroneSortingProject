@@ -16,7 +16,7 @@ from curriculum import evaluation_passes
 
 
 def metric(stats, name):
-    values = stats.get('Avoidance/' + name, stats.get('Curriculum/' + name, []))
+    values = stats.get(name, stats.get('Avoidance/' + name, stats.get('Curriculum/' + name, [])))
     if len(values) != 1 or not np.isfinite(values[0][0]):
         raise RuntimeError('Missing or ambiguous episode metric: ' + name)
     return float(values[0][0])
@@ -44,6 +44,7 @@ def main():
     parser.add_argument('model', type=Path)
     parser.add_argument('output', type=Path, help='New evaluation directory')
     parser.add_argument('--stage', type=int, choices=range(1, 7), required=True)
+    parser.add_argument('--contract', choices=('shared_move_wait_v1', 'shared_move_wait_v2'), default='shared_move_wait_v1')
     parser.add_argument('--seed', type=int, default=101)
     parser.add_argument('--episodes', type=int, default=100)
     args = parser.parse_args()
@@ -58,7 +59,8 @@ def main():
     stats = StatsSideChannel()
     policy = onnx_policy(str(args.model), pilot=True)
     model_hash = hashlib.sha256(args.model.read_bytes()).hexdigest()
-    report = dict(stage=args.stage, seed=args.seed, model_sha256=model_hash, episodes=[])
+    expected_size = 32 if args.contract == 'shared_move_wait_v2' else 28
+    report = dict(contract=args.contract, stage=args.stage, seed=args.seed, model_sha256=model_hash, episodes=[])
     samples, sample_turns, sample_moves = [], [], []
     env = UnityEnvironment(file_name=None, side_channels=[parameters, engine, stats], timeout_wait=300)
     try:
@@ -67,6 +69,9 @@ def main():
         stats.get_and_reset_stats()
         digest = hashlib.sha256()
         decisions = 0
+        moves = left = right = 0
+        net_turn = absolute_turn = 0.
+        recovery_max = np.zeros(4)
         with (args.output / 'actions.jsonl').open('w') as trace:
             while len(report['episodes']) < args.episodes:
                 decision, terminal = env.get_steps(behavior)
@@ -80,27 +85,49 @@ def main():
                             value not in (0., 1.) for value in (goal, contact, timeout)):
                         raise RuntimeError('Invalid terminal outcome metrics')
                     outcome = 'goal' if goal else 'contact' if contact else 'timeout'
-                    report['episodes'].append(dict(episode=len(report['episodes']), outcome=outcome,
+                    record = dict(episode=len(report['episodes']), outcome=outcome,
                         stage=int(metric(episode_stats, 'Stage')), seconds=metric(episode_stats, 'ElapsedSeconds'),
                         waiting_seconds=metric(episode_stats, 'WaitingSeconds'),
                         rejections=int(metric(episode_stats, 'RejectedActions')),
                         layout=int(metric(episode_stats, 'Layout')), movers=int(metric(episode_stats, 'Movers')),
                         encounter=int(metric(episode_stats, 'Encounter')), decisions=decisions,
-                        action_observation_sha256=digest.hexdigest()))
+                        action_observation_sha256=digest.hexdigest())
+                    if args.contract == 'shared_move_wait_v2':
+                        record.update(full_wait=moves == 0, net_turn_degrees=net_turn,
+                            absolute_turn_degrees=absolute_turn, left_decisions=left, right_decisions=right,
+                            maximum_recovery_features=recovery_max.tolist(),
+                            recovery_after_block=outcome == 'goal' and record['rejections'] > 0,
+                            reward_components={key: metric(episode_stats, 'Reward/' + key)
+                                               for key in ('Time', 'Progress', 'Rejection', 'Loop', 'Terminal')})
+                    report['episodes'].append(record)
                     (args.output / 'evaluation.json').write_text(json.dumps(report, indent=2) + '\n')
                     print('Episode', len(report['episodes']), outcome, flush=True)
                     digest = hashlib.sha256()
                     decisions = 0
+                    moves = left = right = 0
+                    net_turn = absolute_turn = 0.
+                    recovery_max = np.zeros(4)
                     if len(report['episodes']) == args.episodes:
                         break
                 if len(decision):
                     if len(decision) != 1:
                         raise RuntimeError('Curriculum evaluation requires exactly one arena')
+                    if {tuple(obs.shape[1:]) for obs in decision.obs} != {(expected_size,), (5, 48, 48)}:
+                        raise ValueError('Evaluation observation contract mismatch')
                     actions = policy(decision.obs)
                     observation_hash = hashlib.sha256(b''.join(obs.tobytes() for obs in decision.obs)).hexdigest()
                     row = dict(episode=len(report['episodes']), decision=decisions,
                                observations_sha256=observation_hash,
                                turn=float(actions.continuous[0, 0]), move=int(actions.discrete[0, 0]))
+                    if args.contract == 'shared_move_wait_v2':
+                        vector = next(obs[0] for obs in decision.obs if obs.ndim == 2)
+                        row['recovery'] = vector[28:].tolist()
+                        recovery_max = np.maximum(recovery_max, np.abs(vector[28:]))
+                        moves += row['move']
+                        left += row['turn'] < 0
+                        right += row['turn'] > 0
+                        net_turn += row['turn'] * 12
+                        absolute_turn += abs(row['turn']) * 12
                     encoded = json.dumps(row, sort_keys=True)
                     trace.write(encoded + '\n')
                     digest.update(encoded.encode())

@@ -68,6 +68,8 @@ class OccupancyMap:
         self.sequence = -1
         self.stamp = None
         self.current = None
+        self._recent = ()
+        self._hazard_cache = None
         self.boxes = ()
         self.loaded = False
 
@@ -141,9 +143,12 @@ class OccupancyMap:
         if not same_run or self.boxes != boxes or self.loaded != data['loaded']:
             self._memory_grid = None
             self.bounds = None
+            self._recent = ()
         self.session, self.reset_sequence = (session, reset)
         self.sequence, self.stamp = (sequence, stamp)
         self.boxes, self.loaded, self.current = (boxes, data['loaded'], grid)
+        self._recent = tuple(snap for snap in self._recent if stamp - snap.stamp <= 0.6) + (grid,)
+        self._hazard_cache = None
         if self.bounds is None:
             self.bounds = bounds
         else:
@@ -211,3 +216,74 @@ class OccupancyMap:
 
     def memory(self):
         return self._memory_grid
+
+    def motion_hazard(self, z_low, z_high, sweep_cells=28):
+        current = self.current
+        if current is None or len(self._recent) < 2:
+            return None
+        key = (current, round(z_low, 3), round(z_high, 3), sweep_cells)
+        cache = self._hazard_cache
+        if cache is not None and cache[0] == key:
+            return cache[1]
+        result = None
+        r = self.settings.resolution
+        for prev in reversed(self._recent[:-1]):
+            dt = current.stamp - prev.stamp
+            if dt < 0.08:
+                continue
+            if dt > 0.35:
+                break
+            overlap = tuple((max(a[0], b[0]), min(a[1], b[1])) for a, b in zip(prev.bounds, current.bounds))
+            lo_z = max(overlap[2][0], math.floor(z_low / r))
+            hi_z = min(overlap[2][1], math.floor(z_high / r))
+            overlap = (overlap[0], overlap[1], (lo_z, hi_z))
+            if any(lo > hi for lo, hi in overlap):
+                continue
+            ps = tuple(slice(lo - p0, hi - p0 + 1) for (lo, hi), p0 in zip(overlap, prev.lower))
+            cs = tuple(slice(lo - c0, hi - c0 + 1) for (lo, hi), c0 in zip(overlap, current.lower))
+            p_st = prev.states[ps]
+            c_st = current.states[cs]
+            appeared = (p_st == 1) & (c_st == 2)
+            if not np.any(appeared):
+                continue
+            still = (p_st == 2) & (c_st == 2)
+            app_xy = np.any(appeared, axis=2)
+            still_xy = np.any(still, axis=2)
+            sp = np.pad(still_xy, 1, mode='constant', constant_values=False)
+            nx_pos = int(np.count_nonzero(app_xy & sp[2:, 1:-1]))
+            nx_neg = int(np.count_nonzero(app_xy & sp[:-2, 1:-1]))
+            ny_pos = int(np.count_nonzero(app_xy & sp[1:-1, 2:]))
+            ny_neg = int(np.count_nonzero(app_xy & sp[1:-1, :-2]))
+            vx = nx_neg - nx_pos
+            vy = ny_neg - ny_pos
+            if vx != 0 or vy != 0:
+                mag = math.hypot(vx, vy)
+                app_coords = np.argwhere(app_xy) + np.array([overlap[0][0], overlap[1][0]], dtype=np.int32)
+                result = (app_coords, vx / mag, vy / mag, sweep_cells)
+                break
+        self._hazard_cache = (key, result)
+        return result
+
+
+def apply_motion_hazard(grid, hazard, keep_clear=None, envelope=None, resolution=0.25):
+    if grid is None or hazard is None:
+        return grid
+    app_coords, dx, dy, sweep_cells = hazard
+    states = grid.states.copy()
+    lo_x, lo_y = grid.lower[0], grid.lower[1]
+    sx, sy = states.shape[0], states.shape[1]
+    for k in range(1, sweep_cells + 1):
+        px = np.rint(app_coords[:, 0] + dx * k).astype(np.int32) - lo_x
+        py = np.rint(app_coords[:, 1] + dy * k).astype(np.int32) - lo_y
+        ok = (px >= 0) & (px < sx) & (py >= 0) & (py < sy)
+        if np.any(ok):
+            states[px[ok], py[ok], :] = 2
+    if keep_clear is not None and envelope is not None:
+        eps = resolution * 1e-8
+        x0 = max(0, math.floor((keep_clear[0] - envelope.half_x + eps) / resolution) - lo_x)
+        x1 = min(sx, math.floor((keep_clear[0] + envelope.half_x - eps) / resolution) - lo_x + 1)
+        y0 = max(0, math.floor((keep_clear[1] - envelope.half_y + eps) / resolution) - lo_y)
+        y1 = min(sy, math.floor((keep_clear[1] + envelope.half_y - eps) / resolution) - lo_y + 1)
+        if x0 < x1 and y0 < y1:
+            states[x0:x1, y0:y1, :] = grid.states[x0:x1, y0:y1, :]
+    return EvidenceGrid(grid.bounds, states, grid.stamp)

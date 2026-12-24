@@ -47,3 +47,12 @@ def paired_evaluations_pass(reports, stage, seeds):
     hashes = [report.get('model_sha256') for report in reports]
     return bool(hashes[0]) and hashes[0] == hashes[1] and all(
         evaluation_passes(report, stage, seed) for report, seed in zip(reports, seeds))
+
+# Separate network; never load a v1 checkpoint into this contract.
+RECOVERY_CONTRACT = dict(CONTRACT, name='shared_move_wait_v2', vector=32,
+    recovery=dict(progress_metres=.5, progress_seconds=30., revisit_seconds=30.,
+                  return_metres=.2, departure_metres=.4, revisit_divisor=3.,
+                  turning_seconds=10., turning_degrees=720., minimum_path_metres=.05))
+LOOP_SETTINGS = dict(window_seconds=10., net_degrees=360., minimum_path_metres=1.,
+                     maximum_efficiency=.25, minimum_returns=1, route_progress_metres=.5,
+                     cost_per_second=.02, translation_only=True)

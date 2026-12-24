@@ -33,7 +33,6 @@ node_modules/
 Thumbs.db
 
 # Local agent guidance
-/AGENTS.md
 /.agents/
 
 # Optional local connector instrumentation; recreated by connector_diagnostics.py
@@ -57,3 +56,4 @@ Unity/Assets/ML-Agents.meta
 /ROS1/history/backups/
 /ROS1/history/pgdata/
 *.dump
+/AGENTS.md

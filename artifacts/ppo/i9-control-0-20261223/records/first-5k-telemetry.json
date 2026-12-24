@@ -1,0 +1,56 @@
+{
+  "created": "2026-12-23T08:59:33.430371+00:00",
+  "summary_samples": [
+    [
+      205000,
+      95.69
+    ]
+  ],
+  "first_summary": {
+    "global_step": 205000,
+    "additional_steps": 4981,
+    "trainer_wall_seconds": 95.69,
+    "steps_per_second_including_startup": 52.05350611349149
+  },
+  "current_rollout_step": 209478,
+  "processed_trace_rows": 9459,
+  "rollout_files": 155,
+  "update_minibatch_files": 408,
+  "trace_bytes": 9962066,
+  "trace_bytes_per_processed_row": 1053.1838460725235,
+  "first_summary_trace_rollout_bytes": 1307161,
+  "first_summary_trace_update_bytes": 1436118,
+  "peak_summed_rss_gib": 10.749740600585938,
+  "current_summed_rss_gib": 10.699756622314453,
+  "minimum_available_ram_gib": 17.648059844970703,
+  "current_available_ram_gib": 17.950477600097656,
+  "max_memory_psi_percent": 0,
+  "peak_task_swap_bytes": 0,
+  "free_disk_gib": 447.52389907836914,
+  "cpu_only": true,
+  "gpu_memory": "Not applicable: CPU-only build with CUDA visibility disabled",
+  "control_used_seconds": 197.26723319416124,
+  "control_remaining_seconds": 10602.732766805839,
+  "campaign_used_seconds": 197.2672505987175,
+  "campaign_remaining_seconds": 86202.73274940129,
+  "process_identity": {
+    "pid": 41954,
+    "create_time": 1798016225.05,
+    "command": [
+      "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/ppo-pilot-venv/bin/python",
+      "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/i9-traced-control-cpu-load-02/Training/ppo_avoidance/control.py",
+      "resume",
+      "--project",
+      "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/i9-traced-control-cpu-load-02/project",
+      "--output",
+      "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02"
+    ],
+    "started_utc": "2026-12-23T08:57:05.327682+00:00",
+    "cwd": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject",
+    "log": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/launch-001.log",
+    "retry_of": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0",
+    "carried_control_budget_seconds": 46.15019374699477,
+    "scope": "experiment 0 unchanged control with process-local CPU checkpoint storage mapping; Stage 2 only; no Stage 3 or deployment"
+  },
+  "live_trace_complete_file_expected_only_after_normal_exit": true
+}

@@ -1,535 +1,399 @@
-# PPO refactor and dynamic obstacle training
+# PPO recovery and generalization plan
 
-**2026-12-21 · 4 of 6 PPO checkpoints verified.** The
-[completed command-starvation repair](#prevent-command-starvation-during-loaded-navigation)
-remains below for reference. Its movement guarantees still apply.
+**Fix static recovery first.** The next decision is whether PPO can escape
+blockage reliably on familiar and unseen layouts. Spend up to one day on
+that question if needed. Stop early when the evidence is sufficient.
+**Stages 3–6 remain blocked until the recovery review passes.** A passing
+success rate alone cannot unlock them.
 
-**Active work: [Checkpoint 5](#ppo-5).** The revised reward experiment is
-implemented and running with user authorization in a separate Stage 2 run from
-the accepted Stage 1 checkpoint; see [implementation evidence](verification.md#cp5-reward-experiment).
-Keep the [original experiment](HANDOFF.md) paused at 500,085 steps.
-Round 6 remains deployed. No training starts automatically.
-
-The separate demo repair is published as `aa831fe`, following teammate scene
-`064ef12` and training tools `5fffe71`. Three 1.2 m/s Round 6 trials passed;
-1.6 and 2.0 m/s failed on moving-forklift contact. This does not complete a PPO
-training checkpoint or establish a universal speed boundary. No further demo
-implementation is currently assigned. See [handoff](HANDOFF.md) for the 21:15
-training snapshot and [demo evidence](round6-highspeed-diagnosis.md).
-
-## Goal and scope
-
-Reach the destination with the load attached and no contact. Among successful
-flights prioritize elapsed simulation time, including waits. Report distance
-without optimizing it. Keep Round 6 deployed until the candidate demonstrates
-an improvement. A small static slowdown is acceptable for a substantial
-dynamic improvement.
-
-Refactor PPO, its training tools and affected integration points. Extend
-shared sensing for all four planners. Leave other planning strategies alone.
-Coordinate with the teammate building the dynamic-obstacle scene; movement and
-sensing code belong here. Training can use independent moving colliders before the warehouse scene is ready.
-
-**Deferred** — Predictive safety and emergency evasion. Preserve fresh loaded
-sweep checks, queue limits, feedback, STOP and restart rules. A moving obstacle
-can hit a waiting drone or enter an approved path. Record these contacts as
-failures. Re-evaluate interventions and travel times when predictive checks
-arrive, then fine-tune from a compatible checkpoint if necessary.
+The user authorized implementing/verifying/publishing the one-arena CPU
+control workflow for launch on the i9. The later treatment queue remains
+subject to the control review. This document alone authorizes no stage
+transition or deployment. Keep Round 6 deployed and
+preserve the [existing runs and source snapshots](HANDOFF.md).
 
 ## PPO checkpoint tracker
 
-| Checkpoint | Status | Verified commit |
+| Checkpoint and evidence | Status | Commit |
 | --- | --- | --- |
-| [1. Round 6 baseline and refactor](#ppo-1) | Verified | `fb54d56` |
-| [2. Training and inference pilot](#ppo-2) | Verified | `1dc6547` |
-| [3. Shared sensing and grid selection](#ppo-3) | Verified | `fae4a0c` |
-| [4. Dynamic scenarios and Move/Wait](#ppo-4) | Verified | `fb0495f` |
-| [5. Curriculum training](#ppo-5) | Blocked by retention loss. Reward experiment running | — |
-| [6. Comparison and deployment decision](#ppo-6) | Not started | — |
+| [1. Round 6 baseline and refactor](verification.md#ppo-refactor-checkpoint-1) | Verified | `fb54d56` |
+| [2. Training and inference pilot](verification.md#ppo-pilot-checkpoint-2) | Verified | `1dc6547` |
+| [3. Shared sensing and grid selection](verification.md#ppo-shared-sensing-checkpoint-3) | Verified | `fae4a0c` |
+| [4. Dynamic scenarios and Move/Wait](verification.md#ppo-dynamic-movewait-checkpoint-4) | Verified | `fb0495f` |
+| [5. Curriculum training and loop recovery](#ppo-5) | v2 Stage 2 failed at 400,069; review required | — |
+| [6. Comparison and deployment](#ppo-6) | Not started | — |
 
-Work in order. Resume at the first unverified checkpoint after reading the
-[handoff](HANDOFF.md). Mark it **In progress** and tick tasks as evidence
-becomes available. If a required check fails or cannot run, mark **Blocked**
-and record the failure and next check in the handoff.
+## Goal and constraints
 
-When the tasks and acceptance criteria pass, record commands, results,
-limitations and artifact locations in [verification](verification.md).
-Mark **Verified**, update the count and make a scoped Git commit for that
-checkpoint. Keep unrelated edits and local training outputs out of the commit.
-Record its short hash in the tracker with the next documentation update.
-Saved trainer checkpoints resume learning independently of Git commits.
+Train one policy for loaded navigation around static and moving obstacles.
+Prioritize contact-free arrival, then reliable recovery and elapsed simulation
+time including waits. The last test is the real ROS–Unity workflow in
+`Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 
-<a id="ppo-1"></a>
-
-## Checkpoint 1. Preserve the baseline and separate PPO responsibilities
-
-Implementation sequence: capture Round 6 inputs/actions and a loaded 0.6 m/s
-trial first; extract arena layout and route-distance helpers, make agent
-observation/action/reward phases explicit, and move ROS encoding/inference into
-a policy module. Preserve random-call order, serialized arena settings, model
-weights and navigation state ownership. Compare recorded inputs and decisions,
-run affected Noetic suites and typecheck, then compile and repeat the loaded
-trial. Keep the pre-refactor source snapshot under ignored
-`ROS1/build/ppo-refactor-check/` for replay and rollback.
-
-- [x] Record the source revision, model checksum, configuration, scenario
-  seeds and reproducible launch environment for Round 6. Keep
-  `ROS1/package/models/ppo_avoidance.onnx` intact. Capture deterministic
-  observations, actions and warehouse outcomes before changing behavior.
-  Use [prior trials](verification.md#checkpoint-5-ppo-and-speed-limits)
-  for context, including the 2 m/s loop.
-- [x] In `Unity/Assets/PPO/Scripts/`, separate layout generation from
-  episode setup and route-distance rewards in `AvoidanceArena.cs`. Make
-  observation construction, action application and reward timing explicit
-  in `DroneAvoidanceAgent.cs`. In ROS `mapping/ppo_planner.py`, isolate
-  model encoding and inference from navigation decisions. Preserve worker
-  ownership, trip memory, simulation-time scheduling and measured feedback.
-- [x] Compare seeded Round 6 traces before and after refactoring. Exercise
-  bearing signs, reset, blocked motion, final approach and invalid model
-  outputs with the existing PPO tests. Keep a reproducible baseline checkout
-  or run configuration without requiring permanent legacy code.
-
-**Acceptance.** The original model checksum is unchanged. Identical seeded
-inputs reproduce Round 6 decisions, affected tests pass and a loaded
-warehouse smoke trial confirms attachment, arrival and stopped dwell.
-
-Verified 2026-12-20: unchanged model hashes; 366 ROS replay records and
-3,000 Unity callback samples/model turns match byte for byte; 181 affected
-Noetic tests and required Pyright pass; Unity compiles; loaded baseline and
-post-refactor trials pass physical and speed acceptance at 0.6 m/s. See
-[evidence, commands and limits](verification.md#ppo-refactor-checkpoint-1).
-Checkpoint implementation and verification are committed as `fb54d56`.
-
-<a id="ppo-2"></a>
-
-## Checkpoint 2. Prove the training and inference path on this laptop
-
-Implementation sequence: establish a separate compatible Python/trainer/CUDA
-environment; add Linux headless launch and a small, opt-in hybrid-action pilot;
-compare CNN and stacked-clearance MLP training, resume and ONNX export; verify
-signed observations and matching actions in Unity, the evaluator and ROS CPU
-inference. Keep pilot models/results under ignored build output and Round 6
-unchanged. Shared warehouse sensing and live Move/Wait control remain later
-checkpoints.
-
-- [x] In `Training/ppo_avoidance/`, support Linux headless runs alongside
-  the Windows helper. Verify the installed Unity ML-Agents package against
-  the Python trainer, PyTorch and CUDA. Record versions and commands.
-  Start with a small arena count and buffer on the 6 GiB RTX 3060 and
-  16 GB host. Check clean shutdown, separate run IDs, checkpoint resume
-  and deterministic ONNX export before committing to long runs.
-- [x] Prototype a small CNN for five spatial channels plus a vector encoder
-  for goal bearing and distance, heading, configured speed (0.3–2 m/s),
-  measured movement, previous actions and trip memory. Verify signed
-  velocities survive the input path. Test one continuous turn and one
-  discrete Move/Wait branch through Unity, `evaluate.py` and ROS CPU ONNX
-  Runtime. Check tensor names, shapes, branch decoding and invalid values.
-  Resolve encoder or export incompatibilities here.
-- [x] Compare throughput, peak RAM/VRAM and inference latency with a small
-  stacked-clearance MLP in a short pilot. Use measured steps per second to
-  estimate training time. Keep Round 6 as the deployment baseline.
-
-**Acceptance.** A Linux GPU pilot saves and resumes training. The exported
-policy produces matching deterministic turns and Move/Wait decisions in
-the evaluator and ROS on shared fixtures. Both pilot measurements are saved.
-
-Verified 2026-12-20: both GPU pilots saved at step 2,152 and resumed to
-4,098; duplicate exports were byte-identical; evaluator, ROS CPU and Unity CPU
-matched 20 fixtures per encoder, including both branches. The 29 affected tests,
-required typecheck, Python parsing and Unity compilation passed. Cancellation
-saved a checkpoint and closed both child processes normally. Measurements and
-limits, including the unresolved Unity allocation warning, are in
-[verification](verification.md#ppo-pilot-checkpoint-2). The verified implementation
-is committed as `1dc6547`.
-
-<a id="ppo-3"></a>
-
-## Checkpoint 3. Validate shared sensing and select the grid size
-
-- [x] Resolve ownership and define how to read instantaneous world velocity
-  for moving colliders, including scripted turns and pauses. The teammate builds
-  scene content; this repository owns the movement/velocity API. Extend
-  `LocalOccupancyPublisher.cs` and ROS `mapping/occupancy.py` together.
-  Version the snapshot and validate dimensions, payload lengths, timestamp,
-  session, reset and sequence. Make occupancy and velocity available in the
-  same local snapshot to every planner. Exclude future paths and global maps.
-- [x] Use ROS (X,Y,Z) = Unity (X,Z,Y), metres and m/s, ROS Z up.
-  Project the loaded vertical span onto world-aligned horizontal cells.
-  Encode raw occupancy, inflated loaded clearance restrictions, signed
-  X and Y velocity and validity. Use zero velocity for static cells.
-  As a starting rule for overlaps, select the fastest mover with a
-  stable tie break. Treat missing evidence at footprint edges conservatively.
-  Keep full 3D evidence for controller checks. Compare Unity and ROS tensors
-  on fixed scenes, including turns, overlapping cells and grid boundaries.
-- [x] Benchmark 64 × 64 × 24 at 0.25 m and requested 10 Hz. Compare with
-  48 × 48 × 24 if needed. The reference capture queries each voxel, so the larger
-  grid quadruples those queries over 32 × 32 × 24. Measure capture time,
-  transport, snapshot age, worker latency and feedback gaps in coupled
-  trials across all modes. Separately benchmark training with real grid
-  generation. Reduce arena count and batch sizes before reducing range.
-- [x] Select 16 m if training fits without sustained swapping or memory
-  failures and live runs sustain fresh sensing and movement without
-  starvation or late commands. Otherwise verify 12 m against the same
-  criteria. Investigate if both fail. Provisional CPU p99 targets are
-  5 ms for inference and 10 ms for complete PPO planning. Freeze the
-  selected input dimensions, scaling and action meanings before training.
-
-**Acceptance.** Unity and ROS agree on the five channels, invalid snapshots
-are rejected and the selected grid passes the training and coupled checks
-above. Record the measured costs and the reason for the range choice.
-
-Verified 2026-12-20: selected **48×48×24 (12 m)** after two 16 m starvation
-failures. All four final-source loaded trials at 0.6 m/s with diagnostics passed
-physical/speed checks, with zero contact, detachment, starvation or rejection.
-36 Unity/ROS fixtures matched, the reduced-arena GPU pilot saved at step 4,148
-without sampled task swap/host swap-out, and 48-cell Unity/ROS CPU actions matched.
-The input is unscaled five-channel CHW in spatial ROS Y/X, with raw m/s velocity;
-hybrid turn/Move/Wait meanings are unchanged. The 253 affected Noetic tests,
-Pyright, parsing and Unity checks passed. See [full evidence and limits](verification.md#ppo-shared-sensing-checkpoint-3).
-
-<a id="ppo-4"></a>
-
-## Checkpoint 4. Match training behavior to live navigation
-
-- [x] Generate seeded warehouse-inspired layouts with static clutter,
-  entrances and traps. Add non-reactive human and forklift proxies with
-  varied sizes, speeds, waypoint turns, crossings, head-on encounters,
-  overtaking and temporary blockages. Verify contact during motion and
-  waiting, including between decisions. Check resets and seed replay.
-- [x] Move at configured constant speed or wait. Keep the policy deciding
-  in simulation time while waiting. In the planning worker and motion
-  controller distinguish intentional waits from stale sensing, queue
-  starvation and failure. Stop through the existing handshake, restart
-  from measured pose and recheck clearance. Model the delay in training.
-  Preserve a bounded mission timeout. Test repeated waits, the current
-  30-second stall rule, blocked final approach, cancellation and restart.
-- [x] Reward arrival and charge elapsed simulation time equally during
-  movement and waiting. Use static navigable progress for training guidance
-  only. Penalize rejected unsafe actions, contact and timeout. End episodes
-  on contact, timeout or success. Check that waiting can beat a long detour,
-  a short detour can beat waiting and looping cannot farm progress reward.
-  Avoid distance and proximity penalties initially.
-
-**Acceptance.** Seeded encounters replay, including contact while stationary.
-A scripted Move/Wait sequence in coupled ROS and Unity confirms a stopped
-wait and safe restart from feedback without starvation. Reward checks rank
-the faster safe outcome higher in both detour examples.
-
-**Verified 2026-12-21.** The 37 Unity controls cover seeded static/traffic replay,
-loaded contact, delay and reward ordering. A real waiting agent replayed its
-14-decision contact episode twice with identical tensors and ContactRate=1.
-The corrected loaded ROS/Unity sequence retained 383 decisions, stopped for
-34.92 s and 1.95 s and restarted from measured STOP acknowledgements without
-contact, detachment, starvation or rejection. All 192 affected Noetic tests,
-Pyright, parsing and Unity compilation passed. Preserve the earlier run that
-physically passed but lost planner state; the corrected asynchronous-completion
-gate rejects it. See [evidence and limits](verification.md#ppo-dynamic-movewait-checkpoint-4).
-No long training or candidate promotion occurred.
+Keep the [movement contract](data-contracts.md#planning-and-movement), loaded
+sweeps, speed limits, queue and starvation protections, STOP acknowledgement,
+measured restart and physical package checks unchanged. The policy proposes
+steering and Move/Wait. It cannot override safety. A stopped drone can still
+be hit. Keep privileged route distances, layout seeds and future traffic
+out of policy inputs.
 
 <a id="ppo-5"></a>
 
-## Checkpoint 5. Curriculum training and retention
-
-**2026-12-21 · Blocked: paused after retention regression.** Six stages, 20% earlier-stage rehearsal, seeded
-explicit-outcome evaluation, cap gates, retention checks and checkpoint/export
-parity are implemented. Acceptance remains open until every stage passes.
-After the container was started, 11 focused Noetic tests and the required
-typecheck passed; see [current evidence](verification.md#ppo-curriculum-checkpoint-5).
-Stage 1 passed both seeds at 300,056 steps. During Stage 2 training,
-Stage 1 success fell to 89%/89% at 400,115 and 57%/56% at 500,085.
-The user paused the run; the latest Stage 2 evaluation is incomplete (15 goals,
-18 timeouts, zero contacts across 33 episodes). Keep the independent i9
-throughput benchmark separate from policy evaluation.
-
-- [x] Use new run directories and save the policy contract, trainer config,
-  seeds, checkpoints and metrics. Start from random weights. Resume across
-  stages and retain earlier scenarios in the mix to detect forgetting.
-- [x] [Diagnose the regression](DEBUG.md). Of 87 Stage 1 timeouts, 79 waited
-  throughout with a wall behind the drone and eight first waited near arrival.
-  All 311 reconstructed samples matched. Rejection costs dominated some
-  training rewards. Their causal role in the learned behavior remains open.
+## Checkpoint 5. Resolve the Stage 2 failures
 
 ### Stage 2 reward experiment
 
-**Question.** Can the candidate retain open-space navigation while learning
-static clutter? Test the reward changes together for performance. This
-comparison cannot attribute improvement to any one term.
+The original run remains paused at 500,085. The [revised reward run](verification.md#cp5-reward-results)
+at 500,067 is a historical comparison. Use the final v2 candidate from
+`ROS1/build/curriculum-results/cp5-loop-v2-20261222-02` as the primary
+behavioral baseline. Its `state.json` is at review. Use completed sets only.
 
-| Reward | Original | Proposed experiment |
-| --- | ---: | ---: |
-| Elapsed time, Move and Wait | −0.01/s | −0.01/s |
-| Reduction in best remaining route distance | +0.02/m | +0.05/m |
-| Additional cost while movement is rejected | −0.02/physics step (≈−1/s) | −0.05/s |
-| Goal | +1 | +2 |
-| Timeout | −1 | −2 |
-| Contact | −1 | −3 |
+| Saved candidate | Stage 1 goals | Stage 2 goals by seed 101 / 102 | Timeouts | Rejected physics ticks |
+| --- | ---: | ---: | ---: | ---: |
+| Revised v1, 500,067 | 200/200 | 95 / 89 | 16 | 85,883 |
+| Recovery v2, 400,069 | 200/200 | 95 / 93 | 12 | 156,661 |
 
-1. [x] **Verify the reward calculation.** In an isolated Unity copy, make
-   the experimental schedule explicit in `MoveWaitEpisode` and record it in
-   the run manifest. Keep the original schedule available for existing runs.
-   Charge rejection by blocked simulation time (about −0.001 per 20 ms tick).
-   Extend `DynamicScenarioVerification` to check one second of blocked motion,
-   equal time cost for Move and Wait, no repeat credit for loops, terminal
-   rewards applied once and the existing wait-versus-detour cases. Compile
-   in Unity and check the seeded contact replay with the selected rewards.
-2. [x] **Prepare a separate run.** Add an explicit start-from-checkpoint path
-   to `Training/ppo_avoidance/run_curriculum.py`. Use the accepted
-   `attempt-003-stage-1/checkpoint.pt` in
-   `ROS1/build/curriculum-results/cp5-20261221-01/`. Verify its hash against
-   the [pause record](HANDOFF.md), restore weights, optimizer and step 300,056,
-   and verify export parity against saved Stage 1 fixtures before training.
-   Record parent identity, Stage 1 evidence, Stage 2 start step, frozen
-   sources, config and seeds under a new run ID. Never use plain `--resume`
-   on the original. Test wrong parent, existing output, interrupted evaluation,
-   seed selection and stop boundaries in `test_curriculum_runner.py`. Reuse
-   the [curriculum gates](operations.md#curriculum-training) and run the
-   [affected checks](#checks-during-implementation).
-3. [ ] **Run only after authorization.** Authorized and started 2026-12-21
-   at 20:03 +07 in `cp5-reward-v1-20261221-01`; results pending. Keep the architecture, observations,
-   Move/Wait availability, 20% rehearsal, trainer settings and safety checks
-   fixed. Match the original two 100k chunks and training seeds 21 and 22.
-   Evaluate both stages at the original targets of 400,056 and 500,056 steps.
-   Record actual steps. Keep Stage 2 fixed even if the first evaluation passes.
-   Preserve both candidates and stop for review before Stage 3 or more training.
-   On interruption or a failed integrity check, preserve the attempt and
-   resolve missing evidence before starting another chunk.
-4. [ ] **Compare and decide.** For each model and stage, run 100 episodes
-   each on seeds 101 and 102. Report per-seed goals, contacts, timeouts,
-   full-episode waits, waiting time, rejected physics steps and completion
-   times on matched successes. Compare with attempts 004 and 005 by seed and
-   episode. At 500k only 33 original Stage 2 episodes can be paired. Report
-   them separately from the new full evaluation. Inspect the 79 stalled
-   starts and eight near-goal cases for regressions.
+Timeouts and rejections are Stage 2 totals. Both recorded zero contacts.
+V2 recovered 11 previous failures and lost seven previous goals. Of 92
+blocked starts, 80 reached the goal. All 12 timeouts and 60 goals made at
+least two net rotations. Count rescues and regressions separately.
 
-**Decision rule.** A candidate must meet both targets on each seed at the
-same checkpoint (Stage 1 ≥98/100, Stage 2 ≥95/100), with zero contacts,
-complete reports, matching model hashes and verified reload/export parity.
-Retain an earlier pass if the later candidate regresses and flag that loss
-for review. If neither passes, keep Stage 2 blocked and inspect failures
-before another experiment. Defer prolonged-wait penalties, directional
-features and action restrictions. Give no reward for movement alone.
+### Training cause investigation
+
+- [x] [Replay and interventions](DEBUG.md#closed-loop-follow-up) reproduced
+  the blocked flights. Faster initial turns shortened some standstills but
+  rescued no timeouts. Mirroring changed which layouts failed. Removing
+  history could replace circles with permanent blockage.
+- [x] [Checkpoint and reward analysis](DEBUG.md#phase-1--what-ppo-could-learn-from-these-episodes)
+  found asymmetric steering by 100,032 steps. In all 12 failures the first
+  reconstructed loop charge was beyond the 64-decision horizon from first
+  blockage response. The critic can still carry future value. Successful
+  detours sometimes earned less than stationary timeout.
+- [x] [Saved critic comparison](DEBUG.md#saved-critic-follow-up) found
+  limited discrimination at first blockage and lower values after prolonged
+  stalls. Deterministic evaluations cannot reveal the sampled training
+  advantages or establish which update caused the bias.
+- [x] [Learning traces](operations.md#ppo-learning-traces) are available
+  in an isolated runner. CPU fixtures and Unity contact/reset controls
+  passed without learning. Live update logging and overhead remain unverified.
+
+### Preflight
+
+**Next work, before any retraining.** Use the pinned pilot Python and a
+fresh staged project per experiment. Keep changes outside the frozen
+source sets. The existing v2 profile supports Stages 1 and 2 only.
+The experiments and extra review checks below are proposed additions.
+
+1. [x] **Check the critic loss.** In the pinned ML-Agents buffer,
+   `value_estimates_key` and `returns_key` resolve to the same field.
+   The [fixture](DEBUG.md#logging-for-the-next-run) confirmed the overwrite.
+   Feed unequal old predictions and targets through the actual value loss
+   with and without separate keys. Check numerical losses and gradients
+   inside and outside the clipping range without stepping the optimizer.
+   Confirm the original GAE inputs, targets and actor loss stay identical.
+   Only schedule the critic experiment if the difference is material.
+   Keep the installed dependency untouched. Numerical tests found a material
+   difference outside clipping; separate-key fixtures preserve GAE, targets
+   and actor probabilities. An isolated critic treatment is implemented.
+2. [x] **Make separate trials reproducible for control and critic trials.** Extend the isolated
+   `run_curriculum.py` profile and runner tests to accept a verified
+   Stage 1 parent for Stage 2 trials and independent seeds for weights,
+   action sampling and layouts. Preserve model, optimizer, step and
+   learning-rate schedule on forks. Reject incompatible contracts and
+   modified manifests. Never resume an old experiment to create a new one.
+3. [x] **Freeze the control comparison at preparation.** Record source and package hashes,
+   hardware, arena count, settings, parent hash, seeds, episode order,
+   review thresholds and time limit. Keep a single arena, 20% rehearsal,
+   0.3–2.0 m/s, 10 Hz, 300 s timeout, 80 ms transition and the
+   [v2 reference](#frozen-v2-reference) except for the named treatment.
+   Check generated starts and speeds, since different episode lengths
+   can change exposure even with the same seed.
+4. [x] **Separate development and holdout data.** Use 101/102 for paired
+   regression and stage gates. Before training, reserve two fresh static
+   seeds and a separate pair for final six-stage evaluation. Check against
+   prior runs and training episode seeds. Record them in the manifest.
+   Keep their results hidden until a single candidate is selected for
+   each review. Retire exposed holdouts after a failed review. Reserve static
+   6101/6102 and final 7101/7102; the bounded recipe audit exposed no outcomes.
+5. [ ] **Validate the controls.** Run [affected checks](#verification-procedures).
+   Verify reset, reward sums, mirrored fixtures, terminal and truncated
+   segments, shuffled row IDs, no extra random draws and exact restoration.
+   Extend static evaluation logging to include per-decision
+   positions, route distance, branch, displacement and rejected ticks.
+   Match counts and outcomes against existing reports. Recheck configured
+   Noetic access. The latest logger check was blocked
+   by container permissions. Stop on failed parity or missing evidence.
+
+The implementation for the first i9 run is described in
+[i9 recovery control](i9-recovery-control.md). Local checks validate the traced
+CPU fork and separate critic key path without learning. The i9 must verify
+its transferred evidence/environment, run the prescribed preflight and inspect
+the first real rollout/update before continuing. Experiment 0 subsequently
+completed with measured live trace cost and retained the Stage 2 review stop;
+see [i9 results](verification.md#i9-control-results). No other treatment or
+Stage 3 was launched. The configured Noetic retry remains unverified.
+
+### Training budget
+
+Use **24 hours maximum** as a proposed wall-time limit for training and
+evaluation together. Track actual elapsed compute time, including retries,
+exports and checks. No quota has to be consumed. No time is reserved for
+later stages at the expense of fixing recovery.
+
+| Priority | Initial allowance | Deliverable |
+| --- | ---: | --- |
+| 1. Instrumented control | 3 h | Measure trace cost and reproduce the comparison baseline |
+| 2. Separate experiments | 12 h | Test prioritized changes, dropping unsuccessful candidates early |
+| 3. Confirmation and static holdout | 6 h | Repeat the strongest result independently and assess unseen layouts |
+| 4. Contingency | 3 h | Allow for slow evaluations, retries or further diagnosis |
+
+The untraced v2 Stage 2 chunks took 1,468 and 1,525 s each for about
+100k steps. Their four evaluation launches added 2,459 and 2,225 s
+respectively, from the completed attempts' `run.json` files. Two chunks
+with evaluation therefore took about 2 h 10 min before other overhead.
+These are historical timings on the original machine. The budget cannot
+guarantee every experiment or all six stages.
+
+- [x] After authorization, inspect the first completed rollout and update
+  of the control. At the first 5k summary measure steps/s, bytes/step,
+  RAM, GPU memory and time remaining. Check the saved starting weights,
+  Unity row alignment, raw and normalized advantages, bootstrap values,
+  loss inputs and before/after action probabilities. Stop for missing
+  or corrupt evidence. Use the measured rate to revise the queue.
+  Experiment 0 completed on the i9 at 400,030; first live update and 5k checks
+  passed. Full training measured 97.72 / 99.21 steps/s; Stage 2 scored 95/93
+  and remains below gate. See [completed control evidence](verification.md#i9-control-results).
+  Further treatments still require control review.
+- [ ] Before each launch allow for a complete comparison, evaluation,
+  checkpoint and shutdown. Protect confirmation time. Defer lower-priority
+  tests if they no longer fit. Stop safely on memory or disk pressure.
+  Preserve partial records and resume missing evaluations first. Do not
+  count interrupted or shortened trials as passes.
+
+### Isolated experiments
+
+**One proposed fix per run.** Start with the control. Run the highest
+priority supported hypothesis next. Each treatment compares against its
+unchanged control, never against a chain of previous changes. Record the
+exact treatment before launch. All numbers below are proposed starting
+settings, subject to fixture checks before freezing.
+
+| Order | Single change | Question and evidence |
+| --- | --- | --- |
+| 0. Control | Use the traced v2 settings unchanged from the verified 200,019 Stage 1 parent. | Can the new runner reproduce the baseline behavior? Quantify drift from 400,069 before interpreting treatment effects. |
+| A. Critic | If preflight supports it, give the old value estimate a distinct buffer key in an isolated trainer copy. | Does restoring the old value for clipping improve critic predictions and recovery? Compare clipping frequency, prediction errors and policy changes on blocked samples. |
+| B. Recovery practice | In `AvoidanceLayout`, condition half of Stage 2 non-rehearsal starts on one traversable detour around a direct obstruction. Preserve the ordinary evaluation generator. | Does experience with successful detours reduce repeat visits and standstills? Check coverage by speed, obstacle side and number of obstructions. |
+| C. Loop timing | In `MoveWaitEpisode`, test a 5 s loop window instead of 10 s, using the same window for turn, displacement, return and route progress. Keep the cost rate and other thresholds fixed. | Replay first. Skip if it misses slow circles or increases charges on productive detours without earlier detection. Verify no charge while waiting or rejected. |
+| D. Credit assignment | In the experiment YAML change only GAE lambda from 0.95 to 0.98. | Does a longer weighting of rewards within each segment help? Check advantage variance and stability. This cannot directly carry credit beyond a 64-decision segment. |
+| E. Observation | In a new versioned contract test one extra input, the fraction of the last decision spent denied translation while requesting Move. | Can measured blockage distinguish a stall from an intentional wait? First prove comparable ROS and Unity measurements across STOP/restart. Drop the trial if that is infeasible. |
+| F. Steering symmetry | In the Stage 1 generator pair starts with physically mirrored layouts and headings. Keep the number of episodes sampled within the same step budget. | Does early steering generalize to both sides? Check mirrored bearing sweeps, actual left/right detours, rescues and regressions. A 50/50 turn count is not a success criterion. |
+
+For B, check reachability, preserve valid endpoint checks and bound layout
+generation retries. For loop timing, change only training eligibility in
+`RecoveryMemory` and `MoveWaitEpisode`. Keep the policy history unchanged.
+For E, define zero at reset and during intentional Wait and transitions.
+Update Unity, ROS `mapping/ppo_move_wait.py`, contract selection, export
+and adapters together. Verify tensor parity before learning. Never expose
+the privileged route field to resolve the progress disagreement.
+
+**Comparison rules**
+
+- [ ] For A through D, fork the same approved Stage 1 checkpoint as the control.
+  This tests Stage 2 effects only. E changes the input shape and F changes
+  Stage 1. Give each a separate from-scratch run and a matched unmodified
+  from-scratch control. Pair seeds and budgets. Different input shapes
+  cannot share identical initial weights. Never pad a checkpoint.
+- [ ] Keep chunk targets, optimizer settings, rehearsal, traffic and
+  evaluation identical unless explicitly varied. Compare at matched
+  steps. Record realized layouts and any mismatches. Rank eligible
+  candidates by fewer timeouts, then fewer rejected ticks, then lower
+  paired median time. For confirmation
+  repeat the control and winner with a second matched sampling seed.
+  Require the same direction of improvement in goals and rejected ticks
+  against that control, with both static gates retained. To test
+  initialization specifically vary only initial weights with the same
+  layout stream. Report a single training seed as preliminary evidence.
+- [ ] Inspect trace segments from first rejection, prolonged standstill,
+  loop onset and successful escape. Compare sampled actions, reward terms,
+  critic estimates, bootstrap, advantages and probability changes after
+  each minibatch. Separate stochastic training from deterministic gates.
+  Report changes attributable to the batch without assigning them to a
+  single sample.
+- [ ] Prefer a single effective change. Only test a combination in a new
+  run after each component independently helped. Retain each individual
+  comparison. If none helps, return to the traces and revise the hypothesis.
+  Do not compensate with more stages or looser gates.
+
+### Training and mandatory reviews
+
+Keep the v2 review stops. At every scheduled checkpoint use deterministic
+actions on 100 unique episodes per seed, same model hash, zero contacts,
+complete reports and strict optimizer, step and ONNX parity. Record actual
+steps including buffer overshoot. No partial or pooled result can pass.
+
+| Stage | Budget | Required result on each seed |
+| --- | --- | --- |
+| 1. Open navigation | From scratch up to 300k in 100k chunks | ≥98/100. Stop at first pass or cap. Record approval of the exact parent before Stage 2. |
+| 2. Static clutter | Two additional 100k chunks from the approved parent | ≥95/100 and Stage 1 ≥98/100. Evaluate both stages after each chunk. Stop for review even on success. |
+
+Retain both checkpoints and flag regressions. At the first checkpoint,
+abandon a clearly failed experiment only as an incomplete screen. Never
+advance or declare success from a screen. Select a qualifying checkpoint
+on development data before opening the static holdout.
+
+### Recovery review before Stage 3
+
+**All checks below must pass before recommending Stage 3.**
+The stage gates are existing requirements. The additional comparisons
+below are proposed acceptance criteria to freeze before the first run.
+
+- [ ] Pass both static gates on 101/102 and on each fresh static holdout
+  seed. Confirm the improvement in the independent repeat. No full-episode
+  waits or contact. Require complete trace and export evidence.
+- [ ] On the original 200 Stage 2 starts, improve on 188 goals, 156,661
+  rejected ticks and 72 episodes with ≥2 net rotations. Require no increase in the median longest
+  continuous blocked interval on matched blocked successes. Compare
+  alongside the traced control. A reduction in rotations without arrival
+  gains fails this review.
+- [ ] Compare paired wins and losses, timeouts, recovery after rejection,
+  rejection duration, median and 90th-percentile elapsed time, time spent
+  waiting and visits after stalled progress. Require no more than 5%
+  median slowdown on paired goals. On unseen layouts require no loss of
+  goals or increase in rejected ticks versus the frozen v2 baseline across
+  the matched holdout set. Show counts by seed and speed, with uncertainty.
+- [ ] **Reject persistent recovery failures on either static panel.**
+  Flag timeouts with ≥2 net turns in the final 100 s and no 0.5 m
+  improvement in best route distance during that interval. Also flag
+  ≥100 s continuously denied Move or stationary Wait. Inspect position,
+  steering and route traces for repeated returns, including alternating
+  turns that cancel. Any confirmed persistent loop, replacement stall
+  or unresolved flag blocks advancement even if the success gate passes.
+- [ ] Inspect every remaining timeout, new regression and prolonged stall.
+  Include 101/77, 102/1, 102/32, 102/36 and 102/50. Distinguish
+  blocked Move from deliberate Wait. A recovery is arrival after at least
+  one rejection. Report its denominator. Exclude 102/1 from historical
+  route-return estimates only, retaining its actual outcome.
+- [ ] Record the decision, model hash, observed limitations and remaining
+  time. If any check fails or evidence is incomplete, **stay at Stage 2**.
+  Keep the best candidate and report the unresolved failure. A passing
+  review permits a request for Stage 3 authorization only.
 
 ### Remaining curriculum
 
-Keep the original stage targets and caps. The experiment counts toward the
-Stage 2 budget. Passing it alone does not complete Checkpoint 5.
+**Deferred until recovery is verified and continuation is approved.**
+Only then use remaining time if a complete stage fits. Otherwise stop and
+estimate a separate budget. Extend the traced v2 runner in isolation before
+Stage 3. The generic runner has different contract and review logic.
+Test refusal of unapproved transitions, restoration from the selected
+checkpoint and retention failures. Keep the existing additional caps.
 
-| Stage | Success target | Maximum additional steps |
-| --- | ---: | ---: |
-| Open navigation | 98% | 500k |
-| Static clutter | 95% | 1M |
-| Complex layouts | 90% | 2M |
-| One mover | 90% | 2M |
-| Multiple movers | 85% | 3M |
-| Mixed traffic and layouts | 90% | 5M |
+| Stage | Training coverage | Minimum goals per 100 per seed | Additional cap |
+| --- | --- | ---: | ---: |
+| 3 | Complex static yards, doorways and buildings | 90 | 2M |
+| 4 | One mover crossing, approaching, overtaking, blocking or turning | 90 | 2M |
+| 5 | Three movers in a mixed encounter | 85 | 3M |
+| 6 | Mixed layouts and traffic patterns | 90 | 5M |
 
-- [ ] For each stage and every earlier stage, require both 100-episode seed
-  sets to meet the target with no observed contact on the same model.
-  At the cap inspect failures before advancing. Track outcomes by scenario, wait time,
-  safety interventions and completion time. Use warehouse failures freely
-  to improve generated scenarios and retrain. Report the warehouse as a
-  reusable development benchmark.
-
-**Acceptance.** Each stage has recorded passing evaluations against its
-documented targets. The selected checkpoint reloads and its exported model
-reproduces the recorded evaluation actions. Round 6 remains deployed.
+- [ ] At each gate recheck every earlier stage on the same export and
+  require zero contacts. Preserve rehearsal and stop on regression.
+  Report by encounter, speed and mover count. Check that the drone yields
+  when necessary, resumes after clearance and avoids contact while stopped.
+- [ ] Lock the final model before evaluating the untouched final seed pair
+  on all six stages. Apply the same per-seed gates and recovery checks
+  against paired baselines where available. Report any unsupported
+  scenario. A failure keeps Checkpoint 5 open. Never tune on this panel.
 
 <a id="ppo-6"></a>
 
-## Checkpoint 6. Compare and decide whether to promote
+## Checkpoint 6. Final ROS–Unity warehouse test
 
-- [ ] Run paired Round 6 and candidate trials at 0.6, 1.2 and 2 m/s.
-  Freeze the scenario list, traffic timing, seeds, speed, timeout and
-  controller settings for each comparison. Feed both the same sensor
-  snapshots for equivalent states through their respective encoders.
-  Record unavoidable differences such as Round 6 lacking Wait. Verify
-  all four planners can run with the same shared sensor configuration.
-- [ ] Report every attempt, including timeouts. Compare dynamic success
-  rates and paired wins/losses by scenario. Require repeatable gains across
-  traffic seeds, no static success regression and no observed contact,
-  detachment, starvation or unexpected command rejection for the candidate.
-  Confirm actual arrival, stopped dwell and empty queue from Unity evidence.
-  Compare median elapsed times on matched successes per speed. Proposed
-  static slowdown allowance is 5%. Report missing comparisons explicitly.
-- [ ] Keep Round 6 if evidence is inconclusive. Otherwise switch model and
-  matching configuration together, repeat a coupled smoke trial and retain
-  the baseline revision and artifacts for rollback. Record results and
-  limitations in [verification](verification.md) and [handoff](HANDOFF.md).
+Run last, after all six stages and the final holdout pass. No tuning on
+the warehouse course. Keep the deployed model intact during comparisons.
 
-**Acceptance.** The paired results support a documented decision to retain
-Round 6 or promote the candidate. A failed performance comparison can
-justify retention. Missing required trials leave the checkpoint open.
-Promotion requires all criteria above and a passing post-switch smoke trial.
-If that trial fails, restore the baseline model and configuration together.
+- [ ] Verify contract and sensor parity, loaded clearance and command
+  timing. Confirm all four planners support the shared sensor setup.
+  Freeze paired Round 6 and candidate trials on the extended staggered
+  yard with both approach-triggered forklifts. Use identical controller
+  settings, traffic conditions and timeout. Record that Round 6 lacks Wait.
+- [ ] Start at 0.6 m/s, then 1.2 and 2.0 m/s. Use at least three paired
+  attempts per speed where safe. The [previous high-speed study](round6-highspeed-diagnosis.md)
+  recorded forklift contacts. Stop on contact, detachment, starvation or
+  unexpected rejection. Mark missing trials incomplete. Do not escalate
+  speed after a safety failure.
+- [ ] Require independent Unity evidence of a loaded flight to ROS
+  (34, 143.5, 2.8) metres, physical arrival, stopped dwell, empty queue,
+  correct STOP/restart and package outcome. Check contact throughout.
+  A ROS completion message alone is insufficient.
+- [ ] Report all attempts and paired times. Require repeatable dynamic
+  gains, no static success regression, no safety failure and ≤5% median
+  slowdown on matched static successes. Keep Round 6 on uncertain results.
+  Record results in [verification](verification.md) and [handoff](HANDOFF.md).
+  Promotion is a separate decision. Switch model and configuration together
+  only with approval, repeat the coupled smoke test and roll back both
+  if it fails.
 
-## Checks during implementation
+## Current review and machine migration
 
-Use the [Noetic verification setup](#verification-procedures) below from
-the repository root. Run affected buffered suites for PPO, occupancy,
-worker, controller and trajectory behavior as each boundary changes.
-Parse changed Python and run `bash ROS1/scripts/run_typecheck.sh`. Check
-edited shell scripts with `bash -n`, compile C# in Unity and inspect logs.
-Use [coupled trials](operations.md#automated-speed-trials) for physical
-claims. Extend diagnostics and trial analysis where needed to distinguish
-intentional waits from failures. Update README, architecture, operations
-and project context alongside implemented changes.
+- [x] Publish minimal i9 one/two-arena benchmark and v2 dependencies in
+  `db91583` on `feat/milestone2`; four local benchmark controls passed.
+- [x] The user reported the two i9 trials: 67.17 vs 103.12 total steps/s,
+  a 53.5% increase without observed memory pressure. One arena was selected
+  for the matched diagnostic control; no further throughput benchmark is needed.
+- [ ] Prepare a recorded migration for future training after benchmark results
+  and stage review. Preserve original manifests and evidence. No further
+  curriculum learning or Stage 3 transition is authorized by migration alone.
 
----
+## Frozen v2 reference
 
-# Prevent command starvation during loaded navigation
+The [verified preflight](verification.md#cp5-recovery-preflight) retained
+indices 0–27 and the 5×48×48 grid. Sample measured horizontal motion once
+per decision in ROS X/Y or Unity X/Z metres. Heading is clockwise about
+Unity +Y. Preserve history through ordinary waits and same-trip restarts.
+Clear it on reset or destination change.
 
-**2026-12-20 · Implemented, verified and pushed.** Commit
-[`03e0049`](https://github.com/Dzzz83/DroneSortingProject/commit/03e0049dfc9c80161a169287f28c7c10e5ab664e) on `feat/milestone2` contains the completed repair.
-Worker decoupling and feedback wakeups have focused regression coverage. All seven
-final-source coupled trials passed; see [verification](verification.md#command-starvation-repair).
-For context, see [handoff](HANDOFF.md), [timing evidence](DEBUG.md) and the
-[previous twelve checkpoints](CHECKPOINTS.md).
+| Index | New input | Frozen calculation |
+| --- | --- | --- |
+| 28 | Time without progress | Seconds since a new best horizontal goal distance improved by at least 0.5 m, divided by 30 and capped at 1. Use the existing best-distance update. |
+| 29 | Local revisits | Scan the last 30 s around the current position. After a sample within 0.2 m, count each departure beyond 0.4 m followed by a return within 0.2 m. Divide by 3 and cap at 1. A stationary hold adds no visits. |
+| 30 | Signed turning | Sum signed heading changes over the last 10 s, divide by 720° and clamp to [−1, 1]. Opposite turns cancel. |
+| 31 | Displacement efficiency | Horizontal displacement divided by measured path length over the last 10 s. Use 0 below 0.05 m of travel and clamp to [0, 1]. |
 
-## Goal and working agreement
-
-Keep the drone moving at its requested constant speed while a planner works
-and while feedback varies within the available movement budget. When safe
-motion runs out, stop and recover through the existing protocol. Arbitrarily
-long pauses cannot be covered by a finite queue.
-
-Implement in order. First decouple route planning from movement execution.
-Then reduce the delay between useful feedback and a safe refill. Measure
-both changes before considering a larger queue. Continue through the steps
-unless the user requests a pause. Report any remaining starvation honestly.
-
-## Why movement stopped
-
-Before repair, the 50 Hz controller checked for work every 20 ms. A command
-expires within 200 ms. Reserving 80 ms for transport leaves at most 120 ms
-of movement, or three full 40 ms pieces. To add a fourth full piece the
-controller needs evidence that at most 80 ms remains. It counts unfinished
-and in-transit pieces from the last measured position.
-
-- At 1.2 m/s, planning call 17 occupied the controller for 82.84 ms. The
-  controller held the same lock that feedback callbacks needed. Unity ran
-  out of motion at sequence 706 before it could apply the next commands.
-- At 0.6 and 1.2 m/s, sequences 225 and 1134 exhausted the queue during
-  long Unity steps with gaps in feedback. Neither involved a new plan.
-  Faster ROS processing alone cannot supply missing Unity observations.
-
-The source of those timing spikes and the effect of diagnostics remain open.
-Use [DEBUG.md](DEBUG.md) for trial paths and the passing comparisons.
-
-## Safety constraints
-
-Preserve [ownership and data flow](project_context.md#data-flow-and-essential-contracts)
-and [movement contracts](architecture.md#planning-and-movement). ROS alone
-approves and publishes movement. Unity executes, observes contact and owns
-the package. Keep ROS Z up, separate vertical chains, the attached load,
-the 0.25 m margin and fresh sweeps through every queued bend and extension.
-Use the same local occupancy and planner inputs. Preserve session, reset,
-sequence, expiry, STOP acknowledgment, measured restart and final arrival.
-
-Keep the 200 ms lifetime, 80 ms reserve, 0.24 m lead, eight-piece limit,
-speed settings and verifier thresholds unchanged. Never infer progress
-from elapsed wall time or let Unity continue after authorization ends.
-Leave planner policies, model weights, scene and dashboard features alone.
-
-## 1. Decouple planning from movement execution
-
-- [x] Capture the existing behavior in focused controller fixtures. Use
-  a controllable planner and clock to hold a call across several updates.
-  Record feedback receipt and application, planning start/end, refill
-  eligibility, command issue and Unity acceptance where observable.
-  Distinguish simulation time from wall time and observer receipt from
-  controller receipt. Keep measurement overhead low.
-- [x] In `control/motion_controller.py`, keep one movement owner. Give
-  expensive planning to a single worker with bounded work and a latest
-  pending request. Never wait for planning inside the movement loop.
-  Start with the grid planners. Cover heuristic and PPO under the same
-  nonblocking contract while preserving their state and decision cadence.
-  Measure Python thread contention before assuming a worker thread suffices.
-- [x] Give the worker a consistent snapshot of the permitted map evidence,
-  geometry, goal, session, reset, route endpoint and planner inputs. Keep
-  mutable planner state under one owner. Preserve D* Lite memory, heuristic
-  observations and PPO simulation-time decisions. Invalidate obsolete
-  results and state on reset or cancellation. Handle worker errors and
-  shutdown without leaving movement active or accumulating requests.
-- [x] Request the next route while a usable route remains. For grid modes,
-  plan from the expected join point. For reactive modes respect the current
-  decision boundary and measured pose. Continue only along still-valid
-  segments. Accept results only for the current request, goal and matching
-  anchor. Recheck fresh occupancy, feedback, queued deadlines and loaded
-  clearance before issuing movement. Reject stale or blocked proposals.
-  If continuation is unsafe or unavailable at the boundary, use the
-  existing safe hold and restart. Never mask a pause as successful travel.
-
-**Verify before tuning refill.** While the worker is deliberately blocked,
-show feedback advances and the controller can issue an eligible safe piece
-on the existing route. Show that STOP, reset and newly blocked motion take
-effect without waiting for the worker. Exercise late results after restart,
-planner failure, changed targets, short routes and clean shutdown. Preserve
-planner call counts and timing semantics in status and diagnostics.
-
-## 2. Replenish the queue promptly
-
-- [x] Trace `TrajectoryExecution.check_readiness`, `_retire_completed`,
-  `prepare_movement` and `ApprovedTrajectoryStream` in
-  `control/trajectory_execution.py` and `control/approved_trajectory.py`.
-  Separate waits for confirmation, insufficient lifetime, capacity and
-  pending planning. Measure time from eligible feedback to command issue.
-- [x] Wake the movement owner on useful feedback, retaining periodic checks
-  for deadlines, STOP and missing inputs. Coalesce redundant wakeups. Keep
-  publishing serialized, bounded and responsive to callbacks. Reuse the
-  existing multi-piece refill and fresh safety checks. Avoid polling loops,
-  duplicate commands and an increased status or diagnostic publication rate.
-- [x] Compare with step 1 under identical simulated timing. Cover delayed,
-  repeated, missing and out-of-order feedback, near-expiry commands, queue
-  limits, corners, altitude changes and final dwell. Verify prompt refill
-  when eligible and no unauthorized extension when feedback stalls. Exercise
-  the recorded timing patterns and a pause longer than the safe budget.
-  Confirm STOP, rejection of late continuations and measured recovery.
-
-**Decision point.** If starvation persists, identify whether the delay is
-in planning, callback scheduling, transport or Unity frames. Report residual
-failures and evidence before proposing any capacity or safety change.
-A larger buffer requires separate safety review and user agreement.
+The v2 reward is −0.01/s elapsed, −0.05/s extra when blocked,
++0.05/m new best route progress, +2 arrival, −2 timeout or −3 contact.
+The additional −0.02/s loop charge requires translation, a full 10 s
+window, ≥360° absolute net rotation, ≥1 m travel, efficiency ≤0.25,
+a local return and <0.5 m best route progress. Exclude rejected ticks,
+Wait and transitions. Preserve v1 and Round 6 compatibility.
 
 ## Verification procedures
 
-Paths under `control/` are relative to `ROS1/package/python/drone_sorting/`.
-Review `Unity/Assets/Scripts/ROS/DroneCommandSubscriber.cs` alongside ROS.
-Follow AGENTS.md and inspect helper scripts before running them. From the
-repository root in the [configured Noetic environment](setup-and-troubleshooting.md),
-start with the affected suites and add the planner cases touched by the change.
+From the repository root, inspect helpers before running them. Use the
+[configured Noetic environment](setup-and-troubleshooting.md) for affected
+ROS suites. Start with the contract and gate tests below. Include affected
+planner, worker, controller and trajectory tests when their behavior changes.
 
 ```bash
 source /opt/ros/noetic/setup.bash
 source ROS1/build/linux-camera-workspace/devel/setup.bash
 export PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/build/ROS-TCP-Endpoint/src:$PYTHONPATH"
 /usr/bin/python3 -c 'import numpy; print(numpy.__version__)'
-/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_occupancy_controller.py'
-/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_trajectory_execution.py'
-/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_approved_trajectory.py'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_ppo_move_wait.py'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_ppo_pilot_policy.py'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_ppo_curriculum.py'
 ```
 
-Parse changed Python, verify test discovery and run
-`bash ROS1/scripts/run_typecheck.sh` from the host root. Check affected
-planner, diagnostics and trial analysis tests. Compile any C# edits in Unity
-and inspect compiler logs.
-
-- [x] Run [coupled trials](operations.md#automated-speed-trials) on the saved
-  TwoWarehouseDelivery scene. Repeat D* Lite at 0.6 and 1.2 m/s, including
-  the original diagnostics settings. Compare diagnostics on and off at the
-  same speed. Smoke-test A*, heuristic and PPO at 0.6 m/s. Use unique ignored
-  folders and preserve failed attempts. Example host command for a fresh path:
+From the host root, parse changed Python, run `bash ROS1/scripts/run_typecheck.sh`
+and use the pinned pilot environment for the affected runner tests.
 
 ```bash
-python3 ROS1/tools/run_speed_trial.py dstar_lite ROS1/build/starvation-check/dstar06-on-01 --speed 0.6 --diagnostics
+ROS1/build/ppo-pilot-venv/bin/python -m unittest discover -b -s Training/ppo_avoidance -p 'test_curriculum_runner.py'
 ```
 
-- [x] Require physical and speed checks to pass together. Inspect Unity
-  observations for continuous attachment, no contact, authorized movement,
-  correct arrival, stopped dwell and an empty queue. Require zero starvation,
-  unexpected rejection or extra recovery stops in normal runs. Compare
-  refill latency, feedback gaps, stopped time and applied speed against
-  baseline. Report attempts and failures per configuration. Passing a few
-  runs cannot establish reliability under every scheduling delay.
-- [x] Record commands, versions, evidence paths and remaining uncertainty in
-  [verification](verification.md), [diagnosis](DEBUG.md) and [handoff](HANDOFF.md).
-  Update README, architecture and project context for implemented changes.
+Run the [trace fixtures](operations.md#ppo-learning-traces) for logging changes.
+Compile C# in Unity 6000.6.0f1 and inspect compiler logs. Extend
+`DynamicScenarioVerification`, `CurriculumVerification` and shared fixtures.
+Check both model shapes and compare all tensor channels, deterministic
+actions and reward accounting across resets. Use the [Move/Wait controls](operations.md#dynamic-training-and-live-movewait)
+for affected integration and [coupled trials](operations.md#automated-speed-trials)
+before making physical claims. Update README, operations, architecture and
+project context when implementation changes supported behavior.

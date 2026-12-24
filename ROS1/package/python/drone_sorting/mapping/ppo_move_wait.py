@@ -1,6 +1,6 @@
 """Opt-in shared-grid candidate. Only the movement owner executes Move or STOP.
 
-The 28-vector matches DronePolicyPilotAgent. Heading is a world steering
+The v1 28-vector and v2 32-vector match DronePolicyPilotAgent. Heading is a world steering
 direction, not vehicle yaw; positive policy turns are clockwise (negative ROS Z).
 """
 import math
@@ -12,6 +12,7 @@ from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import PlanResult
 from drone_sorting.mapping.occupancy_projection import project_loaded_grid
 from drone_sorting.mapping.ppo_pilot_policy import PilotPolicy
+from drone_sorting.mapping.ppo_recovery import RecoveryMemory
 from drone_sorting.mapping.ppo_planner import PpoPlanner, wrap, MAX_TURN_RATE
 
 
@@ -20,8 +21,13 @@ class MoveWaitPlanner(PpoPlanner):
 
     def __init__(self, local_map, envelope, settings, policy=None):
         candidate = policy if policy is not None else PilotPolicy(settings['model'])
-        if not candidate.cnn or candidate.side != 48:
-            raise ValueError('shared_move_wait_v1 requires a 28-vector and 5x48x48 CNN')
+        contract = settings.get('contract', 'shared_move_wait_v1')
+        if contract not in ('shared_move_wait_v1', 'shared_move_wait_v2'):
+            raise ValueError('Unknown Move/Wait contract')
+        self.recovery_enabled = contract == 'shared_move_wait_v2'
+        size = 32 if self.recovery_enabled else 28
+        if not candidate.cnn or candidate.side != 48 or getattr(candidate, 'vector_size', 28) != size:
+            raise ValueError('%s requires a %d-vector and 5x48x48 CNN' % (contract, size))
         if not math.isclose(settings['decision_s'], .1) or not .3 <= settings['speed'] <= 2.:
             raise ValueError('shared_move_wait_v1 requires 10 Hz decisions and speed 0.3..2 m/s')
         self.candidate_policy = candidate
@@ -29,6 +35,7 @@ class MoveWaitPlanner(PpoPlanner):
 
     def reset(self):
         super().reset()
+        self.recovery = RecoveryMemory()
         self.intentional_wait = False
         self.last_physical = None
         self.last_physical_time = None
@@ -55,10 +62,14 @@ class MoveWaitPlanner(PpoPlanner):
         self.last_physical_time = now
         self.memory.record(physical, distance)
         trail = self.memory.features(physical, self.heading, distance)
-        return np.concatenate((np.asarray((math.sin(bearing), math.cos(bearing),
+        vector = np.concatenate((np.asarray((math.sin(bearing), math.cos(bearing),
             min(distance / 20., 1.), math.cos(self.heading), math.sin(self.heading),
             (self.speed - .3) / 1.7, velocity[0] / 2., velocity[1] / 2.,
             self.last_turn, self.last_move), dtype=np.float32), trail)).astype(np.float32)
+        if self.recovery_enabled:
+            self.recovery.record(physical, -self.heading, now, distance)
+            vector = np.concatenate((vector, self.recovery.features()))
+        return vector
 
     def plan(self, start, destination, now, evidence, *, physical=None):
         physical = start if physical is None else physical

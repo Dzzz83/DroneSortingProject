@@ -69,3 +69,82 @@ grammar, CLI help worked, and required ROS typecheck reported zero errors and
 warnings. Existing curriculum Unity compilation and 18,867 fixture assertions
 are reused from the unchanged curriculum sources. Full CPU training and Unity
 startup on the i9 remain unverified until this benchmark runs there.
+
+## Minimal v2 arena benchmark on the i9
+
+Published on `feat/milestone2` in `db91583`. The user will pull this revision
+and run the benchmark through Codex on the i9. Results are still pending.
+
+This replaces repeating the old four-phase benchmark for the migration decision.
+Pull `feat/milestone2` into a clean isolated checkout. Keep the existing CPU
+Python 3.10.12 environment, Unity 6000.6.0f1 license and the documented
+libcrypt compatibility directory/`LD_LIBRARY_PATH` from that laptop's setup.
+Do not run either curriculum experiment or modify their manifests.
+
+Run only **two 5,000-step CPU trials**, one arena then two. Both restore the
+same freshly generated 32-input network, critic and optimizer at step zero.
+No current checkpoint transfer is needed. The schedule is `loop_recovery_v2`,
+Stage 2, seed 22, 48-cell shared sensing and unchanged PPO batch/buffer settings.
+This measures total learner steps/s, not per-arena steps/s. Cold import belongs
+to phase wall time; use first-to-last summary timestamps for throughput.
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python -m unittest discover -b -s Training/ppo_avoidance/benchmark -p 'test_*.py'
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/benchmark/run_arena_scaling.py --output ROS1/build/cpu-v2-arena-benchmark-01
+```
+
+Specify `--unity ABSOLUTE_EDITOR` if needed. Output must be new and under
+`ROS1/build`. The helper makes an isolated Unity copy, forces CPU and disables
+CUDA visibility, checks RAM and port ownership, retains resource/log evidence,
+uses the existing memory guard and closes only its own child processes.
+It checks exact restoration and repeated export/action parity before the trials
+and after each one. A failed or interrupted phase stops the benchmark; preserve
+its evidence and investigate before retrying under a new output path.
+
+Read `summary.json`, `manifest.json` and each `*-launch/{run.json,resources.jsonl,
+trainer.log,unity.log}`. Report both total steps/s, actual saved steps, full wall
+time, available RAM/PSI, peak summed RSS and shutdown/restore results. Keep
+Unity allocation/import errors visible even if exits are normal. Do not claim
+policy acceptance, long-term stability or a matched GPU speedup. No full seeded
+evaluation is needed for this throughput-only decision.
+
+Choose two arenas only if its measured throughput improves meaningfully
+(proposed threshold: 10%) without memory pressure or failures. If the difference
+is under 10%, retain one arena; repeat only if contradictory logs or strong timing
+noise make the decision uncertain. Do not benchmark more arena counts yet.
+Arena count changes the training conditions; the future migrated experiment
+must record the selection rather than modifying the old experiment in place.
+
+Optional representative checkpoint check: supply both `--candidate DIRECTORY`
+(containing `checkpoint.pt`, `model.onnx`, `trainer.yaml`) and `--fixtures FILE`
+(matching recorded `action-fixtures.npz`). Both trials start from that same
+saved step and finish about 5,000 steps later; all outputs remain disposable
+benchmark candidates. This optional mode is not required for the initial i9 run.
+
+**Codex handoff on the i9:** read this section, inspect Git status and the prior
+CPU setup README, confirm CPU package versions/license, run the four benchmark
+controls, then the command above. Do not repeat the earlier scratch/resume/40
+long-timeout evaluation benchmark. Report results and recommend one or two
+arenas. Stop after the benchmark. Future curriculum migration needs the latest
+frozen candidate and evidence from the original laptop, an explicit environment
+migration record, strict restoration/action parity and the existing stage review
+boundary. Do not start Stage 3 as part of benchmarking or migration preparation.
+
+Local helper verification: four buffered benchmark controls passed. The required
+Noetic typecheck was attempted again but the container was stopped and Distrobox
+failed at `newuidmap`; no ROS production source changed for this helper. The
+actual i9 trials and throughput comparison have not run yet.
+
+## Reported i9 result and current selection
+
+The user supplied completed results from `db91583`: one arena measured
+67.17 total learner steps/s and two measured 103.12, a 53.5% gain. Full phase
+wall times were 231.33/86.12 s; peaks were 17.76/10.13 GiB summed RSS, with
+cold import only in the first phase. Available RAM minima were 12.91/17.96 GiB;
+sampled PSI was zero and no guard triggered. Both trainer/Editor pairs exited
+normally. Raw evidence remains on the i9; these figures were not rerun here.
+
+The user chose **one arena for the recovery control and matched treatments**.
+Do not repeat benchmarks or silently change arena count during resume. Use
+[the i9 control guide](i9-recovery-control.md) for the new workflow. Throughput
+results do not establish model quality or long-run trace overhead.

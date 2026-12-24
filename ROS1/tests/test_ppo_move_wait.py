@@ -47,6 +47,44 @@ class CandidatePlannerTests(unittest.TestCase):
     def plan(self, now, start=None, goal=None):
         return self.planner.plan(start or self.start, goal or self.goal, now, self.local.current)
 
+    def test_v2_requires_matching_network_and_uses_measured_pose(self):
+        settings = dict(SETTINGS, contract='shared_move_wait_v2')
+        with self.assertRaisesRegex(ValueError, '32-vector'):
+            MoveWaitPlanner(self.local, box(), settings, self.policy)
+        self.policy.vector_size = 32
+        self.planner = MoveWaitPlanner(self.local, box(), settings, self.policy)
+        self.plan(0.)
+        self.assertEqual(self.policy.inputs[-1][0].shape, (1, 32))
+        np.testing.assert_array_equal(self.policy.inputs[-1][0][0, 28:], np.zeros(4))
+        self.planner.plan((4.2, 4., 3.), self.goal, 1., self.local.current, physical=self.start)
+        self.assertEqual(self.policy.inputs[-1][0][0, 31], 0.)
+        history = self.planner.recovery
+        self.planner.pause()
+        self.assertIs(self.planner.recovery, history)
+        self.plan(2.)
+        self.assertAlmostEqual(float(self.policy.inputs[-1][0][0, 28]), 2 / 30, places=6)
+        self.plan(3., goal=(10., 4., 3.))
+        self.assertIsNot(self.planner.recovery, history)
+        self.assertEqual(len(self.planner.recovery.samples), 1)
+
+    def test_v2_worker_generation_keeps_recovery_on_same_trip_only(self):
+        from dataclasses import replace
+        from drone_sorting.control.planning_worker import PlanningEngine, PlanningRequest
+        self.policy.vector_size = 32
+        engine = PlanningEngine('ppo', dict(SETTINGS, contract='shared_move_wait_v2'), .6, 4000)
+        identity = ((self.local.session, self.local.reset_sequence), (self.local.loaded, self.local.boxes), self.goal)
+        request = PlanningRequest(1, identity, self.start, self.goal, self.goal, self.start,
+                                  1., 100., 1., self.local, box(), 0, False)
+        with patch('drone_sorting.mapping.ppo_move_wait.PilotPolicy', return_value=self.policy):
+            engine(request)
+            history = engine.planner.recovery
+            engine(replace(request, reactive_generation=1, plan_time=2., paused=True))
+            self.assertIs(engine.planner.recovery, history)
+            self.assertEqual(len(history.samples), 2)
+            engine(replace(request, reactive_generation=2, plan_time=3., goal=(10., 4., 3.)))
+            self.assertIsNot(engine.planner.recovery, history)
+            self.assertEqual(len(engine.planner.recovery.samples), 1)
+
     def test_repeated_waits_keep_deciding_past_old_stall_limit(self):
         for now in np.arange(0., 40., .1):
             self.assertEqual(self.plan(float(now)).reason, 'ppo_wait')

@@ -1,0 +1,61 @@
+{
+  "key_alias": true,
+  "material_value_loss_difference": true,
+  "optimizer_updates": 0,
+  "installed_trainer_modified": false,
+  "actor_inputs_unchanged": true,
+  "cases": [
+    {
+      "prediction": 0.1,
+      "old": 0.0,
+      "target": 2.0,
+      "aliased": {
+        "loss": 3.609999895095825,
+        "gradient": -3.799999952316284
+      },
+      "separate": {
+        "loss": 3.609999895095825,
+        "gradient": -3.799999952316284
+      }
+    },
+    {
+      "prediction": 1.5,
+      "old": 0.0,
+      "target": 2.0,
+      "aliased": {
+        "loss": 0.25,
+        "gradient": -1.0
+      },
+      "separate": {
+        "loss": 3.239999771118164,
+        "gradient": 0.0
+      }
+    },
+    {
+      "prediction": -1.0,
+      "old": 0.0,
+      "target": 2.0,
+      "aliased": {
+        "loss": 9.0,
+        "gradient": -6.0
+      },
+      "separate": {
+        "loss": 9.0,
+        "gradient": -6.0
+      }
+    },
+    {
+      "prediction": 2.5,
+      "old": 0.0,
+      "target": 2.0,
+      "aliased": {
+        "loss": 0.25,
+        "gradient": 1.0
+      },
+      "separate": {
+        "loss": 3.239999771118164,
+        "gradient": 0.0
+      }
+    }
+  ]
+}

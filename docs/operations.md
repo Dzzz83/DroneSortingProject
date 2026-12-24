@@ -459,7 +459,7 @@ does not establish a physical pause. Completed discarded proposals still count
 once. The movement owner wakes on useful feedback and retains periodic deadline
 checks; status stays capped at 50 Hz. `execution_metrics` reports queue/planning
 waits, callback lock wait and wall time from the most recent changed feedback to
-the next command. See [metric limits and worker ownership](architecture.md#planning-and-movement)
+the next command. See [metric limits and worker ownership](data-contracts.md#planning-and-movement)
 and [repair trials](verification.md#command-starvation-repair).
 
 For a recorded trial with `ros.log` and `observations.jsonl`, summarize the calls
@@ -630,7 +630,7 @@ attach competing movement scripts. Future rotating scripted movers must implemen
 
 The verified default is 48×48×24 (12 m). `DRONE_OCCUPANCY_SIDE=64` or `32` selects comparison coverage. All four startup modes
 receive the same version 2 snapshot. The default policy remains Round 6; the shared Move/Wait candidate requires
-an explicit contract and model selection below. The [transport contract](architecture.md#occupancy-transport) defines
+an explicit contract and model selection below. The [transport contract](data-contracts.md#occupancy-transport) defines
 coordinates, overlap selection, unknown velocity and the five unscaled channels.
 
 Run the batch Editor method `SharedSensingVerification.Run` on a closed/isolated
@@ -684,7 +684,7 @@ environment and a fresh run ID with `--pilot cnn --shared-grid 48 --arenas 1
 non-reactive human/forklift proxies, including crossings, turns, head-on traffic,
 overtaking, blockages and mixed encounters. Evaluation `eval_seed` resets the
 layout/traffic sequence; seed 0 keeps training variation. See the
-[episode and reward contract](architecture.md#planning-and-movement).
+[episode and reward contract](data-contracts.md#planning-and-movement).
 The 300-second simulation timeout includes waits. Branch changes add a
 representative 80 ms stationary delay; actual warehouse feedback timing varies.
 This checkpoint establishes behavior, not a trained policy's success rate.
@@ -741,15 +741,121 @@ approved path or hit a waiting drone; predictive safety remains deferred.
 
 ## Curriculum training
 
-**Original experiment paused by user at 500,085 steps after retention regression.**
-The separate `cp5-reward-v1-20261221-01` two-chunk experiment was subsequently
-authorized and launched. Inspect the latest [handoff snapshot](HANDOFF.md) and
-live state before taking action; do not start a duplicate or resume the original.
-See the [handoff](HANDOFF.md) and
-[diagnosis](DEBUG.md). A plain resume of the original runner state trains the next chunk before evaluation;
-it does not continue interrupted evaluation episodes. The independent i9
-benchmark is still running per user report; do not interrupt or duplicate it.
-Commands below describe capabilities, not authorization to restart this run.
+**No active training.** Keep the original run paused at 500,085 steps.
+The revised `cp5-reward-v1-20261221-01` run completed at 500,067 and stopped
+at `review_required` before Stage 3. See [results](verification.md#cp5-reward-results)
+and [handoff](HANDOFF.md). Neither run should be resumed. The commands below
+describe the separate 28-value workflows. Use the opt-in v2 preparation below
+for the [32-value experiment](PLAN.md#preflight) with both review stops.
+
+### Recovery control on the i9
+
+Use the [one-arena control guide](i9-recovery-control.md) for the verified
+Stage 1 import, separate transfer bundle, CPU source staging, trace checks,
+reserved seeds, budgets and exact launch commands. The ordinary v2 preparation
+below starts random weights and does not replace that import workflow. Do not
+resume the preserved 400,069 run or modify installed dependencies.
+
+### PPO learning traces
+
+For a new single-arena v2 investigation, stage an isolated copy **before**
+preparing the experiment. Run from the repository root. Choose a new
+directory each time. This command copies Unity and the runner, installs
+the logging hooks in those copies and starts no learner or Editor.
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/diagnostics/stage.py ROS1/build/trace-v2
+```
+
+Prepare with the staged runner and use the same runner and project on
+**every** later authorized resume.
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python ROS1/build/trace-v2/Training/ppo_avoidance/run_curriculum.py --project ROS1/build/trace-v2/project --output ROS1/build/curriculum-results/NEW_TRACED_EXPERIMENT --prepare-recovery --preflight-evidence READINESS_JSON
+```
+
+Keep the bundle in place. It
+references the repository ROS package. Use a new experiment output and
+the usual readiness evidence and review stops. Only the staged trainer
+enables these logs. Do not apply it to an existing experiment.
+
+Training and curriculum evaluation both write `decisions.csv` in their launch
+directory. Each `attempt-*/train*` directory has its own zero-based learning row IDs.
+Join within that directory, including on retries.
+
+| Evidence | Meaning |
+| --- | --- |
+| `decisions.csv` | One Unity action per data row. Episode seed, actual stage including rehearsal, layout, arena/episode/decision IDs, start/goal positions, speed, applied turn, Move/Wait, displacement, end position (Unity X/Z metres), remaining route metres, elapsed seconds, rejected ticks, five reward components and terminal outcome. |
+| `learning/initial.pt` | Actor and critic weights at the first processed trajectory, before this launch's updates. On resume these are restored weights. |
+| `learning/rollout-*.npz` | Ordered CSV row IDs, trainer step at segment end, original grid and vector, final next observation, raw sampled actions and log probabilities, masks, done flags, trainer reward, critic predictions, bootstrap value, raw advantages and return targets. |
+| `learning/update-*.npz` | One optimizer minibatch in execution order. Rows repeat across epochs. Includes normalized advantages, value loss inputs, optimizer statistics, critic values, raw turn mean and standard deviation, Move probability and sampled action log probabilities before and after the update. |
+| `learning/complete.json` | Counts after normal trainer return. Missing on incomplete logging. Ignore unfinished `.partial` files. Unity can run ahead of processed trajectories, and some buffered rows may never enter a minibatch. |
+
+Use `numpy.load(..., allow_pickle=False)`. Log probability columns are
+steering log density and branch log probability. Applied turn is the raw
+sample clipped to ±3 and divided by three, with +1 meaning 12° clockwise.
+The trainer checks Unity turn, branch, terminal flag and reward sum before
+recording each segment. Component deltas have float rounding. Use the
+trainer reward for exact advantage calculations. In the pinned ML-Agents
+version the buffer keys for old values and targets coincide. Use rollout
+`value` for the original prediction. The update file preserves both actual
+loss inputs. Changes reflect the whole minibatch, not an individual row.
+
+Allow extra disk and wall time for compressed grids and two additional
+forward passes per minibatch. Production overhead is unmeasured. Run the
+CPU fixtures without learning with
+`ROS1/build/ppo-pilot-venv/bin/python -B -m unittest discover -b -s Training/ppo_avoidance/diagnostics`.
+
+### Recovery preflight (v2)
+
+Use a fresh isolated Unity copy and the pinned pilot environment. Do not use
+one of the two preserved experiment projects. Preparation freezes source hashes,
+package versions, trainer config, contract, loop thresholds, stage budgets,
+seeds and the readiness report. It creates no weights and launches no learner:
+
+```bash
+ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/run_curriculum.py --project FRESH_ISOLATED_PROJECT --output ROS1/build/curriculum-results/NEW_RECOVERY_EXPERIMENT --prepare-recovery --preflight-evidence READINESS_JSON
+```
+
+The report must contain `contract`, `loop` and boolean `ready`, matching
+`RECOVERY_CONTRACT` and `LOOP_SETTINGS` in `curriculum.py`. The prepared
+`cp5-loop-v2-20261222-01` is `preflight_blocked` because configured Noetic
+verification initially could not run. `--resume` refuses a blocked report.
+After the user started the container, all configured checks passed. The new
+`cp5-loop-v2-20261222-02` is `prepared` at step 0 using
+`ROS1/build/cp5-preflight-20261222/readiness-noetic.json`. Both were prepared without experiment weights; the user has since authorized
+Stage 1 learning in `-02`. Preserve the blocked manifest as historical evidence.
+Do not start training without separate authorization.
+
+A ready new run starts random weights only on an authorized `--resume`.
+Stage 1 uses seeds 18–20 at targets 100k/200k/300k and stops at the first pass
+or the cap with `review_required`. Normal resume cannot cross that stop.
+After reviewing a passing candidate, `--resume --approve-stage2 CHECKPOINT`
+records a decision tied to its checkpoint/model/manifest hashes and prepares
+Stage 2 **without training**. A subsequent authorized resume uses seeds 21/22,
+two additional 100k targets and 20% earlier-stage rehearsal. Both stages are
+evaluated after both chunks; the runner stops for review regardless of outcome.
+There is no Stage 3 transition in this profile.
+
+Retries retain their chunk seed and original target. Pending evaluation resumes
+before learning; completed sets are validated/reused and incomplete sets rerun
+under new `-retry-N` paths. Every chunk retains checkpoint, optimizer, step,
+ONNX, traces and paired reports. Strict restore/action parity runs before
+resuming saved weights and after evaluation. Changed manifests/sources,
+missing evidence or incompatible model shapes stop execution. The launcher
+checks available RAM, port/project ownership and records process creation times;
+its existing sustained memory-pressure guard remains enabled.
+
+`headless.py --contract shared_move_wait_v2 --reward-schedule loop_recovery_v2`
+requires `--pilot cnn --shared-grid 48 --dynamic`. The defaults remain v1 and
+baseline. For inference-only controls use `scenario-check` or `probe`; for
+Edit-mode fixtures use `RecoveryVerification.Run` with `RECOVERY_OUTPUT` and
+optional recorded-action `RECOVERY_INPUT`. `check_recovery.py FIXTURES OUTPUT`
+compares Unity/ROS features and reports trigger counts. `preflight_model.py`
+creates only untrained step-zero export fixtures. See
+[executed checks](verification.md#cp5-recovery-preflight).
+
+### Existing 28-value runner profiles
 
 Checkpoint 5 uses the same pinned Python/Unity environment and isolated-project
 procedure above. `run_curriculum.py` starts from random weights in a new
@@ -770,10 +876,10 @@ revised sources and a new output directory:
 ROS1/build/ppo-pilot-venv/bin/python Training/ppo_avoidance/run_curriculum.py --project ISOLATED_PROJECT --output ROS1/build/curriculum-results/NEW_REWARD_EXPERIMENT --start-from-checkpoint ROS1/build/curriculum-results/cp5-20261221-01/attempt-003-stage-1/checkpoint.pt
 ```
 
-After separate training authorization, resume **the new experiment**, never the
-original paused run. This mode fixes Stage 2, training seeds 21 and 22, targets
+For a separately authorized reproduction, only the prepared output receives
+`--resume`. This mode fixes Stage 2, training seeds 21 and 22, targets
 400,056 and 500,056, and the `stage2_reward_v1` schedule from the
-[reward table](PLAN.md#stage-2-reward-experiment). It evaluates stages 1 and 2
+[recorded schedule](verification.md#cp5-reward-results). It evaluates stages 1 and 2
 with seeds 101/102 after each chunk even if the first passes, retains both
 candidates and stops at `review_required`. Actual steps may overshoot a target
 by less than one 512-step buffer. A missing checkpoint or an integrity/tool
@@ -799,8 +905,8 @@ each launch records its actual seed. Evaluation uses fixed seeds 101 and 102,
 with the same formula, and pins the requested stage without rehearsal. These
 reused evaluation sets are development benchmarks, not held-out estimates.
 
-The runner trains in 100,000-step chunks by default. Stage budgets and success
-targets are frozen in `curriculum.py` from the [plan](PLAN.md#ppo-5). After each
+The original runner trains in 100,000-step chunks by default. Its budgets and
+targets are frozen in `curriculum.py`. The v2 review stops are separate. After each
 chunk it saves a separate checkpoint/export and runs two consecutive evaluations
 of 100 episodes on the current stage **and every earlier stage**. Each set must
 meet its stage's target with zero contact. Only then may training advance.

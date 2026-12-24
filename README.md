@@ -37,7 +37,7 @@ They are not camera/LiDAR measurements. The rolling grid is 12 × 12 × 6 m,
 with 0.25 m cells (48 × 48 × 24), requested at 10 Hz. Version 2 snapshots
 also carry instantaneous collider velocity for all four planners. Checkpoint 3
 selected 12 m after 16 m trials failed the starvation gate; `DRONE_OCCUPANCY_SIDE=64`
-or `32` remains available for comparison. See the [sensing contract](docs/architecture.md#occupancy-transport)
+or `32` remains available for comparison. See the [sensing contract](docs/data-contracts.md#occupancy-transport)
 and [scene mover setup](docs/operations.md#shared-sensing-and-scene-movers).
 ROS retains last-seen occupancy for search; immediate motion requires fresh free-space coverage of the
 whole loaded stopping sweep. Vehicle orientation stays fixed during travel.
@@ -46,13 +46,22 @@ and current loaded clearance. Its 0.25 m probe increment remains the lateral
 bypass step, so opening detection still uses short decisions. All four modes use
 the same movement publisher and fresh loaded clearance checks.
 
-Checkpoint 5 adds [staged curriculum training](docs/operations.md#curriculum-training)
-with seeded outcome gates and checkpoint/export records. The current run is
-paused after retention regression; see [handoff](docs/HANDOFF.md). Round 6
-remains deployed. The
-[revised reward experiment](docs/PLAN.md#stage-2-reward-experiment) has an explicit
-checkpoint import that prepares a separate run without training; its two Stage 2
-chunks require a later authorized resume and stop for review before Stage 3.
+[Checkpoint 5](docs/PLAN.md#ppo-5) remains open. The revised reward run
+finished at 500,067 steps. Stage 1 passed both seeds, but Stage 2 scored
+95/100 and 89/100 against a 95/100 target on each. The runner stopped for
+review before Stage 3. See the [results](docs/verification.md#cp5-reward-results)
+and [loop diagnosis](docs/DEBUG.md). The separate 32-value preflight is
+implemented and [verified](docs/verification.md#cp5-recovery-preflight), including
+configured Noetic checks. Its [prepare-only command](docs/operations.md#recovery-preflight-v2)
+creates no weights. The v2 run stopped for review at 400,069: Stage 1 retained 100/100 on both
+seeds; Stage 2 scored 95/93 and failed. No Stage 3 is authorized;
+see [handoff](docs/HANDOFF.md) for its review boundary. Round 6 remains deployed.
+
+The next recovery comparison will run on the i9 with **one arena**, using a
+fresh traced control fork of the passing Stage 1 parent. See the
+[i9 transfer and launch guide](docs/i9-recovery-control.md). The verified checkpoint/evidence
+bundle is available through Git LFS under `artifacts/ppo/`; preparation starts no
+learner. Stage 3 remains blocked pending the recovery review.
 
 ## Setup and commands
 
@@ -184,8 +193,8 @@ do not implement the scoped contact permissions required for visual pickup/place
 
 ## Further documentation
 
-[Operations](docs/operations.md) · [Architecture](docs/architecture.md) ·
-[Project context](docs/project_context.md) · [Mission plan](docs/PLAN.md) ·
+[Operations](docs/operations.md) · [Architecture](docs/ARCHITECTURE.md) ·
+[Mission plan](docs/PLAN.md) ·
 [Cleanup plan](docs/CLEANUP_PLAN.md) · [Handoff](docs/HANDOFF.md) ·
 [Setup/troubleshooting](docs/setup-and-troubleshooting.md) ·
 [A* and D* Lite explained](docs/astar-and-dstar-lite.md)
@@ -242,7 +251,7 @@ checking the existing route and wakes on useful feedback to refill promptly;
 status remains capped at 50 Hz. Safety budgets and STOP/restart rules are unchanged.
 Refill pieces shorten to the remaining queue allowance so coordinate rounding
 does not withhold an otherwise valid continuation at the 0.24 m boundary.
-See [planning and movement](docs/architecture.md#planning-and-movement) and the
+See [planning and movement](docs/data-contracts.md#planning-and-movement) and the
 [starvation repair verification](docs/verification.md#command-starvation-repair).
 Use matching ROS and Unity sources. Older executors report
 `constant_chain_unavailable` in ROS and cannot start the current workflow.
@@ -290,9 +299,13 @@ training with elapsed-time rewards. Round 6 remains the default. See
 for opt-in commands and [Checkpoint 4 evidence](docs/verification.md#ppo-dynamic-movewait-checkpoint-4).
 No candidate policy-quality or predictive-safety claim follows from these controls.
 
+For the next v2 investigation, [stage the traced runner](docs/operations.md#ppo-learning-traces)
+before preparation. It records Unity rewards and PPO decisions through each
+optimizer update in a separate copy. Existing runners keep their original logging.
+
 The [PPO refactor record](docs/verification.md#ppo-refactor-checkpoint-1)
 documents the Round 6 baseline, seeded replay and loaded smoke checks.
-See [planner architecture](docs/architecture.md)
+See [planner architecture](docs/ARCHITECTURE.md)
 for policy encoding, navigation state and training responsibilities.
 
 CPU-only machine comparison: see the independent [PPO CPU benchmark](docs/cpu-benchmark.md).

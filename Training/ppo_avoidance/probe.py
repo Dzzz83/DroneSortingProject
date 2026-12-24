@@ -1,6 +1,7 @@
 """Capture real Unity pilot tensors, hybrid decisions and warmed CPU latency."""
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -40,8 +41,12 @@ def main():
                 vector = values[2][0]
                 grid = values.get(4)
                 if grid is not None:
-                    assert grid.shape[1:] == (5, 64, 64), grid.shape
-                    assert grid[0, 2, 0, 0] == -.5 and grid[0, 3, 0, 0] == .75
+                    side = int(os.environ.get('PPO_SHARED_GRID', '64'))
+                    assert grid.shape[1:] == (5, side, side), grid.shape
+                    if 'PPO_SHARED_GRID' not in os.environ:
+                        assert grid[0, 2, 0, 0] == -.5 and grid[0, 3, 0, 0] == .75
+                    expected = 32 if os.environ.get('PPO_CONTRACT') == 'shared_move_wait_v2' else 28
+                    assert vector.shape == (expected,), vector.shape
                 samples.append(dict(vector=vector.tolist(),
                     grid=[] if grid is None else grid[0].reshape(-1).tolist(),
                     turn=float(actions.continuous[0, 0]), move=int(actions.discrete[0, 0])))
@@ -57,6 +62,12 @@ def main():
         start = time.perf_counter()
         policy(observations)
         timings.append((time.perf_counter() - start) * 1000)
+    arrays = {'obs_' + str(i): np.asarray([sample['grid'] for sample in samples], np.float32).reshape(-1, 5, side, side)
+              if obs.ndim == 4 else np.asarray([sample['vector'] for sample in samples], np.float32)
+              for i, obs in enumerate(observations)}
+    np.savez_compressed(args.output.with_suffix('.npz'), **arrays,
+                        turns=np.asarray([[sample['turn']] for sample in samples], np.float32),
+                        moves=np.asarray([[sample['move']] for sample in samples], np.int32))
     args.output.write_text(json.dumps(dict(samples=samples), separators=(',', ':')) + '\n')
     args.output.with_suffix('.metrics.json').write_text(json.dumps(dict(
         samples=len(samples), observation_shapes=[list(a.shape) for a in observations],
