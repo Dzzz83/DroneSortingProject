@@ -14,6 +14,7 @@ class DashboardObserver:
         for topic, callback in (
             (topics.TELEMETRY, lambda data: metrics.accept(Telemetry.decode(data))),
             (topics.PICKUP_TRIAL_STATUS, lambda data: metrics.accept_workflow(decode_object(data))),
+            (topics.NAVIGATION_DIAGNOSTICS, lambda data: metrics.accept_inspection(decode_object(data))),
             (topics.NAVIGATION_STATUS, self.receive_navigation),
             (topics.COURSE_OBSERVATIONS, lambda data: metrics.accept_course(decode_object(data))),
         ):

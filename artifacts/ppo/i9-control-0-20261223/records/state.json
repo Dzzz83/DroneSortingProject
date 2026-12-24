@@ -1,0 +1,107 @@
+{
+  "stage": 2,
+  "stage_start_step": 200019,
+  "step": 400030,
+  "status": "review_required",
+  "completed_chunks": [
+    {
+      "directory": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-000-stage-2",
+      "target": 300019,
+      "training_seed": 21,
+      "evaluations": {
+        "eval-stage-1-seed-101": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-000-stage-2/eval-stage-1-seed-101",
+        "eval-stage-1-seed-102": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-000-stage-2/eval-stage-1-seed-102",
+        "eval-stage-2-seed-101": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-000-stage-2/eval-stage-2-seed-101",
+        "eval-stage-2-seed-102": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-000-stage-2/eval-stage-2-seed-102"
+      },
+      "frozen": true,
+      "step": 300034,
+      "checkpoint_sha256": "63b6a2d5fb5f38f29e2a5986f5cc5d9d3d53651026e0f3d4fd3d2faaa36b13bf",
+      "model_sha256": "e17486fc1787a832af9e4b60163705f05323a344f291d4ebafeab4acd9285ea8",
+      "evidence_sha256": {
+        "eval-stage-1-seed-101": {
+          "evaluation.json": "33990dda19fbb2688a64e8af4c40bb7e1a10358712a1f2eae7aa8ce3536eb3a7",
+          "action-fixtures.npz": "c424817ce10ea8f9c77b4f5fb1ebf34f7df3a618c8bd29db5d449d1919a2485f",
+          "actions.jsonl": "db02f96dbbe218bf1b13dfb79d819e22d941f72d95a975cc1b13d54483a1d520"
+        },
+        "eval-stage-1-seed-102": {
+          "evaluation.json": "923507f1a1850a3bbdd331b473c3d9073995193831f10b1f7699cfb647c9fc6f",
+          "action-fixtures.npz": "879e3703cd0e86815765fd2f691835c370bb3e1cf740ddb439a0e20516c544b7",
+          "actions.jsonl": "0717a4213ef5d48a7ca835b816edfccf14f1fedf38b243cf8cbc4eb3a6ad0f0d"
+        },
+        "eval-stage-2-seed-101": {
+          "evaluation.json": "5332b70f82dba0a6558c54d96835ca1a11167c57e872cde88cbba6c894bd6d49",
+          "action-fixtures.npz": "56450b2003650703b37ad4575147b29da538e93c85c6877bc49b617765b1b3d2",
+          "actions.jsonl": "6cdb8d1b7c1cdc3fe22dc53e1b34a458023f7f5948a8120f1058bf1b4f053e5f"
+        },
+        "eval-stage-2-seed-102": {
+          "evaluation.json": "e2802edf15a65de5d109dc6183113f1923d0ddced0126aca2cdaf9e36bfabb2e",
+          "action-fixtures.npz": "125c1ac1c1a7bfad1a51f4ce633f240e0516fc1b0227595390eb988c8f12ed9f",
+          "actions.jsonl": "6b732e7eda5f2407195ee45f09f74da6f3b4cdb7f3b4b3976523ce92f70ee695"
+        }
+      },
+      "stages_passed": [
+        true,
+        false
+      ],
+      "accepted": false,
+      "stage": 2,
+      "parity": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-000-stage-2/export-check"
+    },
+    {
+      "directory": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-001-stage-2",
+      "target": 400019,
+      "training_seed": 22,
+      "evaluations": {
+        "eval-stage-1-seed-101": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-001-stage-2/eval-stage-1-seed-101",
+        "eval-stage-1-seed-102": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-001-stage-2/eval-stage-1-seed-102",
+        "eval-stage-2-seed-101": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-001-stage-2/eval-stage-2-seed-101",
+        "eval-stage-2-seed-102": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-001-stage-2/eval-stage-2-seed-102"
+      },
+      "frozen": true,
+      "step": 400030,
+      "checkpoint_sha256": "69b18f6fec0f3cc8a24abaf1def3bde4888c211f0de119cc756f1716a616e6b2",
+      "model_sha256": "95ffd82c4a2682035b7049625b2d676127ee9a0e75a7e4163aa5dbf30b04a84b",
+      "evidence_sha256": {
+        "eval-stage-1-seed-101": {
+          "evaluation.json": "b6dfe82391a16b87cdaa4dd7333a90ee335c26e2327a092a1e1dc1893b58c41f",
+          "action-fixtures.npz": "40670e3c189a1ae5fb25cc97dfc945a2316bb5f90fab8f1900b7507f20533b01",
+          "actions.jsonl": "a8d6b70eea4678b56894b0bdc2a96927742f7baaa19b12ac67c5dad746a1c534"
+        },
+        "eval-stage-1-seed-102": {
+          "evaluation.json": "13ee54969394db545a3c778188a205b39809c2d7117835c829376f29deac7c57",
+          "action-fixtures.npz": "6c5201b696d25b42a94ea506d4e0925700d3fdaebc8797ad7aedbee30a195dbe",
+          "actions.jsonl": "200f1561a40c96a8dd494faddfc3d91758a9bee743d9f5399e5f8f969300c883"
+        },
+        "eval-stage-2-seed-101": {
+          "evaluation.json": "21da8ae144036a6b8e506f95f805de3c0637f2b2e199df4fe3b45e72ad1e37f7",
+          "action-fixtures.npz": "0a97f63b2a0b20436e054d2dcda05f38ef5d26d6740a34b39dffe7be442f040a",
+          "actions.jsonl": "61c90ae6ec73deac8911f73e1e5e4b7483a8b24bf9351785287ffe10341005e2"
+        },
+        "eval-stage-2-seed-102": {
+          "evaluation.json": "e285a13939d08318dfda41d4635ca5f5359f3c127eeae9d4280f234a368b1f43",
+          "action-fixtures.npz": "b196d46bed1ad96e78e40b6ac7a2fd884afa27eaecb336d2923c40794510c48f",
+          "actions.jsonl": "e99b4de4ada131300fa696db62d3c4a5b14a4b11e5e648dc3ed3b537b3529f0e"
+        }
+      },
+      "stages_passed": [
+        true,
+        false
+      ],
+      "accepted": false,
+      "stage": 2,
+      "parity": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/attempt-001-stage-2/export-check"
+    }
+  ],
+  "pending": null,
+  "stage_decision": {
+    "stage": 1,
+    "selected": "/home/dzzz83/.codex/worktrees/cpu-benchmark/DroneSortingProject/ROS1/build/recovery-campaign/control-0-cpu-load-02/parent/checkpoint.pt",
+    "step": 200019,
+    "checkpoint_sha256": "c768c1585886e01c268673f3a89a020d73180fe1f2b79a08cf8e8f02e10d3292",
+    "model_sha256": "9413404a4b90e10d73ec013a9384a1b4f43f8c33c984ff3542ead072bf963e53",
+    "manifest_sha256": "2407456866d7312d0644506154f289802b536c2da162575a5f718a0fcb3c40ec"
+  },
+  "evaluated_stage": 2,
+  "seed": 102
+}

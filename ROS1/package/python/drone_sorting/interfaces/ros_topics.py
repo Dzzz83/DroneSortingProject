@@ -30,6 +30,7 @@ COURSE_OBSERVATIONS = "/drone/course/observations"
 
 COURSE_RESET = "/drone/course/reset"
 # ROS-only navigation coordinator status; Unity does not consume it.
+NAVIGATION_DIAGNOSTICS = "/drone/navigation/diagnostics"
 NAVIGATION_STATUS = "/drone/navigation/status"
 
 # Ordered, expiring occupancy-approved movement segments (std_msgs/String JSON).

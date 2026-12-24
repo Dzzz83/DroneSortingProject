@@ -10,6 +10,31 @@ from typing import Any, Dict, Optional
 from drone_sorting.dashboard.telemetry import Telemetry, integer, number, text, vector
 
 
+def planner_statistics(stats):
+    """Accept shared grid diagnostics and the earlier D* Lite statistics."""
+    if not isinstance(stats, dict):
+        raise ValueError("Invalid planner statistics")
+    values: Dict[str, Any] = dict(expanded=integer(stats["expanded"]))
+    if "call" in stats:
+        values["call"] = integer(stats["call"])
+        values["smoothing_seconds"] = number(stats["smoothing_seconds"])
+    if "call" not in stats or "changed_edges" in stats:
+        values["changed_edges"] = integer(stats["changed_edges"])
+        values["synchronization_seconds"] = number(stats["synchronization_seconds"])
+        values["repair_seconds"] = number(stats["repair_seconds"])
+    if any(value < 0 for value in values.values()):
+        raise ValueError("Negative planner statistics")
+    if "changed_edges" in values:
+        reason = stats.get("reset_reason")
+        values["reset_reason"] = text(reason) if reason is not None else None
+    if "call" in values:
+        for key in ("raw_path", "smoothed_path"):
+            if not isinstance(stats[key], list):
+                raise ValueError("Invalid grid path")
+            values[key] = [vector(point) for point in stats[key]]
+    return values
+
+
 class FlightMetrics:
     def __init__(self, course, *, maximum_speed=10.0, clock=time.monotonic, utc_clock=time.time):
         self.course = course
@@ -43,6 +68,8 @@ class FlightMetrics:
         self.workflow: Optional[Dict[str, Any]] = None
         self.workflow_received = None
         self.course_observation: Optional[Dict[str, Any]] = None
+        self.inspection = None
+        self.last_hold = None
         self.diagnostic = None
         self.diagnostic_received = None
         self.recent_motion = deque(maxlen=12)
@@ -136,6 +163,9 @@ class FlightMetrics:
             avoidance_mode = run.get("avoidance_mode")
             if avoidance_mode not in (None, "depth", "heuristic", "none", "occupancy"):
                 raise ValueError("Invalid avoidance mode")
+            algorithm = payload.get("algorithm")
+            if algorithm not in ("astar", "dstar_lite", "heuristic", "ppo"):
+                algorithm = None
             durations = {}
             for field in ("elapsed_wall_s", "navigation_elapsed_wall_s"):
                 durations[field] = None if run.get(field) is None else number(run[field])
@@ -163,7 +193,7 @@ class FlightMetrics:
             # Commit only validated fields; malformed input must leave the last state intact.
             self.workflow = dict(
                 schema_version=1, workflow=run["workflow"], producer_session_id=producer,
-                avoidance_mode=avoidance_mode,
+                avoidance_mode=avoidance_mode, algorithm=algorithm,
                 unity_session_id=identity[0], reset_sequence=identity[1], stage=stage,
                 destination=destination, stamp=stamp, reason=reason, phase=phase,
                 started_stamp_utc_s=started_stamp, terminal=run["terminal"],
@@ -172,6 +202,9 @@ class FlightMetrics:
             if (started_stamp is not None and self.collection_started_stamp is not None
                     and self.collection_started_stamp-started_stamp > .5):
                 self.partial = True
+            if run["terminal"]:
+                self.workflow["final_distance_m"] = self.distance
+                self.workflow["distance_partial"] = self.partial
             self._record_delivery_confirmation()
             return True
 
@@ -202,6 +235,27 @@ class FlightMetrics:
                 and not physical["package_attached"] and not physical["collision_observed"]):
             workflow["delivery_confirmed"] = True
 
+    def accept_inspection(self, payload):
+        with self.lock:
+            if (text(payload['session']), integer(payload['reset_sequence'])) != self.identity:
+                return
+            stamp = number(payload['stamp'])
+            if not 0 <= self.utc_clock() - stamp <= 1.5:
+                return
+            if 'ppo' in payload:
+                travel = payload['ppo']['clearance_m']
+                if not isinstance(travel, list) or len(travel) != 16 or any(
+                        not 0 <= number(value) <= 2 for value in travel):
+                    raise ValueError('Invalid PPO travel inputs')
+            if self.inspection is None or stamp > self.inspection['stamp']:
+                self.inspection = payload
+
+    def latest_inspection(self) -> Optional[Dict[str, Any]]:
+        with self.lock:
+            if self.inspection and 0 <= self.utc_clock() - self.inspection['stamp'] <= 1.5:
+                return dict(self.inspection, last_hold=self.last_hold)
+            return None
+
     def accept_diagnostic(self, payload):
         with self.lock:
             if self.identity is None or integer(payload.get("reset_sequence")) != self.identity[1]:
@@ -214,19 +268,16 @@ class FlightMetrics:
             if reason is not None:
                 text(reason)
             diagnostic: Dict[str, Any] = dict(state=state, reason=reason)
+            if payload.get("run", {}).get("unity_session_id", self.identity[0]) != self.identity[0]:
+                return
+            if "planning_metrics" in payload:
+                diagnostic["planning_total_s"] = number(payload["planning_metrics"]["total_seconds"])
+                diagnostic["speed_limit"] = number(payload["speed_ceiling"])
             stats = payload.get("planner_stats")
             if stats is not None:
-                if not isinstance(stats, dict):
-                    raise ValueError("Invalid planner statistics")
-                counters = {key: integer(stats[key]) for key in ("expanded", "changed_edges")}
-                durations = {key: number(stats[key]) for key in
-                             ("synchronization_seconds", "repair_seconds")}
-                if any(value < 0 for value in (*counters.values(), *durations.values())):
-                    raise ValueError("Negative planner statistics")
-                reset_reason = stats.get("reset_reason")
-                if reset_reason is not None:
-                    reset_reason = text(reset_reason)
-                diagnostic["planner_stats"] = dict(counters, **durations, reset_reason=reset_reason)
+                diagnostic["planner_stats"] = planner_statistics(stats)
+            if reason and reason not in ('MOVING', 'waiting_for_queue', 'ARRIVED', 'awaiting_confirmed_stop'):
+                self.last_hold = dict(reason=reason, stamp=stamp)
             self.diagnostic = diagnostic
             self.diagnostic_received = self.clock()
 
@@ -244,8 +295,15 @@ class FlightMetrics:
                         if workflow.get(key) is not None and (key != "navigation_elapsed_wall_s" or workflow["stage"] != "DROPOFF"):
                             workflow[key] += now-self.workflow_received
             physical = self.course_observation
+            # Package evidence has its own clock. Position updates cannot keep it fresh.
+            if physical and (stale or now-physical["received"] > .5
+                             or abs(self.utc_clock()-physical["stamp_utc_s"]) > .5):
+                physical = None
             destination = workflow.get("destination") if workflow else None
-            return dict(schema_version=1, service_id=self.service_id, trial=self.identity,
+            inspection = self.latest_inspection() if not stale else None
+            policy = inspection.get("ppo") if inspection else None
+            return dict(ppo_forward_m=policy["clearance_m"][0] if policy else None,
+                        schema_version=1, service_id=self.service_id, trial=self.identity,
                         layout_id=self.sample.layout_id if self.sample else None,
                         layout_revision=self.sample.layout_revision if self.sample else None,
                         position=self.sample.position if self.sample else None,

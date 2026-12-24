@@ -1,6 +1,7 @@
 """Unity execution protocol decisions with explicit clocks and no ROS transport."""
 
 import json
+import math
 import unittest
 
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
@@ -15,7 +16,7 @@ class TrajectoryExecutionTests(unittest.TestCase):
 
     def report(self, command_number, now=100, **overrides):
         status = dict(reset_sequence=1, sequence=command_number, stopped=True,
-                      stamp_ms=now * 1000, position=dict(x=.03, y=0, z=3))
+                      stamp_ms=now * 1000, queued_segments=0, position=dict(x=.03, y=0, z=3))
         status.update(overrides)
         self.execution.receive_status(json.dumps(status), now)
 
@@ -49,7 +50,7 @@ class TrajectoryExecutionTests(unittest.TestCase):
         execution.check_readiness(1, 100)
         approval = PathApproval(100, 100, 1)
         with self.assertRaises(InsufficientTrajectoryTime):
-            execution.prepare_movement((.03, 0, 3), (-.015, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
+            execution.prepare_movement((.03, 0, 3), (-.09, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
         execution.prepare_movement((.03, 0, 3), (.03, 0, 3), (.04, 0, 3), 1, 100, approval, axial=True)
         for end in ((.03, 0, 3), (.04, .01, 3), (.05, .01, 3)):
             with self.assertRaises(ValueError):
@@ -128,6 +129,20 @@ class TrajectoryExecutionTests(unittest.TestCase):
         with self.assertRaises(InsufficientTrajectoryTime):
             self.execution.prepare_movement(
                 (.1, 0, 3), (0, 0, 3), (.15, 0, 3), 1, 100.2, PathApproval(100, 100, 1))
+
+    def test_available_lead_uses_recorded_float32_pose_and_all_bends(self):
+        physical = (44.312904357910156, 109.88540649414062, 2.8)
+        bend = (44.35307430020944, 109.95459106511065, 2.8)
+        tip = (44.39324519900196, 110.02377414750947, 2.8)
+        self.execution.status = dict(sequence=1205, queued_segments=2)
+        self.execution.steering_queue = [(1204, bend, 100.2), (1205, tip, 100.2)]
+        available = self.execution.available_lead(physical, tip)
+        self.assertLess(available, .08)
+        self.assertGreater(available, .07999)
+        self.assertAlmostEqual(available + math.dist(physical, bend) + math.dist(bend, tip), .24)
+        # A folded queue cannot use the shorter direct distance to its tip.
+        self.execution.steering_queue[0] = (1204, (44.5, 110., 2.8), 100.2)
+        self.assertEqual(self.execution.available_lead(physical, tip), 0.)
 
     def test_approval_from_previous_run_cannot_reset_execution_backwards(self):
         self.execution.reset(2)

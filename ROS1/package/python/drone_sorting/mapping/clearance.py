@@ -6,7 +6,8 @@ from drone_sorting.mapping.occupancy import EvidenceGrid
 
 
 class ObservedClearance:
-    def __init__(self, local_map, envelope, evidence, *, reserved=()):
+    def __init__(self, local_map, envelope, evidence, *, reserved=(),
+                 focus=None, margin_m=None):
         self.resolution = local_map.settings.resolution
         self.envelope = envelope
         self.bounds = local_map.bounds
@@ -14,15 +15,32 @@ class ObservedClearance:
         if self.bounds is None:
             self.prefix = None
             return
+        if isinstance(evidence, EvidenceGrid) and evidence.bounds != self.bounds:
+            raise ValueError('Clearance grid bounds must match the map snapshot')
+        if focus is not None and margin_m is not None:
+            r = self.resolution
+            pad = int(math.ceil(margin_m / r))
+            cx = math.floor(focus[0] / r)
+            cy = math.floor(focus[1] / r)
+            bx, by, bz = self.bounds
+            self.bounds = (
+                (max(bx[0], cx - pad), min(bx[1], cx + pad)),
+                (max(by[0], cy - pad), min(by[1], cy + pad)),
+                bz,
+            )
+            if any(lo > hi for lo, hi in self.bounds):
+                self.prefix = None
+                return
         self.lower = tuple(lo for lo, _hi in self.bounds)
         shape = tuple(hi-lo+1 for lo, hi in self.bounds)
         # A summed-volume table makes each full-envelope check eight lookups.
         # Neither unobserved nor expired cells may contribute free volume.
         free = np.zeros(shape, dtype=np.int32)
         if isinstance(evidence, EvidenceGrid):
-            if evidence.bounds != self.bounds:
-                raise ValueError('Clearance grid bounds must match the map snapshot')
-            free[:] = evidence.free_mask
+            ev_lo = tuple(lo for lo, _hi in evidence.bounds)
+            src = tuple(slice(lo - elo, hi - elo + 1)
+                        for (lo, hi), elo in zip(self.bounds, ev_lo))
+            free[:] = evidence.free_mask[src]
             for cell in reserved:
                 if evidence.get(cell) == 'occupied':
                     continue

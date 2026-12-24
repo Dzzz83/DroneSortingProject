@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
 from drone_sorting.mapping.clearance import ObservedClearance
+from drone_sorting.mapping.grid_geometry import shortcut_path
 
 
 class SyntheticDepthMap:
@@ -37,6 +38,26 @@ class PlannerTests(unittest.TestCase):
         self.start = (0.25, 0.25, 1.25)
         self.goal = (2.25, 0.25, 1.25)
         self.small = VehicleEnvelope(.1,.1,.1,.1)
+
+    def test_shortcuts_keep_farthest_clear_point_and_both_height_transitions(self):
+        raw = ((0, 0, 1), (1, 0, 1), (2, 1, 1), (3, 1, 1),
+               (3, 1, 2), (4, 2, 2), (4, 2, 1), (5, 2, 1))
+        path = shortcut_path(raw, lambda a, b: (a, b) != (raw[0], raw[3]))
+        self.assertEqual(path, (raw[0], *raw[2:]))
+
+    def test_rounded_start_rechecks_the_shortcut_after_a_corner_closes(self):
+        self.map.observed(0, 4, 0, 4, 2, 2)
+        planner = LocalPlanner(self.map, self.small)
+        goal = (2.25, 2.25, 1.25)
+        self.assertEqual(planner.plan(self.start, goal, 10).path, (self.start, goal))
+        self.map.block(2, 1, 2)
+        confirmed = (.3, .300001, 1.25)
+        result = planner.plan(confirmed, goal, 11)
+        self.assertEqual(result.path[0], confirmed)
+        self.assertGreater(len(result.path), 2)
+        clearance = ObservedClearance(self.map, self.small, self.map.evidence)
+        for a, b in zip(result.path, result.path[1:]):
+            self.assertTrue(clearance.sweep_free(a, b))
 
     def test_direct_observed_route(self):
         self.map.observed(0, 4, 0, 0, 2, 2)

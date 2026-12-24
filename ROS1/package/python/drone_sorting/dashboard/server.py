@@ -13,6 +13,17 @@ from drone_sorting.dashboard.metrics import FlightMetrics
 from drone_sorting.dashboard.telemetry import load_course
 
 
+def add_workspace(app, assets):
+    """Serve the same buildless pages from the live and archive processes."""
+    async def workspace(request):
+        headers = {"Cache-Control": "no-cache", "X-Frame-Options": "DENY"}
+        return web.FileResponse(assets / "workspace.html", headers=headers)
+
+    for route in ("/history", "/comparison", "/analysis", "/diagnostics"):
+        app.router.add_get(route, workspace)
+    app.router.add_static("/assets/", str(assets), show_index=False)
+
+
 class DashboardServer:
     def __init__(self, metrics, assets, *, maximum_clients=2):
         self.metrics = metrics
@@ -23,12 +34,17 @@ class DashboardServer:
     def application(self):
         app = web.Application(client_max_size=4096)
         app.router.add_get("/", self.index)
+        app.router.add_get("/live", self.index)
+        app.router.add_get("/api/diagnostics", self.diagnostics)
         app.router.add_get("/api/course", self.course)
         app.router.add_get("/api/snapshot", self.snapshot)
         app.router.add_get("/ws", self.websocket)
-        app.router.add_static("/assets/", str(self.assets), show_index=False)
+        add_workspace(app, self.assets)
         app.on_shutdown.append(self.shutdown)
         return app
+
+    async def diagnostics(self, request):
+        return web.json_response(self.metrics.latest_inspection(), headers={"Cache-Control": "no-store"})
 
     async def index(self, request):
         return web.FileResponse(self.assets / "index.html", headers={"Cache-Control": "no-cache"})

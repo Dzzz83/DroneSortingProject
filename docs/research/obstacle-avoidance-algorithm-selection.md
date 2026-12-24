@@ -20,7 +20,7 @@ families and evaluates their fit, rather than selecting by popularity or publish
 speed alone. It assumes the supported warehouse workflow remains the starting
 point. The user's research request authorizes no implementation or simulation.
 
-Project facts come from [architecture](../architecture.md),
+Project facts come from [architecture](../ARCHITECTURE.md),
 [verification](../verification.md), and inspection of `mapping/local_planner.py`,
 `local_goals.py`, `occupancy.py`, and `control/motion_controller.py` under
 `ROS1/package/python/drone_sorting/`:

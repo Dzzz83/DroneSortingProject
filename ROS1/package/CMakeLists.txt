@@ -36,6 +36,6 @@ catkin_install_python(
 
 # Install runtime configuration alongside launch files.
 install(
-  DIRECTORY launch config web
+  DIRECTORY launch config web models
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}
 )

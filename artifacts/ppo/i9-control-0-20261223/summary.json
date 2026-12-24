@@ -1,0 +1,190 @@
+{
+  "experiment": "0: unchanged traced control",
+  "status": "review_required",
+  "source_revision": "aedf19338258e937e5cd0d352084deb0e1748c7e",
+  "parent_step": 200019,
+  "final_step": 400030,
+  "arenas": 1,
+  "device": "cpu",
+  "treatment": "unchanged_traced_control",
+  "control_budget_used_seconds": 5270.007423751995,
+  "control_budget_limit_seconds": 10800,
+  "stage3_started": false,
+  "deployed": false,
+  "chunks": [
+    {
+      "step": 300034,
+      "target": 300019,
+      "sampling_seed": 21,
+      "accepted": false,
+      "stages_passed": [
+        true,
+        false
+      ],
+      "checkpoint_sha256": "63b6a2d5fb5f38f29e2a5986f5cc5d9d3d53651026e0f3d4fd3d2faaa36b13bf",
+      "model_sha256": "e17486fc1787a832af9e4b60163705f05323a344f291d4ebafeab4acd9285ea8",
+      "training": {
+        "wall_seconds": 1080.882987015997,
+        "steady_steps_per_second": 97.72204763692659,
+        "summary_window": [
+          205000,
+          300000
+        ],
+        "peak_summed_rss_gib": 10.749740600585938,
+        "minimum_available_ram_gib": 17.648059844970703,
+        "max_memory_psi_percent": 0,
+        "peak_task_swap_bytes": 0,
+        "trainer_exit": 0,
+        "editor_exit": 0,
+        "forced_editor_shutdown": false
+      },
+      "evaluations": {
+        "eval-stage-1-seed-101": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 100
+          },
+          "passed": true,
+          "decisions": 46527,
+          "rejected_ticks": 152,
+          "wall_seconds": 285.8840727759998,
+          "peak_summed_rss_gib": 4.9265899658203125,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        },
+        "eval-stage-1-seed-102": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 100
+          },
+          "passed": true,
+          "decisions": 48430,
+          "rejected_ticks": 43,
+          "wall_seconds": 295.6091276859988,
+          "peak_summed_rss_gib": 4.975883483886719,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        },
+        "eval-stage-2-seed-101": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 90,
+            "timeout": 10
+          },
+          "passed": false,
+          "decisions": 63204,
+          "rejected_ticks": 100598,
+          "wall_seconds": 460.7526407930018,
+          "peak_summed_rss_gib": 4.956020355224609,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        },
+        "eval-stage-2-seed-102": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 88,
+            "timeout": 12
+          },
+          "passed": false,
+          "decisions": 75684,
+          "rejected_ticks": 122032,
+          "wall_seconds": 555.8976884559997,
+          "peak_summed_rss_gib": 4.945346832275391,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        }
+      }
+    },
+    {
+      "step": 400030,
+      "target": 400019,
+      "sampling_seed": 22,
+      "accepted": false,
+      "stages_passed": [
+        true,
+        false
+      ],
+      "checkpoint_sha256": "69b18f6fec0f3cc8a24abaf1def3bde4888c211f0de119cc756f1716a616e6b2",
+      "model_sha256": "95ffd82c4a2682035b7049625b2d676127ee9a0e75a7e4163aa5dbf30b04a84b",
+      "training": {
+        "wall_seconds": 1030.6110052069998,
+        "steady_steps_per_second": 99.20593481230237,
+        "summary_window": [
+          305000,
+          400000
+        ],
+        "peak_summed_rss_gib": 5.517246246337891,
+        "minimum_available_ram_gib": 20.28064727783203,
+        "max_memory_psi_percent": 0,
+        "peak_task_swap_bytes": 0,
+        "trainer_exit": 0,
+        "editor_exit": 0,
+        "forced_editor_shutdown": false
+      },
+      "evaluations": {
+        "eval-stage-1-seed-101": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 100
+          },
+          "passed": true,
+          "decisions": 46268,
+          "rejected_ticks": 0,
+          "wall_seconds": 286.35977125799764,
+          "peak_summed_rss_gib": 4.954395294189453,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        },
+        "eval-stage-1-seed-102": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 100
+          },
+          "passed": true,
+          "decisions": 48875,
+          "rejected_ticks": 0,
+          "wall_seconds": 300.7511425970006,
+          "peak_summed_rss_gib": 4.968128204345703,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        },
+        "eval-stage-2-seed-101": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 95,
+            "timeout": 5
+          },
+          "passed": true,
+          "decisions": 57958,
+          "rejected_ticks": 48524,
+          "wall_seconds": 425.73211506000007,
+          "peak_summed_rss_gib": 4.979766845703125,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        },
+        "eval-stage-2-seed-102": {
+          "episodes": 100,
+          "outcomes": {
+            "goal": 93,
+            "timeout": 7
+          },
+          "passed": false,
+          "decisions": 67058,
+          "rejected_ticks": 46061,
+          "wall_seconds": 490.73933392099934,
+          "peak_summed_rss_gib": 4.994258880615234,
+          "trainer_exit": 0,
+          "editor_exit": 0,
+          "forced_editor_shutdown": false
+        }
+      }
+    }
+  ]
+}

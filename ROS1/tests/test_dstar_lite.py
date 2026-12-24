@@ -1,5 +1,6 @@
-"""D* Lite against independent BFS, full-envelope edges and rolling evidence."""
-from collections import deque
+"""Grid searches against independent Dijkstra, full-envelope edges and rolling evidence."""
+import heapq
+import itertools
 import math
 import random
 from types import SimpleNamespace
@@ -11,9 +12,8 @@ import numpy as np
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.dstar_lite import DStarLite
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
-from drone_sorting.mapping.local_planner import VehicleEnvelope
+from drone_sorting.mapping.local_planner import LocalPlanner, VehicleEnvelope
 from drone_sorting.mapping.occupancy import EvidenceGrid
-from drone_sorting.control.axial_motion import axial_direction
 
 
 class Grid:
@@ -36,43 +36,51 @@ class DStarLiteTests(unittest.TestCase):
         self.planner = DStarLite(self.grid, self.envelope)
         self.start = (.625, .625, .875)
         self.goal = (3.625, .625, .875)
-        self.no_astar = patch('drone_sorting.mapping.local_planner.LocalPlanner.plan',
-                              side_effect=AssertionError('D* must not invoke A*'))
-        self.no_astar.start()
-        self.addCleanup(self.no_astar.stop)
 
     def oracle(self, start, goal, evidence):
         clearance = ObservedClearance(self.grid, self.planner.envelope, evidence)
-        frontier = deque([(start, 0.)])
-        seen = {start}
+        frontier = [(0., start)]
+        seen = set()
         while frontier:
-            point, cost = frontier.popleft()
+            cost, point = heapq.heappop(frontier)
+            if point in seen:
+                continue
+            seen.add(point)
             if point == goal:
                 return cost
-            for dx, dy in ((.25, 0), (0, .25), (-.25, 0), (0, -.25)):
+            for dx, dy in itertools.product((-.25, 0., .25), repeat=2):
                 neighbor = (point[0]+dx, point[1]+dy, point[2])
                 if neighbor not in seen and clearance.sweep_free(point, neighbor):
-                    seen.add(neighbor)
-                    frontier.append((neighbor, cost+.25))
+                    heapq.heappush(frontier, (cost + math.hypot(dx, dy), neighbor))
         return math.inf
 
     def check_route(self, start=None, goal=None):
         start, goal = start or self.start, goal or self.goal
         evidence = self.grid.evidence()
-        result = self.planner.plan(start, goal, 100., evidence)
+        with patch.object(LocalPlanner, 'plan', side_effect=AssertionError('D* must not invoke A*')):
+            result = self.planner.plan(start, goal, 100., evidence)
         expected = self.oracle(start, goal, evidence)
+        self.check_cost_and_sweeps(result, start, goal, expected, evidence)
+        astar = LocalPlanner(self.grid, self.planner.envelope)
+        self.check_cost_and_sweeps(astar.plan(start, goal, 100., evidence),
+                                   start, goal, expected, evidence)
+        return result
+
+    def check_cost_and_sweeps(self, result, start, goal, expected, evidence):
         if not math.isfinite(expected):
             self.assertEqual(result.state, 'HOLD', result)
-            return result
+            return
         self.assertEqual(result.state, 'READY', result)
-        self.assertEqual((result.path[0], result.path[-1]), (start, goal))
-        self.assertAlmostEqual(sum(math.dist(a, b) for a, b in zip(result.path, result.path[1:])),
-                               expected)
         clearance = ObservedClearance(self.grid, self.planner.envelope, evidence)
-        for a, b in zip(result.path, result.path[1:]):
-            self.assertEqual(sum(x != y for x, y in zip(a, b)), 1)
-            self.assertTrue(clearance.sweep_free(a, b))
-        return result
+        for path in (result.raw_path, result.path):
+            self.assertEqual((path[0], path[-1]), (start, goal))
+            for a, b in zip(path, path[1:]):
+                self.assertTrue(clearance.sweep_free(a, b), (a, b))
+        raw = result.raw_path
+        self.assertAlmostEqual(sum(math.dist(a, b) for a, b in zip(raw, raw[1:])), expected)
+        length = sum(math.dist(a, b) for a, b in zip(result.path, result.path[1:]))
+        self.assertLessEqual(length, expected + 1e-9)
+        self.assertGreaterEqual(result.smoothing_seconds, 0.)
 
     def test_open_same_position_and_off_grid_connectors(self):
         self.check_route()
@@ -82,8 +90,20 @@ class DStarLiteTests(unittest.TestCase):
         result = self.planner.plan(start, goal, 100., self.grid.evidence())
         self.assertEqual(result.state, 'READY')
         self.assertEqual((result.path[0], result.path[-1]), (start, goal))
-        self.assertTrue(all(sum(x != y for x, y in zip(a, b)) == 1
-                            for a, b in zip(result.path, result.path[1:])))
+        self.assertEqual(result.path, (start, goal))
+
+    def test_diagonal_corner_closes_and_reopens_with_free_endpoints(self):
+        goal = (.875, .875, .875)
+        self.assertEqual(self.check_route(goal=goal).raw_path, (self.start, goal))
+        costs = self.planner.g
+        self.grid.states[3, 2, 3] = 2
+        detour = self.check_route(goal=goal)
+        self.assertEqual(detour.path, (self.start, (.625, .875, .875), goal))
+        self.grid.states[2, 3, 3] = 0
+        self.assertGreater(len(self.check_route(goal=goal).path), 3)
+        self.grid.states[2:4, 2:4, 3] = 1
+        self.assertEqual(self.check_route(goal=goal).path, (self.start, goal))
+        self.assertIs(self.planner.g, costs)
 
     def test_repairs_blocked_and_reopened_route_without_reinitializing(self):
         self.check_route()
@@ -100,7 +120,6 @@ class DStarLiteTests(unittest.TestCase):
     def test_retains_search_even_without_cached_route(self):
         first = self.check_route()
         self.assertGreater(first.expanded, 0)
-        self.planner.previous_path = ()
         second = self.check_route()
         self.assertEqual(second.expanded, 0)
         moved = (.875, .625, .875)
@@ -115,7 +134,7 @@ class DStarLiteTests(unittest.TestCase):
         self.assertGreater(result.path[1][0], moved[0])
         self.assertEqual(result.path[1:], first.path[1:])
 
-    def test_rounded_stop_feedback_rebuilds_axial_route_without_resetting_search(self):
+    def test_rounded_stop_feedback_rebuilds_level_route_without_resetting_search(self):
         # Scaled-down version of dstar01's STOP reanchor: the physical float32
         # position is close to the old line but cannot share its exact Y value.
         for offset in (-1e-6, 1e-6):
@@ -133,7 +152,7 @@ class DStarLiteTests(unittest.TestCase):
                 self.assertEqual(result.path[-1], goal)
                 clearance = ObservedClearance(self.grid, self.envelope, evidence)
                 for a, b in zip(result.path, result.path[1:]):
-                    self.assertTrue(axial_direction(a, b), (a, b))
+                    self.assertEqual(a[2], b[2])
                     self.assertTrue(clearance.sweep_free(a, b))
                 self.assertIs(planner.g, costs)
                 self.assertEqual(result.expanded, 0)
@@ -227,7 +246,7 @@ class DStarLiteTests(unittest.TestCase):
         result = self.planner.plan(self.start, (3.625, .625, 1.125), 100., self.grid.evidence())
         self.assertEqual(result.reason, 'altitude_change_not_supported')
 
-    def test_random_obstacle_changes_and_moving_start_match_bfs(self):
+    def test_random_obstacle_changes_and_moving_start_match_dijkstra(self):
         rng = random.Random(41)
         for _ in range(30):
             for _ in range(7):

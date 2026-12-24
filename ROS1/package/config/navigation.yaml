@@ -1,10 +1,16 @@
 # Loaded occupancy navigation tuning; algorithm and speed are launch arguments.
 heuristic:
-  step_m: 0.25             # Forward extension increment and lateral bypass step (metres).
-  opening_m: 0.5           # Confirmed lateral travel with a continuously free forward corridor.
+  step_m: 0.25             # Distance along the goal bearing or bypass tangent per probe.
+  opening_m: 0.5           # Measured travel along the latched side with a clear goal probe.
   divergence_m: 2.5       # Abandon a diverging bypass only when forward is safely free.
   recovery_s: 30.0         # Active seconds without 0.5 m improvement in best goal distance.
   maximum_recoveries: 4    # Stop with an explicit failure after bounded preference reversals.
 astar: {}                  # Preserve the existing A* baseline parameters.
 dstar_lite:
   max_expansions: 4000     # Queue repairs per whole local-goal call; exhaustion safely holds.
+ppo:
+  model: ""                # Set by warehouse.launch to models/ppo_avoidance.onnx.
+  decision_s: 0.1          # Policy decision period; training decided at 10 Hz.
+  segment_m: 0.25          # Straight piece issued along the chosen heading (Unity limit).
+  goal_radius_m: 1.0       # Inside this horizontal distance, fly straight to the goal.
+  stall_s: 30.0            # Fail after this long without leaving a 0.5 m circle.

@@ -33,7 +33,6 @@ node_modules/
 Thumbs.db
 
 # Local agent guidance
-/AGENTS.md
 /.agents/
 
 # Optional local connector instrumentation; recreated by connector_diagnostics.py
@@ -44,3 +43,16 @@ Thumbs.db
 
 # Unity crash reports
 mono_crash.*
+
+# ML-Agents training output
+Training/results/
+Unity/.ppo-launch.lock
+Unity/Assets/ML-Agents/
+Unity/Assets/ML-Agents.meta
+
+# Local experiment history
+.env
+/ROS1/history/exports/
+/ROS1/history/backups/
+/ROS1/history/pgdata/
+*.dump

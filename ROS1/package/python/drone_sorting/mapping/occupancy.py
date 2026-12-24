@@ -15,7 +15,13 @@ class EvidenceGrid:
     and then converting that dictionary back into a dense clearance grid.
     """
 
-    def __init__(self, bounds, states, stamp):
+    def __init__(self, bounds, states, stamp, velocity_indices=None, velocities=None, velocity_valid=None):
+        self.velocity_indices = velocity_indices
+        self.velocities = velocities
+        self.velocity_valid = velocity_valid
+        for values in (velocity_indices, velocities, velocity_valid):
+            if values is not None:
+                values.setflags(write=False)
         self.bounds = bounds
         self.states = states
         self.stamp = stamp
@@ -62,6 +68,8 @@ class OccupancyMap:
         self.sequence = -1
         self.stamp = None
         self.current = None
+        self._recent = ()
+        self._hazard_cache = None
         self.boxes = ()
         self.loaded = False
 
@@ -73,10 +81,16 @@ class OccupancyMap:
             raise ValueError('occupancy must be an object')
         if data.get('frame') != 'warehouse' or data.get('resolution') != 0.25:
             raise ValueError('unsupported occupancy frame or resolution')
+        version = data.get('version', 1)
+        if type(version) is not int or version not in (1, 2):
+            raise ValueError('unsupported occupancy version')
         shape = data['shape']
         origin = data['origin']
         if (
-            shape != [32, 32, 24]
+            not isinstance(shape, list)
+            or any(type(value) is not int for value in shape)
+            or shape not in ([[32, 32, 24]] if version == 1 else
+                             [[32, 32, 24], [48, 48, 24], [64, 64, 24]])
             or len(origin) != 3
             or any((type(v) is not int
             or abs(v) > 1000000 for v in origin))
@@ -100,12 +114,16 @@ class OccupancyMap:
         same_run = session == self.session and reset == self.reset_sequence
         if same_run and (sequence <= self.sequence or stamp < self.stamp):
             raise ValueError('out-of-order occupancy')
-        if not isinstance(data['states'], str) or len(data['states']) != 32768:
+        count = math.prod(shape)
+        if not isinstance(data['states'], str) or len(data['states']) != 4 * ((count + 2) // 3):
             raise ValueError('invalid occupancy payload length')
         raw = base64.b64decode(data['states'], validate=True)
         states = np.frombuffer(raw, dtype=np.uint8)
-        if states.size != 32 * 32 * 24 or not np.all((states == 1) | (states == 2)):
+        if states.size != count or not np.all((states == 1) | (states == 2)):
             raise ValueError('incomplete occupancy')
+        velocity_indices, velocities, velocity_valid = (None, None, None)
+        if version == 2:
+            velocity_indices, velocities, velocity_valid = self._decode_velocities(data, shape, states)
         boxes = tuple((tuple(box['bounds']) for box in data['geometry']))
         if (
             not boxes
@@ -120,13 +138,17 @@ class OccupancyMap:
             union = tuple(((min(a, c), max(b, d)) for (a, b), (c, d) in zip(self.bounds, bounds)))
             if math.prod((hi - lo + 1 for lo, hi in union)) > 8000000:
                 raise ValueError('occupancy memory bounds exceeded')
-        grid = EvidenceGrid(bounds, states.reshape(shape).copy(), stamp)
+        grid = EvidenceGrid(bounds, states.reshape(shape).copy(), stamp,
+                            velocity_indices, velocities, velocity_valid)
         if not same_run or self.boxes != boxes or self.loaded != data['loaded']:
             self._memory_grid = None
             self.bounds = None
+            self._recent = ()
         self.session, self.reset_sequence = (session, reset)
         self.sequence, self.stamp = (sequence, stamp)
         self.boxes, self.loaded, self.current = (boxes, data['loaded'], grid)
+        self._recent = tuple(snap for snap in self._recent if stamp - snap.stamp <= 0.6) + (grid,)
+        self._hazard_cache = None
         if self.bounds is None:
             self.bounds = bounds
         else:
@@ -146,6 +168,37 @@ class OccupancyMap:
         memory_states[region(bounds)] = grid.states
         self._memory_grid = EvidenceGrid(self.bounds, memory_states, stamp)
 
+    @staticmethod
+    def _decode_velocities(data, shape, states):
+        payload = data['velocity_indices']
+        count = math.prod(shape)
+        if not isinstance(payload, str) or len(payload) != 4 * ((2 * count + 2) // 3):
+            raise ValueError('invalid velocity index payload length')
+        indices = np.frombuffer(base64.b64decode(payload, validate=True), dtype='<u2')
+        samples = data['velocities']
+        if not isinstance(samples, list) or not 2 <= len(samples) <= 65535:
+            raise ValueError('invalid velocity table')
+        vectors, valid = [], []
+        for sample in samples:
+            if (not isinstance(sample, dict) or type(sample.get('valid')) is not bool
+                    or any(type(sample.get(axis)) not in (int, float)
+                           or not math.isfinite(sample[axis]) or abs(sample[axis]) > 1000
+                           for axis in ('x', 'y', 'z'))):
+                raise ValueError('invalid obstacle velocity')
+            vector = [sample[axis] for axis in ('x', 'y', 'z')]
+            if not sample['valid'] and any(vector):
+                raise ValueError('unknown velocity must be zero')
+            vectors.append(vector)
+            valid.append(sample['valid'])
+        if vectors[0] != [0, 0, 0] or not valid[0] or valid[1] or any(vectors[1]):
+            raise ValueError('invalid reserved velocity entries')
+        if indices.size != count or np.any(indices >= len(samples)):
+            raise ValueError('invalid velocity reference')
+        if np.any(indices[states == 1] != 0):
+            raise ValueError('free cells must have zero velocity')
+        return (indices.reshape(shape).copy(), np.array(vectors, dtype=np.float32),
+                np.array(valid, dtype=np.bool_))
+
     def fresh(self, now):
         return self.current is not None and 0 <= now - self.stamp <= self.settings.maximum_age
 
@@ -163,3 +216,74 @@ class OccupancyMap:
 
     def memory(self):
         return self._memory_grid
+
+    def motion_hazard(self, z_low, z_high, sweep_cells=28):
+        current = self.current
+        if current is None or len(self._recent) < 2:
+            return None
+        key = (current, round(z_low, 3), round(z_high, 3), sweep_cells)
+        cache = self._hazard_cache
+        if cache is not None and cache[0] == key:
+            return cache[1]
+        result = None
+        r = self.settings.resolution
+        for prev in reversed(self._recent[:-1]):
+            dt = current.stamp - prev.stamp
+            if dt < 0.08:
+                continue
+            if dt > 0.35:
+                break
+            overlap = tuple((max(a[0], b[0]), min(a[1], b[1])) for a, b in zip(prev.bounds, current.bounds))
+            lo_z = max(overlap[2][0], math.floor(z_low / r))
+            hi_z = min(overlap[2][1], math.floor(z_high / r))
+            overlap = (overlap[0], overlap[1], (lo_z, hi_z))
+            if any(lo > hi for lo, hi in overlap):
+                continue
+            ps = tuple(slice(lo - p0, hi - p0 + 1) for (lo, hi), p0 in zip(overlap, prev.lower))
+            cs = tuple(slice(lo - c0, hi - c0 + 1) for (lo, hi), c0 in zip(overlap, current.lower))
+            p_st = prev.states[ps]
+            c_st = current.states[cs]
+            appeared = (p_st == 1) & (c_st == 2)
+            if not np.any(appeared):
+                continue
+            still = (p_st == 2) & (c_st == 2)
+            app_xy = np.any(appeared, axis=2)
+            still_xy = np.any(still, axis=2)
+            sp = np.pad(still_xy, 1, mode='constant', constant_values=False)
+            nx_pos = int(np.count_nonzero(app_xy & sp[2:, 1:-1]))
+            nx_neg = int(np.count_nonzero(app_xy & sp[:-2, 1:-1]))
+            ny_pos = int(np.count_nonzero(app_xy & sp[1:-1, 2:]))
+            ny_neg = int(np.count_nonzero(app_xy & sp[1:-1, :-2]))
+            vx = nx_neg - nx_pos
+            vy = ny_neg - ny_pos
+            if vx != 0 or vy != 0:
+                mag = math.hypot(vx, vy)
+                app_coords = np.argwhere(app_xy) + np.array([overlap[0][0], overlap[1][0]], dtype=np.int32)
+                result = (app_coords, vx / mag, vy / mag, sweep_cells)
+                break
+        self._hazard_cache = (key, result)
+        return result
+
+
+def apply_motion_hazard(grid, hazard, keep_clear=None, envelope=None, resolution=0.25):
+    if grid is None or hazard is None:
+        return grid
+    app_coords, dx, dy, sweep_cells = hazard
+    states = grid.states.copy()
+    lo_x, lo_y = grid.lower[0], grid.lower[1]
+    sx, sy = states.shape[0], states.shape[1]
+    for k in range(1, sweep_cells + 1):
+        px = np.rint(app_coords[:, 0] + dx * k).astype(np.int32) - lo_x
+        py = np.rint(app_coords[:, 1] + dy * k).astype(np.int32) - lo_y
+        ok = (px >= 0) & (px < sx) & (py >= 0) & (py < sy)
+        if np.any(ok):
+            states[px[ok], py[ok], :] = 2
+    if keep_clear is not None and envelope is not None:
+        eps = resolution * 1e-8
+        x0 = max(0, math.floor((keep_clear[0] - envelope.half_x + eps) / resolution) - lo_x)
+        x1 = min(sx, math.floor((keep_clear[0] + envelope.half_x - eps) / resolution) - lo_x + 1)
+        y0 = max(0, math.floor((keep_clear[1] - envelope.half_y + eps) / resolution) - lo_y)
+        y1 = min(sy, math.floor((keep_clear[1] + envelope.half_y - eps) / resolution) - lo_y + 1)
+        if x0 < x1 and y0 < y1:
+            states[x0:x1, y0:y1, :] = grid.states[x0:x1, y0:y1, :]
+    return EvidenceGrid(grid.bounds, states, grid.stamp)

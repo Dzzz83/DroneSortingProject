@@ -11,7 +11,8 @@ public sealed class LocalOccupancyPublisher : MonoBehaviour
 {
     public const string Topic = "/drone/occupancy";
     const float Resolution = .25f;
-    readonly Collider[] overlaps = new Collider[128];
+    readonly LocalVoxelCapture sensor = new LocalVoxelCapture();
+    int side = 48;
     WarehouseCourse course;
     PackageHandling handling;
     ROSConnection ros;
@@ -27,17 +28,23 @@ public sealed class LocalOccupancyPublisher : MonoBehaviour
     [Serializable]
     public class Snapshot
     {
-        public string frame = "warehouse", session, states;
+        public string frame = "warehouse", session, states, velocity_indices;
+        public int version = 2;
+        public LocalVoxelCapture.Velocity[] velocities;
         public int sequence, reset_sequence;
-        public double stamp;
+        public double stamp, capture_ms;
         public float resolution = Resolution;
-        public int[] origin, shape = {32,32,24};
+        public int[] origin, shape = {48,48,24};
         public bool loaded;
         public Box[] geometry;
     }
 
     IEnumerator Start()
     {
+        string configuredSide = Environment.GetEnvironmentVariable("DRONE_OCCUPANCY_SIDE");
+        if (configuredSide != null && (!int.TryParse(configuredSide, out side) ||
+            (side != 32 && side != 48 && side != 64)))
+            throw new InvalidOperationException("DRONE_OCCUPANCY_SIDE must be 32, 48 or 64.");
         course = GetComponent<WarehouseCourse>();
         handling = GetComponent<PackageHandling>();
         ros = ROSConnection.GetOrCreateInstance();
@@ -78,36 +85,22 @@ public sealed class LocalOccupancyPublisher : MonoBehaviour
     public Snapshot Capture()
     {
         if (!ready || transform.rotation != heading) throw new InvalidOperationException("Invalid fixed-heading setup.");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         Physics.SyncTransforms();
         double stamp = DroneTelemetryPublisher.UtcSeconds();
-        Vector3 root = DroneRosFrames.ToRosWorld(transform.position);
-        int[] origin = { Mathf.FloorToInt(root.x/Resolution)-16, Mathf.FloorToInt(root.y/Resolution)-16,
-                         Mathf.FloorToInt(root.z/Resolution)-12 };
-        byte[] states = new byte[32*32*24];
-        for (int x=0; x<32; x++)
-        for (int y=0; y<32; y++)
-        for (int z=0; z<24; z++)
-        {
-            Vector3 center = DroneRosFrames.FromRos(new Vector3(origin[0]+x+.5f,origin[1]+y+.5f,origin[2]+z+.5f)*Resolution);
-            states[(x*32+y)*24+z] = CellOccupied(center) ? (byte)2 : (byte)1;
-        }
-        return new Snapshot { session=course.UnitySessionId, reset_sequence=course.ResetSequence,
-            sequence=sequence++, stamp=stamp, origin=origin, loaded=handling.HasPackage,
-            geometry=Geometry(), states=Convert.ToBase64String(states) };
+        LocalVoxelCapture.Grid grid = sensor.Capture(transform.position, transform, side);
+        var snapshot = new Snapshot { session=course.UnitySessionId, reset_sequence=course.ResetSequence,
+            sequence=sequence++, stamp=stamp, origin=grid.origin, shape=grid.shape, loaded=handling.HasPackage,
+            geometry=Geometry(), states=Convert.ToBase64String(grid.states),
+            velocity_indices=LocalVoxelCapture.EncodeIndices(grid.velocityIndices), velocities=grid.velocities };
+        snapshot.capture_ms = watch.Elapsed.TotalMilliseconds;
+        return snapshot;
     }
 
-    /// <summary>Query one world-space cell against physical colliders, excluding this assembly.</summary>
-    public bool CellOccupied(Vector3 center)
-    {
-        int count = Physics.OverlapBoxNonAlloc(center, Vector3.one * (Resolution * .5f), overlaps,
-            Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Ignore);
-        if (count == overlaps.Length) return true; // Saturation is conservative.
-        for (int i = 0; i < count; i++)
-            if (!overlaps[i].transform.IsChildOf(transform)) return true;
-        return false;
-    }
+    public bool CellOccupied(Vector3 center) => sensor.CellOccupied(center, transform);
 
-    void Update()
+    /// <summary>Run after scripted obstacle Updates so position and velocity describe one instant.</summary>
+    void LateUpdate()
     {
         if (!ready || ros == null || !ros.HasConnectionThread || ros.HasConnectionError) return;
         if (Time.realtimeSinceStartupAsDouble < nextCapture) return;

@@ -14,7 +14,7 @@ and recordings were not pushed. The user permits their deletion without uploadin
 them; this plan selects that option for confirmed obsolete experiment evidence.
 Deletion cannot be reversed from Git for ignored files.
 
-This is the cleanup/refactor companion to [PLAN](PLAN.md), which describes the
+This is the cleanup/refactor companion to [the checkpoint archive](CHECKPOINTS.md), which describes the
 occupancy and mission implementation. This document supersedes earlier instructions
 to preserve old demos, sensing studies and the force-driven bench in the working
 branch. The new occupancy runtime is implemented locally. Reusable agent skills are
@@ -222,7 +222,7 @@ selected for deletion has no Git recovery. This plan creates no new archival
 copy, and does not authorize a commit/push by itself.
 
 The implemented snapshot/topic, loaded fixture, B goal, transit height,
-stopping/arrival tolerances and timeout are documented in architecture.md and
+stopping/arrival tolerances and timeout are documented in data-contracts.md and
 PLAN. Repeatability remains a later evaluation decision. No camera-layout or force-model research is required.
 Keep the optional observer/dashboard, package vision and package mechanics; broader
 UI redesign, detector retraining, force-driven reintegration, algorithm surveys

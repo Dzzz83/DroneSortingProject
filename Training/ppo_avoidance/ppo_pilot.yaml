@@ -1,0 +1,32 @@
+# Systems pilot only: no policy promotion or quality claim.
+behaviors:
+  DronePolicyPilot:
+    trainer_type: ppo
+    hyperparameters:
+      batch_size: 128
+      buffer_size: 1024
+      learning_rate: 3.0e-4
+      beta: 5.0e-3
+      epsilon: 0.2
+      lambd: 0.95
+      num_epoch: 3
+    network_settings:
+      normalize: false
+      hidden_units: 128
+      num_layers: 2
+      vis_encode_type: simple
+    reward_signals:
+      extrinsic:
+        gamma: 0.997
+        strength: 1.0
+    max_steps: 2048
+    time_horizon: 64
+    summary_freq: 512
+    checkpoint_interval: 1024
+    keep_checkpoints: 3
+engine_settings:
+  time_scale: 20
+  target_frame_rate: -1
+  no_graphics: true
+torch_settings:
+  device: cuda

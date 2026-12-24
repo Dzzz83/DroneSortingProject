@@ -5,12 +5,15 @@ using RosMessageTypes.Std;
 using Unity.Robotics.ROSTCPConnector;
 using UnityEngine;
 
-/// <summary>Sole kinematic executor for ordered, expiring ROS-approved axial segments.</summary>
+/// <summary>Sole kinematic executor for ordered, expiring ROS-approved segments.
+/// Segments flagged "steering" may run level in any horizontal
+/// direction; a steering chain and an axial chain never join without a confirmed stop.</summary>
 public class DroneCommandSubscriber : MonoBehaviour
 {
     const int MaximumQueuedSegments = 8;
-    const float MaximumQueuedDistance = .255f;
+    const float MaximumQueuedDistance = .25f;
     const float MatchTolerance = .0002f;
+    const int SteeringChain = 100; // chainDirection marker; axial directions are +-1..3
     readonly Queue<Segment> pending = new Queue<Segment>();
     ROSConnection ros;
     WarehouseCourse course;
@@ -26,6 +29,8 @@ public class DroneCommandSubscriber : MonoBehaviour
     float lastEndSpeed;
     string chainProfile;
     int starvationCount;
+    bool finalPieceQueued;
+    float chainSpeed;
 
     [Serializable]
     class TrajectoryStatus
@@ -33,6 +38,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         public string session;
         public int reset_sequence, sequence;
         public bool stopped;
+        public bool constant_chain_v1 = true;
         public long stamp_ms;
         public Vector3 position;
         public string stop_reason;
@@ -46,7 +52,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     class ApprovedCommand
     {
         public int reset_sequence, sequence;
-        public bool stop, restart;
+        public bool stop, restart, steering, finish;
         public long issued_ms, expires_ms;
         public string session;
         public float speed;
@@ -61,6 +67,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         public float Duration, Elapsed, StartSpeed, EndSpeed;
         public float Speed;
         public long ExpiryMs, ReceivedMs;
+        public bool Finish;
     }
 
     void Start()
@@ -85,6 +92,15 @@ public class DroneCommandSubscriber : MonoBehaviour
             direction = delta[axis] > 0 ? axis + 1 : -(axis + 1);
         }
         return direction;
+    }
+
+    /// <summary>Level, constant-speed segments only; Unity Y is vertical.</summary>
+    static int SteeringDirection(Vector3 start, Vector3 end, string profile)
+    {
+        if (!string.IsNullOrEmpty(profile) || start.y != end.y) return 0;
+        Vector3 delta = end - start;
+        delta.y = 0f;
+        return delta.sqrMagnitude > 0f ? SteeringChain : 0;
     }
 
     void ReceiveApprovedTrajectory(StringMsg message) => ApplyApprovedTrajectory(message.data, NowMs());
@@ -120,12 +136,12 @@ public class DroneCommandSubscriber : MonoBehaviour
             StopTrajectory("invalid_segment");
             return;
         }
-        int direction = AxialDirection(end - start);
+        int direction = packet.steering ? SteeringDirection(start, end, packet.profile) : AxialDirection(end - start);
         Vector3 anchor = packet.restart ? transform.position : queuedEnd;
-        if (direction == 0 || !anchor.Equals(start) ||
+        if (finalPieceQueued || direction == 0 || !anchor.Equals(start) ||
             (packet.restart ? !explicitStop : direction != chainDirection))
         {
-            StopTrajectory("invalid_axial_chain");
+            StopTrajectory("invalid_chain");
             return;
         }
         chainDirection = direction;
@@ -181,11 +197,18 @@ public class DroneCommandSubscriber : MonoBehaviour
                 return;
             }
         }
+        else if (packet.speed > 2f || (!packet.restart && packet.speed != chainSpeed))
+        {
+            StopTrajectory("invalid_constant_speed");
+            return;
+        }
+        chainSpeed = packet.speed;
+        finalPieceQueued = packet.finish;
         chainProfile = packet.profile;
         lastEndSpeed = packet.end_speed;
         pending.Enqueue(new Segment { Start = start, End = end, Speed = packet.speed,
             Duration = string.IsNullOrEmpty(packet.profile) ? 0f : packet.duration, StartSpeed = packet.start_speed, EndSpeed = packet.end_speed,
-            ExpiryMs = packet.expires_ms, ReceivedMs = now });
+            ExpiryMs = packet.expires_ms, ReceivedMs = now, Finish = packet.finish });
         queuedEnd = end;
         lastSequence = packet.sequence;
     }
@@ -262,7 +285,8 @@ public class DroneCommandSubscriber : MonoBehaviour
             else
             {
                 consumed = Mathf.Min(frameTime, distance / segment.Speed);
-                next = Vector3.MoveTowards(current, segment.End, segment.Speed * consumed);
+                next = consumed >= distance / segment.Speed ? segment.End :
+                    Vector3.MoveTowards(current, segment.End, segment.Speed * consumed);
                 actualSpeed = segment.Speed;
             }
             // Sweep each actual movement before moving; stop on reported contact.
@@ -276,19 +300,17 @@ public class DroneCommandSubscriber : MonoBehaviour
             if (segment.Duration > 0f) actualSpeed = segment.EndSpeed;
             frameTime -= consumed;
             pending.Dequeue();
-        }
-        if (pending.Count == 0 && actualSpeed > .01f)
-        {
-            starvationCount++;
-            if (!string.IsNullOrEmpty(chainProfile))
+            if (segment.Finish)
             {
-                // A missing continuation must not restart at the old nonzero
-                // speed. Require the normal STOP/reanchor handshake first.
-                StopTrajectory("command_starvation");
+                StopTrajectory("chain_complete");
                 return;
             }
         }
-        if (pending.Count == 0) actualSpeed = 0f;
+        if (pending.Count == 0 && actualSpeed > 0f)
+        {
+            starvationCount++;
+            StopTrajectory("command_starvation");
+        }
     }
 
     void StopTrajectory(string reason)
@@ -296,6 +318,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         actualSpeed = 0f;
         lastEndSpeed = 0f;
         chainProfile = null;
+        finalPieceQueued = false;
         explicitStop = false;
         chainDirection = 0;
         stopReason = reason;
@@ -308,6 +331,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     public void ResetForTrial()
     {
         StopTrajectory("course_reset");
+        starvationCount = 0;
         appliedDistance = 0;
         lastSequence = 0;
     }

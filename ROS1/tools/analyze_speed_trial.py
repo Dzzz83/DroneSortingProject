@@ -1,5 +1,6 @@
 """Check recorded physical acceptance and speed-profile continuity together."""
 import argparse
+from collections import Counter
 import json
 import math
 from pathlib import Path
@@ -7,10 +8,88 @@ from pathlib import Path
 from verify_warehouse import analyze
 
 
+def analyze_constant(folder, result, observations, requested):
+    """Compare commands with independently recorded movement in Unity seconds."""
+    commands = [row['data'] for row in observations if row['kind'] == 'command']
+    navigation = [row['data'] for row in observations if row['kind'] == 'navigation']
+    trace = [json.loads(json.loads(line)['trajectory'])
+             for line in (folder / 'physical.jsonl').read_text().splitlines()]
+    violations = set()
+    heading = None
+    turns = moves = 0
+    sequence = None
+    for packet in commands:
+        if packet.get('stop'):
+            heading = None
+            sequence = packet['sequence']
+            continue
+        if sequence is None or packet['sequence'] != sequence + 1:
+            violations.add('missing_or_reordered_command')
+        sequence = packet['sequence']
+        moves += 1
+        if packet.get('profile') or packet['speed'] != requested:
+            violations.add('wrong_speed_or_profile')
+        dx, dy, dz = (packet['end'][axis] - packet['start'][axis] for axis in 'xyz')
+        if dz == 0:
+            angle = math.atan2(dy, dx)
+            if heading is not None and math.cos(angle - heading) < math.cos(math.radians(1)):
+                turns += 1
+            heading = angle
+        elif dx or dy or heading is not None:
+            violations.add('mixed_or_unconfirmed_climb')
+
+    speeds = []
+    moving_seconds = 0.
+    for a, b in zip(trace, trace[1:]):
+        dt = b['simulation_time'] - a['simulation_time']
+        distance = b['applied_distance'] - a['applied_distance']
+        if dt < 0 or distance < 0 or (dt == 0 and distance > 0):
+            violations.add('invalid_execution_counters')
+        elif distance > 0:
+            moving_seconds += dt
+            speeds.append(distance / dt)
+    peak = max(speeds, default=0.)
+    reported = max(sample['actual_speed'] for sample in trace)
+    if (not 0 < requested <= 2 or not math.isclose(reported, requested, abs_tol=.001)
+            or not math.isclose(peak, requested, abs_tol=.02)):
+        violations.add('measured_speed_mismatch')
+    expected = {'', 'initial', 'requested_stop', 'chain_complete', 'command_starvation'}
+    rejected = {sample['stop_reason'] for sample in trace} - expected
+    starvation = max(sample['starvation_count'] for sample in trace)
+    # Queue backpressure can occur during full-speed flight. Count status
+    # samples separately from actual executor stops and synchronous plan time.
+    active = [s for s in navigation if s['position'] is not None and s['state'] == 'NAVIGATING']
+    reasons = Counter(s['reason'] for s in active if s['reason'] != 'MOVING')
+    if not active or any(s['speed_ceiling'] != requested for s in active):
+        violations.add('missing_or_inconsistent_speed_setting')
+    recorder = folder / 'result.txt'
+    arrived = recorder.is_file() and recorder.read_text().strip() == 'ARRIVED'
+    result.update(
+        requested_speed_m_s=requested, peak_reported_speed_m_s=reported,
+        peak_sampled_simulation_speed_m_s=peak,
+        moving_speed_m_s=result['applied_distance_m'] / moving_seconds if moving_seconds else None,
+        movement_commands=moves, turns_over_one_degree=turns,
+        status_samples=dict(reasons), planning=active[-1]['planning_metrics'] if active else None,
+        starvation_count=starvation, executor_rejections=sorted(rejected),
+        profile_violations=sorted(violations), recorder_arrived=arrived,
+    )
+    result['accepted'] = bool(result['accepted'] and arrived and moves and speeds
+                              and not violations and not rejected and not starvation)
+    return result
+
+
 def analyze_speed_trial(folder):
     result = analyze(folder / 'physical.jsonl')
     observations = [json.loads(line) for line in
                     (folder / 'observations.jsonl').read_text().splitlines()]
+    config = folder / 'configuration.json'
+    if config.exists():
+        settings = json.loads(config.read_text())
+        # Earlier constant-chain trials stored the profile only in navigation status.
+        profile = next((row['data'].get('motion_profile') for row in observations
+                        if row['kind'] == 'navigation'), None)
+        if settings.get('motion_profile', profile) == 'constant':
+            return analyze_constant(folder, result, observations, settings['speed'])
     statuses = [row['data'] for row in observations if row['kind'] == 'trajectory']
     commands = [row['data'] for row in observations if row['kind'] == 'command']
     profiles = [packet for packet in commands if packet.get('profile') == 'linear_speed_v1']

@@ -1,15 +1,21 @@
 <launch>
+    <arg name="diagnostics" default="false" />
     <arg name="dashboard" default="false" />
     <arg name="algorithm" default="astar" />
+    <arg name="ppo_contract" default="round6" />
+    <arg name="ppo_model" default="$(find drone_sorting)/models/ppo_avoidance.onnx" />
     <arg name="speed" default="0.4" />
     <include file="$(find drone_sorting)/launch/unity_endpoint.launch" />
     <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
     <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">
         <rosparam command="load" file="$(find drone_sorting)/config/navigation.yaml" />
+        <param name="diagnostics" value="$(arg diagnostics)" />
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
-        <param name="motion_profile" value="ramped" />
+        <param name="motion_profile" value="constant" />
+        <param name="ppo_contract" value="$(arg ppo_contract)" />
+        <param name="ppo/model" value="$(arg ppo_model)" />
         <param name="speed" value="$(arg speed)" />
-        <rosparam param="destination">[34.0, 119.5, 2.8]</rosparam>
+        <rosparam param="destination">[34.0, 143.5, 2.8]</rosparam>
     </node>
 </launch>
