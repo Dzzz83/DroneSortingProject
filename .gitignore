@@ -33,7 +33,6 @@ node_modules/
 Thumbs.db
 
 # Local agent guidance
-/AGENTS.md
 /.agents/
 
 # Optional local connector instrumentation; recreated by connector_diagnostics.py

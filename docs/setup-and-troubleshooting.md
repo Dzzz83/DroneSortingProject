@@ -30,3 +30,14 @@ Unity Pipeline is installed for project-targeted Editor inspection. Use
 `unity command --project-path Unity editor status` and the installed
 `unity-pipeline` skill for Editor automation. Batch acceptance uses
 `WarehouseVerification.Begin` as documented in [operations](operations.md).
+
+## Handoff word limit
+
+`docs/HANDOFF.md` is limited to 600 whitespace-separated words, counting all
+Markdown content. Run `python3 scripts/check_handoff.py` from the repository root.
+
+Local Codex has a Stop hook in `.codex/hooks.json`. Review and trust it in
+`/hooks` from this checkout, then reload the session if needed. It requests one
+correction for an oversized or unreadable handoff, then stops with a warning if
+the check still fails. Hooks can be disabled and do not prevent oversized content
+being written temporarily. The check enforces length, not relevance or quality.

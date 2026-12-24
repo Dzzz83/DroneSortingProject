@@ -10,5 +10,5 @@ the scene and enter Play. The default loaded fixture attaches the package before
 occupancy publication. Use keys 1/2/3 for spectator views. Do not manually reset
 or move objects during acceptance. Stop Play and ROS between runs.
 
-See [operations](../docs/operations.md), [architecture](../docs/architecture.md)
+See [operations](../docs/operations.md), [architecture](../docs/ARCHITECTURE.md)
 and [verification](../docs/verification.md) for commands, contracts and evidence.

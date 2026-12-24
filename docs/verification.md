@@ -605,7 +605,7 @@ both model copies retain SHA-256
 Scene/prefab assets, package mechanics, safety budgets and movement authority are
 unchanged. The explicit `shared_move_wait_v1` candidate adds 48-cell hybrid
 inference under the existing worker and controller. See
-[contract](architecture.md#planning-and-movement) and
+[contract](data-contracts.md#planning-and-movement) and
 [commands](operations.md#dynamic-training-and-live-movewait).
 
 **Seeded training controls.** `DynamicScenarioVerification.Run` compiled in Unity
@@ -719,7 +719,7 @@ velocity. Overlaps select greatest 3D speed with a stable entity-ID tie break.
 The five unscaled CHW channels use spatial ROS Y/X: raw occupancy, loaded
 restriction, signed ROS X/Y m/s and validity. Footprint edges are conservative;
 current immutable evidence is shared across all modes. Velocity is never retained
-in search memory. See [contract](architecture.md#occupancy-transport) and
+in search memory. See [contract](data-contracts.md#occupancy-transport) and
 [scene setup/commands](operations.md#shared-sensing-and-scene-movers).
 
 **Equivalence and CPU.** Unity `SharedSensingVerification.Run` passed 36 fixtures
@@ -1078,7 +1078,7 @@ snapshots remain the authority for earlier intermediate versions. This later
 chat-switch documentation update changes no runtime code and does not invalidate
 the recorded checks; no tests or physical trials were rerun for it.
 
-[Plan](PLAN.md), [diagnosis](DEBUG.md) and [worker ownership](architecture.md#planning-and-movement).
+[Plan](PLAN.md), [diagnosis](DEBUG.md) and [worker ownership](data-contracts.md#planning-and-movement).
 Keep raw evidence under ignored `ROS1/build/starvation-check/`. Each trial saves
 configuration, source hashes/snapshots, ROS/Unity logs, independent physical
 samples, observer traces, speed acceptance and a version 1 run record.

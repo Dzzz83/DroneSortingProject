@@ -459,7 +459,7 @@ does not establish a physical pause. Completed discarded proposals still count
 once. The movement owner wakes on useful feedback and retains periodic deadline
 checks; status stays capped at 50 Hz. `execution_metrics` reports queue/planning
 waits, callback lock wait and wall time from the most recent changed feedback to
-the next command. See [metric limits and worker ownership](architecture.md#planning-and-movement)
+the next command. See [metric limits and worker ownership](data-contracts.md#planning-and-movement)
 and [repair trials](verification.md#command-starvation-repair).
 
 For a recorded trial with `ros.log` and `observations.jsonl`, summarize the calls
@@ -630,7 +630,7 @@ attach competing movement scripts. Future rotating scripted movers must implemen
 
 The verified default is 48×48×24 (12 m). `DRONE_OCCUPANCY_SIDE=64` or `32` selects comparison coverage. All four startup modes
 receive the same version 2 snapshot. The default policy remains Round 6; the shared Move/Wait candidate requires
-an explicit contract and model selection below. The [transport contract](architecture.md#occupancy-transport) defines
+an explicit contract and model selection below. The [transport contract](data-contracts.md#occupancy-transport) defines
 coordinates, overlap selection, unknown velocity and the five unscaled channels.
 
 Run the batch Editor method `SharedSensingVerification.Run` on a closed/isolated
@@ -684,7 +684,7 @@ environment and a fresh run ID with `--pilot cnn --shared-grid 48 --arenas 1
 non-reactive human/forklift proxies, including crossings, turns, head-on traffic,
 overtaking, blockages and mixed encounters. Evaluation `eval_seed` resets the
 layout/traffic sequence; seed 0 keeps training variation. See the
-[episode and reward contract](architecture.md#planning-and-movement).
+[episode and reward contract](data-contracts.md#planning-and-movement).
 The 300-second simulation timeout includes waits. Branch changes add a
 representative 80 ms stationary delay; actual warehouse feedback timing varies.
 This checkpoint establishes behavior, not a trained policy's success rate.
