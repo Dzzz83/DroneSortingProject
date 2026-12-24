@@ -154,10 +154,9 @@ class HeuristicPlanner:
         lateral = self._bypass_step(start, self.side, clearance)
         if lateral is not None:
             return PlanResult('READY', 'heuristic_bypass', (start, lateral))
-        if not self.recoveries:
-            opposite = self._bypass_step(start, -self.side, clearance)
-            if opposite is not None:
-                self.side *= -1
-                self.open_start = None
-                return PlanResult('READY', 'heuristic_alternative', (start, opposite))
+        opposite = self._bypass_step(start, -self.side, clearance)
+        if opposite is not None:
+            self.side *= -1
+            self.open_start = None
+            return PlanResult('READY', 'heuristic_alternative', (start, opposite))
         return PlanResult('HOLD', 'heuristic_sides_blocked')

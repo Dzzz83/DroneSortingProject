@@ -36,7 +36,12 @@ class LocalGoalPlanner:
         if self.destination != destination:
             self.reset('destination_changed')
             self.destination = destination
-        clearance = ObservedClearance(self.planner.map, self.planner.envelope, evidence)
+        clearance = ObservedClearance(
+            self.planner.map, self.planner.envelope, evidence,
+            focus=start,
+            margin_m=self.radius + max(self.planner.envelope.half_x,
+                                       self.planner.envelope.half_y) + 2.0,
+        )
         if not clearance.volume_free(start):
             return PlanResult('HOLD', 'start_envelope_not_observed_free')
         if self.goal is not None and math.dist(start, self.goal) <= .15:

@@ -10,6 +10,7 @@ from drone_sorting.mapping.dstar_lite import DStarLite
 from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.local_planner import LocalPlanner, PlanResult
+from drone_sorting.mapping.occupancy import apply_motion_hazard
 from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
 
@@ -114,6 +115,20 @@ class PlanningEngine:
             if planner.last_time is None or request.observed_time > planner.last_time:
                 planner.observe(request.physical, request.target, request.observed_time)
         evidence = local_map.current if reactive else local_map.memory()
+        if not isinstance(planner, PpoPlanner) and hasattr(local_map, 'motion_hazard'):
+            hazard = local_map.motion_hazard(
+                request.anchor[2] - request.envelope.below,
+                request.anchor[2] + request.envelope.above,
+            )
+            if hazard is not None:
+                evidence = apply_motion_hazard(
+                    evidence, hazard,
+                    keep_clear=request.anchor, envelope=request.envelope,
+                    resolution=local_map.settings.resolution,
+                )
+                if isinstance(planner, HeuristicPlanner):
+                    planner.map = copy(local_map)
+                    planner.map.current = evidence
         started = time.perf_counter()
         if isinstance(planner, MoveWaitPlanner) and request.paused:
             planner.pause()
