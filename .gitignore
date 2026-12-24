@@ -56,3 +56,4 @@ Unity/Assets/ML-Agents.meta
 /ROS1/history/backups/
 /ROS1/history/pgdata/
 *.dump
+/AGENTS.md
