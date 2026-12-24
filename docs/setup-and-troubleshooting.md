@@ -36,8 +36,9 @@ Unity Pipeline is installed for project-targeted Editor inspection. Use
 `docs/HANDOFF.md` is limited to 600 whitespace-separated words, counting all
 Markdown content. Run `python3 scripts/check_handoff.py` from the repository root.
 
-Local Codex has a Stop hook in `.codex/hooks.json`. Review and trust it in
-`/hooks` from this checkout, then reload the session if needed. It requests one
-correction for an oversized or unreadable handoff, then stops with a warning if
-the check still fails. Hooks can be disabled and do not prevent oversized content
-being written temporarily. The check enforces length, not relevance or quality.
+The agent-workflow bundle installs the handoff limit as a global Codex Stop
+hook. Review/trust it in `/hooks` on each machine. It checks the active project's
+`docs/HANDOFF.md` when present and requests at most one correction, then stops
+with a warning if the check still fails. Remove older project-local handoff
+registrations to avoid running it twice. `scripts/check_handoff.py` remains a
+manual check. Hooks can be disabled; the check enforces length, not relevance.
