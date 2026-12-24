@@ -80,6 +80,8 @@ def run_policy(env: UnityEnvironment, behavior: str, policy: Policy, per_arena: 
             if k < per_arena:
                 if terminal_steps.interrupted[i]:
                     outcome = "timeout"
+                elif terminal_steps.reward[i] < -1.:  # only a traffic contact costs this much
+                    outcome = "contact"
                 else:
                     outcome = "goal"
                 records.append({
@@ -105,12 +107,12 @@ def wilson(successes: int, n: int, z: float = 1.96) -> Tuple[float, float]:
 
 def summarize(label: str, records: List[dict]) -> None:
     n = len(records)
-    counts = {o: sum(r["outcome"] == o for r in records) for o in ("goal", "timeout")}
+    counts = {o: sum(r["outcome"] == o for r in records) for o in ("goal", "timeout", "contact")}
     lo, hi = wilson(counts["goal"], n)
     goal_times = [r["seconds"] for r in records if r["outcome"] == "goal"]
     mean_time = f"{np.mean(goal_times):.1f} s" if goal_times else "-"
     print(f"{label}: {n} episodes | goal {counts['goal'] / n:.1%} (95% CI {lo:.1%}-{hi:.1%}) | "
-          f"timeout {counts['timeout'] / n:.1%} | "
+          f"timeout {counts['timeout'] / n:.1%} | contact {counts['contact'] / n:.1%} | "
           f"mean time to goal {mean_time}")
 
 
@@ -134,7 +136,7 @@ def compare(label_a: str, a: List[dict], label_b: str, b: List[dict]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("models", nargs="+", help="ML-Agents ONNX files")
+    parser.add_argument("models", nargs="+", help="ML-Agents ONNX files (round 7: PPO_CONTRACT=traffic_v1 and --behavior TrafficAvoidance)")
     parser.add_argument("--seed", type=int, default=1, help="evaluation layout set (non-zero)")
     parser.add_argument("--episodes-per-arena", type=int, default=14)  # 36 arenas: 504 layouts
     parser.add_argument("--pilot", action="store_true", help="Experimental turn + Move/Wait policy")

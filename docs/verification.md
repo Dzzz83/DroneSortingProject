@@ -1,5 +1,7 @@
 # Verification and recorded results
 
+Round 7 (`traffic_v1`), trained for moving obstacles at up to 2.0 m/s: [results and limits](ppo-round7-traffic.md).
+
 Latest extended-yard Round 6 checks: [refill/reporting repair and speed trials](round6-highspeed-diagnosis.md).
 Three 1.2 m/s trials passed; the 1.6 and 2.0 m/s failures remain recorded.
 Published repair: `aa831fe`; training experiment tools: `5fffe71`; teammate scene:

@@ -45,11 +45,11 @@ def volumes_free(clearance, points):
     return free
 
 
-def free_travel(clearance, position, heading):
+def free_travel(clearance, position, heading, travel_range=TRAVEL_RANGE):
     """Metres the envelope can move in each direction: heading first, then clockwise
-    seen from above, in TRAVEL_STEP increments up to TRAVEL_RANGE."""
+    seen from above, in TRAVEL_STEP increments up to travel_range."""
     angles = heading - np.arange(DIRECTIONS) * 2 * math.pi / DIRECTIONS
-    steps = np.arange(1, round(TRAVEL_RANGE / TRAVEL_STEP) + 1) * TRAVEL_STEP
+    steps = np.arange(1, round(travel_range / TRAVEL_STEP) + 1) * TRAVEL_STEP
     offsets = np.stack((np.outer(np.cos(angles), steps), np.outer(np.sin(angles), steps),
                         np.zeros((DIRECTIONS, len(steps)))), axis=2)
     free = volumes_free(clearance, (np.asarray(position) + offsets).reshape(-1, 3))
@@ -57,12 +57,12 @@ def free_travel(clearance, position, heading):
     return reached * TRAVEL_STEP
 
 
-def observation(travel, bearing_ros, goal_distance, speed, last_turn):
+def observation(travel, bearing_ros, goal_distance, speed, last_turn, speeds=TRAINED_SPEEDS, travel_range=TRAVEL_RANGE):
     """Build the vector exactly as DroneAvoidanceAgent.CollectObservations."""
     bearing_unity = -bearing_ros
-    low, high = TRAINED_SPEEDS
+    low, high = speeds
     return np.asarray([
-        *(travel / TRAVEL_RANGE), math.sin(bearing_unity), math.cos(bearing_unity),
+        *(travel / travel_range), math.sin(bearing_unity), math.cos(bearing_unity),
         min(max(goal_distance / GOAL_SCALE, 0.), 1.),
         min(max((speed - low) / (high - low), 0.), 1.), last_turn], dtype=np.float32)
 
@@ -70,7 +70,7 @@ def observation(travel, bearing_ros, goal_distance, speed, last_turn):
 class OnnxPolicy:
     """Deterministic action from an ML-Agents ONNX export."""
 
-    def __init__(self, path):
+    def __init__(self, path, sizes=(BASE_INPUTS, INPUTS)):
         try:
             onnxruntime = import_module('onnxruntime')  # Optional outside PPO.
         except (ImportError, OSError) as error:
@@ -82,8 +82,8 @@ class OnnxPolicy:
         except Exception as error:
             raise ValueError(f'Cannot load PPO model {path}: {error}') from error
         inputs = self.session.get_inputs()
-        if len(inputs) != 1 or len(inputs[0].shape) != 2 or inputs[0].shape[-1] not in (BASE_INPUTS, INPUTS):
-            raise ValueError(f'PPO expects one input with {BASE_INPUTS} or {INPUTS} features')
+        if len(inputs) != 1 or len(inputs[0].shape) != 2 or inputs[0].shape[-1] not in sizes:
+            raise ValueError('PPO expects one input with %s features' % ' or '.join(map(str, sizes)))
         self.input = inputs[0].name
         self.size = inputs[0].shape[-1]
         self.output = 'deterministic_continuous_actions'

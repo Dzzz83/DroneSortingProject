@@ -133,7 +133,7 @@ namespace DroneSorting.PPO
             Vector3 dir = AxisDirection();
             Vector3 side = Vector3.Cross(Vector3.up, dir);
             Ends(dir, 12f, out start, out goal);
-            float width = Random.Range(12f, 32f), depth = Random.Range(8f, 14f);
+            float width = Random.Range(12f, arena.maxBuildingWidth), depth = Random.Range(8f, 14f);
             float lateral = Random.Range(-1f, 1f) * (arena.size * 0.5f - width / 2f);
             Vector3 centre = dir * (arena.size * 0.5f - depth / 2f - Random.Range(0f, 8f)) + side * lateral;
             goal = centre + side * Random.Range(-0.5f, 0.5f) * (width - 5f) + dir * Random.Range(-0.5f, 0.5f) * (depth - 5f)

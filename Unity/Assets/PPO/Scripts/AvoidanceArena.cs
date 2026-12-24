@@ -18,6 +18,7 @@ namespace DroneSorting.PPO
         public float yardProbability = 0.25f;
         public float doorwayProbability = 0.2f;
         public float buildingProbability = 0.4f; // the rest are scattered boxes
+        public float maxBuildingWidth = 32f;
         public int maxEpisodeSteps = 15000; // 300 s at 50 Hz
         private const int ObstaclePool = 20;
 
@@ -32,6 +33,8 @@ namespace DroneSorting.PPO
         private AvoidanceRouteField routes;
         public bool Dynamic { get; private set; }
         public DynamicAvoidanceScenario Traffic { get; private set; }
+        /// <summary>Moving obstacles for TrafficAvoidanceAgent; null in every other mode.</summary>
+        public TrafficScenario Vehicles { get; private set; }
         public int EpisodeStage { get; private set; }
         public int EpisodeSeed { get; private set; }
         public string LayoutKind { get; set; }
@@ -47,6 +50,17 @@ namespace DroneSorting.PPO
             {
                 flightHeightRange = new Vector2(2.8f, 2.8f);
                 Traffic = new DynamicAvoidanceScenario(transform);
+            }
+            if (!policyPilot && AvoidanceTrainingManager.TrafficMode)
+            {
+                flightHeightRange = new Vector2(2.6f, 3f);
+                maxEpisodeSteps = 12000; // 240 s
+                // Warehouse B is 45 m wide with one door, so long searches must be practised.
+                maxBuildingWidth = 46f;
+                yardProbability = 0.2f;
+                doorwayProbability = 0.1f;
+                buildingProbability = 0.6f;
+                Vehicles = new TrafficScenario();
             }
             float half = size * 0.5f;
             CreateBox("Floor", new Vector3(0f, -0.05f, 0f), new Vector3(size, 0.1f, size), new Color(0.35f, 0.35f, 0.38f));
@@ -91,10 +105,11 @@ namespace DroneSorting.PPO
             if (policyPilot && DronePolicyPilotAgent.Contract == "shared_move_wait_v2"
                 && (!cnn || System.Environment.GetEnvironmentVariable("PPO_SHARED_GRID") != "48"))
                 throw new System.InvalidOperationException("Recovery contract requires a 5x48x48 CNN");
-            parameters.BehaviorName = policyPilot ? "DronePolicyPilot" : DroneAvoidanceAgent.BehaviorNameValue;
+            parameters.BehaviorName = policyPilot ? "DronePolicyPilot"
+                : Vehicles != null ? TrafficAvoidanceAgent.BehaviorNameValue : DroneAvoidanceAgent.BehaviorNameValue;
             parameters.BrainParameters.VectorObservationSize = policyPilot
                 ? (cnn ? DronePolicyPilotAgent.ConfiguredVectorSize : DronePolicyPilotAgent.StackedSize)
-                : DroneAvoidanceAgent.ObservationSize;
+                : Vehicles != null ? TrafficAvoidanceAgent.ObservationSize : DroneAvoidanceAgent.ObservationSize;
             parameters.BrainParameters.NumStackedVectorObservations = 1;
             parameters.BrainParameters.ActionSpec = policyPilot
                 ? new Unity.MLAgents.Actuators.ActionSpec(1, new[] { 2 })
@@ -108,6 +123,12 @@ namespace DroneSorting.PPO
                 agent.cnn = cnn;
                 agent.dynamicArena = Dynamic ? this : null;
                 agent.MaxStep = Dynamic ? 0 : 256;
+            }
+            else if (Vehicles != null)
+            {
+                var agent = drone.AddComponent<TrafficAvoidanceAgent>();
+                agent.course = this;
+                agent.MaxStep = maxEpisodeSteps;
             }
             else
             {
@@ -155,6 +176,14 @@ namespace DroneSorting.PPO
                 if (!float.IsInfinity(routes.RouteLength(start))) break;
             }
             goalMarker.position = goal;
+            if (Vehicles != null)
+            {
+                routes.ResetRemaining(start);
+                List<Vector3> route = routes.Route(start);
+                Vector3 from = start, to = goal;
+                Vehicles.Reset(start, goal, transform.position.y, f => route.Count == 0 ? Vector3.Lerp(from, to, f)
+                    : route[Mathf.RoundToInt(f * (route.Count - 1))]);
+            }
             if (Dynamic)
             {
                 routes.ResetRemaining(start);

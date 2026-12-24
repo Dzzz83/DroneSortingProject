@@ -112,6 +112,13 @@ Launch from the host repository root with the local dependencies on the search p
 PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=round6 speed:=0.6 dashboard:=true
 ```
 
+**Round 7** (`ppo_contract:=traffic_v1`, opt-in) is the policy trained for moving obstacles at
+0.6-2.0 m/s. It uses the same dependencies and its own model:
+
+```bash
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=traffic_v1 speed:=2.0 dashboard:=true
+```
+
 On Windows without native ROS, run ROS in Docker and Unity on the host:
 
 ```bash
@@ -233,6 +240,9 @@ PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_ware
 Stop Play and ROS between attempts and start the scene fresh. The 1.2 m/s result
 is a tested configuration, not a proven boundary above which every run fails.
 
+Round 7 (`traffic_v1`) passed five of five recorded headless runs at **2.0 m/s** and two of
+two at 1.2 m/s on this course. See [results and limits](docs/ppo-round7-traffic.md).
+
 All modes turn without braking between connected level segments. Vertical
 movement requires a separate chain. If approved movement runs out, Unity
 holds position until ROS confirms STOP and restarts from the measured pose.
@@ -277,7 +287,8 @@ map, only a memory of where the current trip has been, so it can still follow a
 wall the wrong way. It reports a stall after 30 simulated seconds of continuous planning
 within 0.5 m of its anchor. For the PR author’s four recorded PPO runs see
 [verification](docs/verification.md#ppo-steering-live-runs--2026-12-19). `Training/ppo_avoidance/fly_course.py`
-is a historical simulator. Its feedback lacks the current constant-chain handshake and simulation clock. Use the [ROS/Unity speed runner](docs/operations.md#automated-speed-trials) for validation.
+flies the real controller offline on the exported course with its forklifts; ROS transport and
+rendering are not simulated. Use the [ROS/Unity speed runner](docs/operations.md#automated-speed-trials) for validation.
 
 For Linux GPU setup and opt-in encoder probes, see the
 [training pilot commands](docs/operations.md#experimental-ppo-training-pilot).

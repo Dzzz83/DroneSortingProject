@@ -69,7 +69,15 @@ class PpoPlanner:
         self.segment = settings['segment_m']
         self.goal_radius = settings['goal_radius_m']
         self.stall_limit = settings['stall_s']
-        self.policy = policy if policy is not None else OnnxPolicy(settings['model'])
+        self.policy = policy if policy is not None else self.load_policy(settings['model'])
+        self.reset()
+
+    @staticmethod
+    def load_policy(path):
+        return OnnxPolicy(path)
+
+    def cancel(self):
+        """The controller discarded a proposal after a stop."""
         self.reset()
 
     def reset(self):
@@ -122,14 +130,10 @@ class PpoPlanner:
         if self.heading is None:
             self.heading = math.atan2(dy, dx)
         if self.decision_due(now):
-            travel = free_travel(clearance, start, self.heading)
             bearing = wrap(math.atan2(dy, dx) - self.heading)
             self.memory.record(physical, math.dist(physical[:2], destination[:2]))
             trail = self.memory.features(start, self.heading, distance)
-            self.last_inputs = travel, trail
-            inputs = np.concatenate((
-                observation(travel, bearing, distance, self.speed, self.last_turn), trail))
-            turn = self.policy(inputs)
+            turn = self.policy(self.inputs(clearance, current, start, physical, bearing, distance, trail))
             # Unity turns clockwise for positive actions; ROS heading is counter-clockwise.
             self.heading = wrap(self.heading - turn * MAX_TURN_RATE * self.period)
             self.last_turn = turn
@@ -138,3 +142,8 @@ class PpoPlanner:
         end = (start[0] + self.segment * math.cos(self.heading),
                start[1] + self.segment * math.sin(self.heading), start[2])
         return PlanResult('READY', 'ppo_step', (start, end))
+
+    def inputs(self, clearance, current, start, physical, bearing, distance, trail):
+        travel = free_travel(clearance, start, self.heading)
+        self.last_inputs = travel, trail
+        return np.concatenate((observation(travel, bearing, distance, self.speed, self.last_turn), trail))

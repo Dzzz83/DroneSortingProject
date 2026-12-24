@@ -83,6 +83,24 @@ namespace DroneSorting.PPO
             return best;
         }
 
+        /// <summary>The shortest route from a point, as node positions; empty when there is none.</summary>
+        public List<Vector3> Route(Vector3 from)
+        {
+            var route = new List<Vector3>();
+            int at = -1;
+            float best = float.PositiveInfinity;
+            ForNearNodes(from, 1, i => { if (routeLength[i] < best) { best = routeLength[i]; at = i; } });
+            while (at >= 0)
+            {
+                route.Add(NodePosition(at));
+                int next = -1;
+                best = routeLength[at];
+                ForNearNodes(NodePosition(at), 1, i => { if (routeLength[i] < best - 1e-4f) { best = routeLength[i]; next = i; } });
+                at = next;
+            }
+            return route;
+        }
+
         public void ResetRemaining(Vector3 start) => lastRoute = RouteLength(start);
 
         public float RemainingDistance(Vector3 position)

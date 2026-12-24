@@ -57,7 +57,7 @@ class MotionController:
             defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
             self.tuning = rospy.get_param('~ppo', defaults)
             contract = rospy.get_param('~ppo_contract', 'round6')
-            if contract not in ('round6', 'shared_move_wait_v1', 'shared_move_wait_v2'):
+            if contract not in ('round6', 'shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
                 raise ValueError('Invalid PPO contract')
             if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
                 raise ValueError('Invalid PPO tuning keys')

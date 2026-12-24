@@ -20,6 +20,9 @@ namespace DroneSorting.PPO
         /// episode (counted from the last env.reset) use the same layout every run.
         /// </summary>
         public static int EvalSeed { get; private set; }
+
+        /// <summary>PPO_CONTRACT=traffic_v1 trains TrafficAvoidanceAgent instead of round 6's agent.</summary>
+        public static bool TrafficMode => System.Environment.GetEnvironmentVariable("PPO_CONTRACT") == "traffic_v1";
         public static int EvaluationStage { get; private set; }
 
         private readonly List<AvoidanceArena> arenas = new List<AvoidanceArena>();
@@ -42,6 +45,11 @@ namespace DroneSorting.PPO
                 Random.InitState(17);
             }
 
+            if (TrafficMode && !policyPilot)
+            {
+                arenaSize = 64f;
+                arenaSpacing = 72f;
+            }
             int columns = Mathf.CeilToInt(Mathf.Sqrt(arenaCount));
             for (int i = 0; i < arenaCount; i++)
             {
