@@ -22,7 +22,7 @@ and give developers separate tools to investigate and compare runs.
 records user acceptance. A checkpoint depends on the preceding checkpoint unless a narrower
 independent task is explicitly agreed.
 
-1. Read [project context](project_context.md), [handoff](HANDOFF.md), this
+1. Read [architecture](ARCHITECTURE.md), [handoff](HANDOFF.md), this
    checkpoint and its dependencies. Check Git status, current sources and the
    latest recorded evidence. Stay on the current branch and preserve local work.
 2. Implement only the requested scope, including its tests and relevant documentation.
@@ -50,7 +50,7 @@ independent task is explicitly agreed.
 - ROS owns approval and the sole movement publisher. Unity owns execution,
   physical collision observations and packages. Preserve the loaded rectangular
   envelope plus 0.25 m margin, fresh evidence, command ordering and reset/STOP
-  contracts in [architecture](architecture.md). Replace the axial-only horizontal
+  contracts in [data contracts](data-contracts.md). Replace the axial-only horizontal
   rule and ramped default deliberately in checkpoint 2 on **both** sides.
 - One constant-speed controller serves two experiments. Compare at 0.6 m/s,
   then request up to 2.0 m/s where validated. Stop when approved movement runs

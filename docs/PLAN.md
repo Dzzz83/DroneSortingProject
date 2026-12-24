@@ -30,7 +30,7 @@ Prioritize contact-free arrival, then reliable recovery and elapsed simulation
 time including waits. The last test is the real ROS–Unity workflow in
 `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 
-Keep the [movement contract](architecture.md#planning-and-movement), loaded
+Keep the [movement contract](data-contracts.md#planning-and-movement), loaded
 sweeps, speed limits, queue and starvation protections, STOP acknowledgement,
 measured restart and physical package checks unchanged. The policy proposes
 steering and Move/Wait. It cannot override safety. A stopped drone can still

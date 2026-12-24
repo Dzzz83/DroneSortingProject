@@ -121,5 +121,5 @@ still authorizes every movement. In the current implementation, choosing a new
 local goal resets D* Lite's search state, so reuse is limited across those goals.
 This is an implementation choice, not a universal restriction of D* Lite.
 
-See [architecture](architecture.md#incremental-grid-replanning) for implementation
+See [architecture](data-contracts.md#incremental-grid-replanning) for implementation
 details and [verification](verification.md) for measured results and limitations.

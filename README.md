@@ -37,7 +37,7 @@ They are not camera/LiDAR measurements. The rolling grid is 12 × 12 × 6 m,
 with 0.25 m cells (48 × 48 × 24), requested at 10 Hz. Version 2 snapshots
 also carry instantaneous collider velocity for all four planners. Checkpoint 3
 selected 12 m after 16 m trials failed the starvation gate; `DRONE_OCCUPANCY_SIDE=64`
-or `32` remains available for comparison. See the [sensing contract](docs/architecture.md#occupancy-transport)
+or `32` remains available for comparison. See the [sensing contract](docs/data-contracts.md#occupancy-transport)
 and [scene mover setup](docs/operations.md#shared-sensing-and-scene-movers).
 ROS retains last-seen occupancy for search; immediate motion requires fresh free-space coverage of the
 whole loaded stopping sweep. Vehicle orientation stays fixed during travel.
@@ -186,8 +186,8 @@ do not implement the scoped contact permissions required for visual pickup/place
 
 ## Further documentation
 
-[Operations](docs/operations.md) · [Architecture](docs/architecture.md) ·
-[Project context](docs/project_context.md) · [Mission plan](docs/PLAN.md) ·
+[Operations](docs/operations.md) · [Architecture](docs/ARCHITECTURE.md) ·
+[Mission plan](docs/PLAN.md) ·
 [Cleanup plan](docs/CLEANUP_PLAN.md) · [Handoff](docs/HANDOFF.md) ·
 [Setup/troubleshooting](docs/setup-and-troubleshooting.md) ·
 [A* and D* Lite explained](docs/astar-and-dstar-lite.md)
@@ -241,7 +241,7 @@ checking the existing route and wakes on useful feedback to refill promptly;
 status remains capped at 50 Hz. Safety budgets and STOP/restart rules are unchanged.
 Refill pieces shorten to the remaining queue allowance so coordinate rounding
 does not withhold an otherwise valid continuation at the 0.24 m boundary.
-See [planning and movement](docs/architecture.md#planning-and-movement) and the
+See [planning and movement](docs/data-contracts.md#planning-and-movement) and the
 [starvation repair verification](docs/verification.md#command-starvation-repair).
 Use matching ROS and Unity sources. Older executors report
 `constant_chain_unavailable` in ROS and cannot start the current workflow.
@@ -294,7 +294,7 @@ optimizer update in a separate copy. Existing runners keep their original loggin
 
 The [PPO refactor record](docs/verification.md#ppo-refactor-checkpoint-1)
 documents the Round 6 baseline, seeded replay and loaded smoke checks.
-See [planner architecture](docs/architecture.md)
+See [planner architecture](docs/ARCHITECTURE.md)
 for policy encoding, navigation state and training responsibilities.
 
 CPU-only machine comparison: see the independent [PPO CPU benchmark](docs/cpu-benchmark.md).
