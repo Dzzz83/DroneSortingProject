@@ -1,0 +1,78 @@
+using UnityEngine;
+
+// All positions are Unity world X,Z. The optional approach polyline describes
+// bends before the crossing, not commands to the drone.
+[System.Serializable]
+public sealed class CrossingPrediction
+{
+    [Tooltip("Seconds the obstacle should arrive ahead of the drone.")]
+    public float arrivalOffset;
+    public Vector2[] approach = System.Array.Empty<Vector2>();
+    public float Eta { get; private set; } = float.PositiveInfinity;
+    public float Speed { get; private set; }
+    public float CrossingX { get; private set; }
+
+    Transform tracked;
+    Vector2 previous, velocity;
+    float elapsed;
+
+    public void Reset()
+    {
+        tracked = null;
+        elapsed = Speed = 0f;
+        velocity = Vector2.zero;
+        Eta = float.PositiveInfinity;
+    }
+
+    public bool Due(Transform drone, float dt, Vector3 start, float endX, float z,
+                    float speed, float radius = 0f, float halfWidth = 0f)
+    {
+        Eta = float.PositiveInfinity;
+        if (!drone || !drone.gameObject.activeInHierarchy) { Reset(); return false; }
+        Vector2 p = new Vector2(drone.position.x, drone.position.z);
+        Vector2 step = p - previous;
+        previous = p;
+        if (tracked != drone || step.sqrMagnitude > 1f)
+        {
+            Reset();
+            tracked = drone;
+            return false;
+        }
+
+        // Smooth the discrete position commands over several physics ticks.
+        elapsed = Mathf.Min(.32f, elapsed + dt);
+        velocity = Vector2.Lerp(velocity, step / dt, dt / elapsed);
+        Speed = velocity.magnitude;
+        if (step.y <= 0f || velocity.y < .02f || p.y >= z) return false;
+
+        float distance = (z - p.y) * Speed / velocity.y;
+        float x = p.x + velocity.x * (z - p.y) / velocity.y;
+        // Use remaining arc length on a known bend only while following it.
+        // Outside the corridor a replanned flight uses its observed heading.
+        float tail = 0f, best = 1f;
+        for (int i = approach.Length - 1; i > 0; --i)
+        {
+            Vector2 a = approach[i-1], b = approach[i], segment = b - a;
+            float length = segment.magnitude;
+            if (length < .001f) continue;
+            Vector2 along = segment / length;
+            float projection = Vector2.Dot(p - a, along);
+            Vector2 error = p - (a + along * projection);
+            if (projection >= 0 && projection <= length && error.sqrMagnitude < best &&
+                Vector2.Dot(velocity, along) > .85f * Speed)
+            {
+                best = error.sqrMagnitude;
+                distance = tail + length - projection;
+                x = approach[approach.Length-1].x + error.x;
+            }
+            tail += length;
+        }
+
+        float beginX = start.x + radius;
+        CrossingX = Mathf.Clamp(x, Mathf.Min(beginX, endX), Mathf.Max(beginX, endX));
+        if (Mathf.Abs(x - CrossingX) > halfWidth) return false;
+        Eta = distance / Speed;
+        float path = radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX);
+        return Eta <= path / Mathf.Max(.1f, speed) + arrivalOffset;
+    }
+}

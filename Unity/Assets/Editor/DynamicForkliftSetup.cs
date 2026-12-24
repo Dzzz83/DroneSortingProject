@@ -21,7 +21,7 @@ public static class DynamicForkliftSetup
             throw new InvalidOperationException("Expected milestone2 objects not found.");
         if (!visual.transform.IsChildOf(yard.transform) || !boxObject.transform.IsChildOf(yard.transform) || !cargo.transform.IsChildOf(yard.transform))
             throw new InvalidOperationException("Unexpected yard hierarchy.");
-        Vector3 travel = new Vector3(-10f,0f,0f);
+        Vector3 travel = new Vector3(4f,0f,0f);
         Undo.IncrementCurrentGroup();
         int group = Undo.GetCurrentGroup();
         Undo.SetCurrentGroupName("Configure extended dynamic forklift");
@@ -54,15 +54,15 @@ public static class DynamicForkliftSetup
             if (!traffic) traffic = Undo.AddComponent<DynamicForklift>(boxObject);
             Undo.RecordObject(traffic, "Configure traffic");
             traffic.visual = visual.transform; traffic.collisionBox = box; traffic.course = course; traffic.views = views;
-            traffic.travel = travel; traffic.forkliftSpeed = 1.5f; traffic.maximumTriggerDistance = 15f;
-            traffic.reactionLead = 2.5f; traffic.minimumTriggerDistance = 2f; traffic.holdSeconds = 5f;
+            traffic.travel = travel; traffic.forkliftSpeed = 2.5f;
+            traffic.turnRadius = 0f; traffic.prediction.arrivalOffset = 0f; traffic.holdSeconds = 5f;
             traffic.mode = DynamicForklift.TrafficMode.Approach;
             traffic.stopAtEnd = false;
             EditorUtility.SetDirty(traffic);
             EditorSceneManager.MarkSceneDirty(yard.scene);
             Undo.CollapseUndoOperations(group);
             Selection.activeGameObject = boxObject;
-            Debug.Log("Extended dynamic forklift configured UNSAVED: Cargo B Z=91, forklift Z=85, travel=10m. Inspect and save. Live avoidance not tested.");
+            Debug.Log("Extended dynamic forklift configured UNSAVED: Cargo B Z=91, forklift Z=85, travel=4m. Inspect and save. Live avoidance not tested.");
         }
         catch { Undo.RevertAllDownToGroup(group); Physics.SyncTransforms(); throw; }
     }

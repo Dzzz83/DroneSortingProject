@@ -28,13 +28,14 @@ public static class DynamicForkliftVerification
             "saved scene references");
         Require(traffic.gameObject == traffic.collisionBox.gameObject &&
             !traffic.transform.IsChildOf(traffic.visual), "velocity provider belongs to collision object");
-        Require(traffic.travel == new Vector3(-10f, 0f, 0f) && traffic.forkliftSpeed == 1.5f &&
+        Require(traffic.travel == new Vector3(4f, 0f, 0f) && traffic.forkliftSpeed == 2.5f &&
             traffic.holdSeconds == 5f, "saved crossing settings");
         Require(!traffic.collisionBox.isTrigger && !traffic.gameObject.isStatic,
             "moving solid collider is not static");
         string original = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
         float originalStep = Time.fixedDeltaTime;
         var checks = new List<string> { "saved scene wiring and crossing settings" };
+        Replay(traffic, checks);
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         try
         {
@@ -52,11 +53,12 @@ public static class DynamicForkliftVerification
             stationary.transform.SetParent(yard.transform);
             stationary.transform.position = new Vector3(3f, 2.8f, 0f);
             var drone = new GameObject("Tracked drone");
-            drone.transform.position = new Vector3(0f, 2.8f, -10f);
+            drone.transform.position = new Vector3(-5f, 2.8f, -10f);
             var course = new GameObject("Course").AddComponent<WarehouseCourse>();
             var views = new GameObject("Views").AddComponent<WarehouseCourseViews>();
             views.drone = drone.transform;
             traffic = box.AddComponent<DynamicForklift>();
+            traffic.travel = Vector3.left * 10f;
             traffic.visual = visual.transform;
             traffic.collisionBox = box.GetComponent<BoxCollider>();
             traffic.course = course;
@@ -82,7 +84,7 @@ public static class DynamicForkliftVerification
                 {
                     outbound = true;
                     Require(drone.transform.position.z < 0f, "crossing triggers before arrival");
-                    CheckVelocity(capture, box.transform.position, -1.5f, "outbound sensor velocity");
+                    CheckVelocity(capture, box.transform.position, -2.5f, "outbound sensor velocity");
                     CheckVelocity(capture, stationary.transform.position, 0f, "static sibling velocity");
                     checks.Add("approach trigger, outbound velocity and static sibling isolation");
                 }
@@ -94,7 +96,7 @@ public static class DynamicForkliftVerification
                 if (traffic.Velocity.x > 1f && !returning)
                 {
                     returning = true;
-                    CheckVelocity(capture, box.transform.position, 1.5f, "return sensor velocity");
+                    CheckVelocity(capture, box.transform.position, 2.5f, "return sensor velocity");
                     checks.Add("return sensor velocity");
                 }
             }
@@ -107,7 +109,7 @@ public static class DynamicForkliftVerification
             traffic.ResetTraffic();
             Require(box.transform.position == start && traffic.Velocity == Vector3.zero &&
                 float.IsPositiveInfinity(traffic.EstimatedArrival), "reset clears traffic state");
-            drone.transform.position = new Vector3(0f, 2.8f, -1.5f);
+            drone.transform.position = new Vector3(-5f, 2.8f, -1f);
             Step(update, 1);
             drone.transform.position += Vector3.forward * .012f;
             Step(update, 1);
@@ -118,7 +120,7 @@ public static class DynamicForkliftVerification
             traffic.enabled = true;
             views.drone = null;
             Step(update, 1);
-            Require(traffic.Velocity == Vector3.zero, "missing target clears stale velocity");
+            Require(traffic.Velocity.x < -2f, "committed crossing continues without target");
             views.drone = drone.transform;
             traffic.mode = DynamicForklift.TrafficMode.Parked;
             Step(update, 1);
@@ -128,22 +130,33 @@ public static class DynamicForkliftVerification
             // Reuse the fixture for a second direction. It must publish ROS Y
             // velocity (Unity Z), finish at its endpoint and reset to its start.
             traffic.mode = DynamicForklift.TrafficMode.Approach;
-            traffic.travel = new Vector3(0f, 0f, -19f);
-            traffic.forkliftSpeed = 1.5f;
-            traffic.reactionLead = 14f;
-            traffic.maximumTriggerDistance = 20f;
-            traffic.minimumTriggerDistance = 9f;
+            traffic.travel = new Vector3(12.5f, 0f, -4f);
+            traffic.turnRadius = 4f;
+            traffic.forkliftSpeed = 2f;
+            traffic.prediction.arrivalOffset = 1f;
             traffic.stopAtEnd = true;
             traffic.ResetTraffic();
-            drone.transform.position = new Vector3(0f, 2.8f, -8.5f);
+            drone.transform.position = new Vector3(10f, 2.8f, -8f);
             Step(update, 3);
             Require(traffic.Velocity == Vector3.zero, "stationary drone does not trigger longitudinal traffic");
-            drone.transform.position += Vector3.forward * .012f;
-            Step(update, 1);
-            Require(traffic.Velocity.z < -1f, "longitudinal approach triggers before arrival");
-            CheckVelocity(capture, box.transform.position, 0f, "longitudinal ROS Y velocity", -1.5f);
+            // Accelerate from rest and allow the approach filter to settle.
+            for (int i = 0; i < 60 && traffic.Velocity == Vector3.zero; ++i)
+            {
+                drone.transform.position += Vector3.forward * .012f;
+                Step(update, 1);
+            }
+            Require(traffic.Velocity.z < -1f && drone.transform.position.z < -4f,
+                "longitudinal approach triggers before arrival");
+            CheckVelocity(capture, box.transform.position, traffic.Velocity.x,
+                "turn sensor velocity", traffic.Velocity.z);
+            for (int i = 0; i < 180; i++)
+            {
+                Step(update, 1);
+                Require(Mathf.Abs(traffic.Velocity.magnitude - 2f) < .001f,
+                    "constant speed through turn and onto straight with stopped drone");
+            }
             CheckVelocity(capture, stationary.transform.position, 0f, "static sibling remains zero");
-            Step(update, 900);
+            Step(update, 300);
             Require(Vector3.Distance(box.transform.position, start + traffic.travel) < .001f &&
                 Vector3.Distance(box.transform.position, visual.transform.position) < .001f &&
                 traffic.Velocity == Vector3.zero, "longitudinal traffic parks at end");
@@ -161,10 +174,71 @@ public static class DynamicForkliftVerification
         }
     }
 
+    // Approximate the dashboard trace in world metres. Ignore avoidance and
+    // continue through each contact so all three can be checked in one pass.
+    static void Replay(DynamicForklift first, List<string> checks)
+    {
+        var second = GameObject.Find(ExtendedYardSetup.SecondCollider).GetComponent<DynamicForklift>();
+        var walker = UnityEngine.Object.FindFirstObjectByType<DoorCrossing>();
+        var flag = walker.flag.GetComponent<BoxCollider>();
+        var drone = first.course.drone.transform;
+        var body = drone.GetComponentsInChildren<BoxCollider>();
+        bool Contact(BoxCollider obstacle)
+        {
+            foreach (var part in body)
+                if (part.enabled && Physics.ComputePenetration(part, part.transform.position,
+                    part.transform.rotation, obstacle, obstacle.transform.position,
+                    obstacle.transform.rotation, out _, out float depth) && depth > .002f)
+                    return true;
+            return false;
+        }
+        first.views.drone = drone;
+        Callback(first, "Start")();
+        Callback(second, "Start")();
+        Callback(walker, "Awake")();
+        var stepA = Callback(first, "FixedUpdate");
+        var stepB = Callback(second, "FixedUpdate");
+        var stepW = Callback(walker, "FixedUpdate");
+        var home = walker.transform.position;
+        Vector3[] path = {
+            new(30,3,80.5f), new(49.3f,3,80.5f), new(49.3f,3,90),
+            new(46.3f,3,96.5f), new(48,3,96.5f), new(48,3,102.3f),
+            new(47,3,103.5f), new(39.5f,3,126), new(37.1f,3,129.36f),
+            new(34,3,129.5f), new(34,3,134)
+        };
+        foreach (float speed in new[] { .6f, 1.2f, 2f, 3f })
+        {
+            first.ResetTraffic();
+            second.ResetTraffic();
+            walker.transform.position = home;
+            Callback(walker, "Awake")();
+            walker.prediction.Reset();
+            drone.position = path[0];
+            bool a = false, b = false, w = false;
+            for (int i = 1; i < path.Length; i++)
+            {
+                while (drone.position != path[i])
+                {
+                    drone.position = Vector3.MoveTowards(drone.position, path[i], speed * Time.fixedDeltaTime);
+                    stepA(); stepB(); stepW();
+                    if (walker.VelocityAt(drone.position).x < 0f && walker.transform.position.x > 29.01f)
+                        Require(Mathf.Abs(walker.VelocityAt(drone.position).x + 1.5f) < .001f, "fixed walking speed");
+                    a |= first.Velocity.x > 0f && Contact(first.collisionBox);
+                    b |= second.Velocity.x > 0f && Contact(second.collisionBox);
+                    w |= walker.VelocityAt(drone.position).x < 0f && Contact(flag);
+                }
+            }
+            string result = $"Fixed replay {speed} m/s first={a} second={b} flag={w}";
+            Debug.Log(result);
+            Require(a && b && w, result);
+            checks.Add(result);
+        }
+    }
+
     // Invoke managed callbacks directly: SendMessage asserts on non-ExecuteAlways
     // behaviours in Edit Mode. Production still uses Unity's normal lifecycle.
-    static Action Callback(DynamicForklift traffic, string method) =>
-        (Action)typeof(DynamicForklift).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)
+    static Action Callback(MonoBehaviour traffic, string method) =>
+        (Action)traffic.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)
             .CreateDelegate(typeof(Action), traffic);
 
     static void Step(Action update, int count)

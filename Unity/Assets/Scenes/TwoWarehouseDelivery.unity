@@ -120976,11 +120976,12 @@ MonoBehaviour:
   collisionBox: {fileID: 1107658645}
   course: {fileID: 2042285843}
   views: {fileID: 586854899}
-  travel: {x: -10, y: 0, z: 0}
-  forkliftSpeed: 1.5
-  reactionLead: 2.5
-  maximumTriggerDistance: 15
-  minimumTriggerDistance: 2
+  travel: {x: 4, y: 0, z: 0}
+  forkliftSpeed: 2.5
+  turnRadius: 0
+  prediction:
+    arrivalOffset: 0
+    approach: []
   holdSeconds: 5
   stopAtEnd: 0
 --- !u!1001 &371406514
@@ -185650,6 +185651,12 @@ MonoBehaviour:
   entrance: {fileID: 1827649179}
   flag: {fileID: 1851664725}
   walkingSpeed: 1.5
+  prediction:
+    arrivalOffset: 0
+    approach:
+    - {x: 41.5, y: 120}
+    - {x: 39.5, y: 126}
+    - {x: 37.1, y: 129.36}
 --- !u!65 &551989703
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -471468,11 +471475,18 @@ MonoBehaviour:
   collisionBox: {fileID: 1364676755}
   course: {fileID: 2042285843}
   views: {fileID: 586854899}
-  travel: {x: 0, y: 0, z: -19}
-  forkliftSpeed: 1.5
-  reactionLead: 14
-  maximumTriggerDistance: 20
-  minimumTriggerDistance: 9
+  travel: {x: 12.5, y: 0, z: -4}
+  forkliftSpeed: 2
+  turnRadius: 4
+  prediction:
+    arrivalOffset: 1
+    approach:
+    - {x: 49.3, y: 90}
+    - {x: 46.3, y: 96.5}
+    - {x: 48, y: 96.5}
+    - {x: 48, y: 102.3}
+    - {x: 47, y: 103.5}
+    - {x: 41.5, y: 120}
   holdSeconds: 0
   stopAtEnd: 1
 --- !u!65 &1364676755

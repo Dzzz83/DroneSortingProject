@@ -1,7 +1,6 @@
 using UnityEngine;
 
-// One crossing per delivery. Match the approaching drone until the flag
-// reaches the door centre, then finish walking clear of the entrance.
+// One fixed-speed crossing per delivery, timed to the flag at flight height.
 public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
 {
     public WarehouseCourse course;
@@ -11,8 +10,7 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
     [Min(.1f)] public float walkingSpeed = 1.5f;
     Vector3 start, velocity;
     int sequence;
-    float lastZ;
-    Transform tracked;
+    public CrossingPrediction prediction = new CrossingPrediction();
     bool crossing;
     Animator worker;
     Transform leftLeg, rightLeg;
@@ -22,6 +20,7 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
 
     void Awake()
     {
+        crossing = false;
         start = transform.position;
         sequence = course.ResetSequence;
         worker = GetComponentInChildren<Animator>();
@@ -60,38 +59,25 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
     {
         velocity = Vector3.zero;
         Transform drone = views.drone;
-        if (sequence != course.ResetSequence || tracked != drone)
+        if (sequence != course.ResetSequence)
         {
             sequence = course.ResetSequence;
-            tracked = drone;
+            prediction.Reset();
             crossing = false;
             transform.position = start;
             Physics.SyncTransforms();
-            if (drone) lastZ = drone.position.z;
             return;
         }
-        if (!drone || !drone.gameObject.activeInHierarchy) return;
-
         float dt = Time.fixedDeltaTime;
-        float advance = drone.position.z - lastZ;
-        lastZ = drone.position.z;
-        if (Mathf.Abs(advance) > 1f) return; // recovery teleport
-
-        float distance = flag.position.z - lastZ;
-        float remaining = flag.position.x - entrance.position.x;
-        float speed = walkingSpeed;
-        if (remaining > 0f && distance > 0f && advance > .0001f)
-        {
-            float required = remaining * (advance / dt) / distance;
-            if (required >= walkingSpeed) crossing = true;
-            // Limit corrections so slowing down can let the worker pass.
-            speed = Mathf.Clamp(required, .7f * walkingSpeed, 1.5f * walkingSpeed);
-        }
-        if (!crossing) return;
-
-        Vector3 before = transform.position;
         float endX = 2f * entrance.position.x - start.x;
-        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), speed * dt);
+        if (!crossing)
+        {
+            crossing = prediction.Due(drone, dt, flag.position, endX + flag.position.x - start.x,
+                                      flag.position.z, walkingSpeed);
+            if (!crossing) return;
+        }
+        Vector3 before = transform.position;
+        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), walkingSpeed * dt);
         velocity = (transform.position - before) / dt;
         if (velocity != Vector3.zero) Physics.SyncTransforms();
     }

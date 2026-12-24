@@ -15,7 +15,7 @@ public static class ExtendedYardSetup
     public const string FirstCollider = "Parked forklift collision";
     const string CargoName = "Cargo group C";
     static readonly Vector3 SecondStart = new Vector3(30.5f, 2.2321763f, 124f);
-    static readonly Vector3 SecondTravel = new Vector3(0f, 0f, -19f);
+    static readonly Vector3 SecondTravel = new Vector3(12.5f, 0f, -4f);
 
     [MenuItem("Drone Delivery/Extend Yard and Add Second Forklift")]
     public static void Configure()
@@ -46,7 +46,7 @@ public static class ExtendedYardSetup
         Require(first && first.visual && first.collisionBox && first.course == course && first.views == views,
             "existing forklift wiring");
         Require(first.enabled && first.mode == DynamicForklift.TrafficMode.Approach &&
-            first.travel == new Vector3(-10,0,0) && !first.stopAtEnd, "existing crossing settings");
+            first.travel == new Vector3(4,0,0) && !first.stopAtEnd, "existing crossing settings");
         Require(course && views && course.deliveryVolume && course.deliveryVolume.transform == observation.transform,
             "delivery observation and camera wiring");
         Require(b.transform.parent == null && a.transform.parent == null &&
@@ -134,10 +134,9 @@ public static class ExtendedYardSetup
             second.course = course; second.views = views;
             second.mode = DynamicForklift.TrafficMode.Approach;
             second.travel = SecondTravel;
-            second.forkliftSpeed = 1.5f;
-            second.reactionLead = 14f;
-            second.maximumTriggerDistance = 20f;
-            second.minimumTriggerDistance = 9f;
+            second.forkliftSpeed = 2f;
+            second.turnRadius = 4f;
+            second.prediction.arrivalOffset = 1f;
             second.stopAtEnd = true;
             second.holdSeconds = 0f;
             EditorUtility.SetDirty(second);
@@ -183,10 +182,10 @@ public static class ExtendedYardSetup
             second.visual.gameObject.name == SecondVisual && second.transform.parent == yard.transform &&
             second.visual.parent == yard.transform && second.visual.GetComponentsInChildren<Collider>(true).All(c => !c.enabled),
             "separate velocity providers and visual proxies");
-        Require(first.travel == new Vector3(-10,0,0) && !first.stopAtEnd &&
-            second.travel == SecondTravel && second.stopAtEnd && Near(second.forkliftSpeed,1.5f) &&
-            Near(second.reactionLead,14f) && Near(second.maximumTriggerDistance,20f) &&
-            Near(second.minimumTriggerDistance,9f) && Vector3.Distance(second.collisionBox.bounds.center, SecondStart) < .03f &&
+        Require(first.travel == new Vector3(4,0,0) && !first.stopAtEnd &&
+            second.travel == SecondTravel && second.stopAtEnd && Near(first.forkliftSpeed,2.5f) &&
+            Near(second.forkliftSpeed,2f) && Near(second.turnRadius,4f) &&
+            Near(second.prediction.arrivalOffset,1f) && Vector3.Distance(second.collisionBox.bounds.center, SecondStart) < .03f &&
             second.collisionBox.enabled && !second.collisionBox.isTrigger && !second.gameObject.isStatic,
             "longitudinal movement settings and start");
         Require(Near(Find("Warehouse B").transform.position.z,198.5f) &&
@@ -209,7 +208,16 @@ public static class ExtendedYardSetup
             Near(stack[0].bounds.center.z,stack[1].bounds.center.z), "stacked cargo geometry");
         foreach (var c in stack) CheckSweep(c.bounds, Vector3.zero, cargo.transform, null);
         CheckSweep(first.collisionBox.bounds, first.travel, first.transform, first.visual);
-        CheckSweep(second.collisionBox.bounds, second.travel, second.transform, second.visual);
+        // A single axis-aligned box would include empty space inside the turn.
+        var box = second.collisionBox;
+        for (int i = 0; i <= 400; i++)
+        {
+            Vector3 center = box.bounds.center + second.Offset(second.Length * i / 400f, out var yaw);
+            Vector3 half = box.size * .5f + new Vector3(.05f, -.025f, .05f);
+            foreach (var hit in Physics.OverlapBox(center + Vector3.up * .025f, half,
+                yaw * box.transform.rotation, Physics.AllLayers, QueryTriggerInteraction.Ignore))
+                Require(hit == box || hit.transform.IsChildOf(second.visual), "turn intersects " + hit.name);
+        }
         Debug.Log("EXTENDED_YARD_GEOMETRY_OK: new static cargo and both obstacle swept boxes clear of other solids.");
     }
 
