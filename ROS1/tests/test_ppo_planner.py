@@ -172,6 +172,47 @@ class OnnxPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'PPO inference failed'):
                 policy(np.zeros(39))
 
+    def test_slice_probabilities_symmetry_skew_and_tail_folding(self):
+        sym = ppo_policy.slice_probabilities(0., math.log(.8))
+        self.assertEqual(len(sym), 5)
+        self.assertAlmostEqual(sum(sym), 1., places=12)
+        self.assertAlmostEqual(sym[0], sym[4], places=12)
+        self.assertAlmostEqual(sym[1], sym[3], places=12)
+        self.assertGreater(sym[2], sym[1])
+        self.assertGreater(sym[1], sym[0])
+
+        skew = ppo_policy.slice_probabilities(1.5, math.log(.7))
+        self.assertAlmostEqual(sum(skew), 1., places=12)
+        self.assertGreater(skew[3] + skew[4], .8)
+        self.assertGreater(skew[4], skew[0])
+
+        # Saturated clipping tails beyond [-3, 3] fold into edge slices so total == 1.0.
+        left_sat = ppo_policy.slice_probabilities(-5., 0.)
+        right_sat = ppo_policy.slice_probabilities(5., 0.)
+        self.assertAlmostEqual(sum(left_sat), 1., places=12)
+        self.assertAlmostEqual(sum(right_sat), 1., places=12)
+        self.assertAlmostEqual(left_sat[0], .5 * (1. + math.erf((-1.8 + 5.) / math.sqrt(2.))), places=12)
+        self.assertAlmostEqual(right_sat[4], 1. - .5 * (1. + math.erf((1.8 - 5.) / math.sqrt(2.))), places=12)
+
+        sharp = ppo_policy.slice_probabilities(.9, -60.)
+        self.assertEqual(sharp, (0., 0., 0., 1., 0.))
+
+    def test_real_round6_model_distribution_matches_deterministic_output(self):
+        from pathlib import Path
+        model_path = Path(__file__).resolve().parents[1] / 'package/models/ppo_avoidance.onnx'
+        plain = ppo_planner.OnnxPolicy(str(model_path))
+        inspected = ppo_planner.OnnxPolicy(str(model_path), inspect_distribution=True)
+        vec = np.linspace(-.5, .5, plain.size, dtype=np.float32)
+        turn = plain(vec)
+        dist_turn, mu, log_sigma = inspected.predict_distribution(vec)
+        self.assertAlmostEqual(turn, dist_turn, places=6)
+        self.assertAlmostEqual(turn, float(np.clip(mu / 3., -1., 1.)), places=6)
+        self.assertTrue(math.isfinite(log_sigma))
+        probs = ppo_policy.slice_probabilities(mu, log_sigma)
+        self.assertAlmostEqual(sum(probs), 1., places=12)
+        with self.assertRaisesRegex(ValueError, 'not enabled'):
+            plain.predict_distribution(vec)
+
 
 class PlannerTests(unittest.TestCase):
 
@@ -263,6 +304,25 @@ class PlannerTests(unittest.TestCase):
         result = self.planner(0., local).plan((2.1, 4.1, 3.1), (6., 4., 3.), 100., None)
         self.assertEqual(result.state, 'HOLD')
 
+    def test_visual_payload_uses_pre_turn_heading_and_clears_on_final_approach(self):
+        class DistStub:
+            def __call__(self, values):
+                return .5
+
+            def predict_distribution(self, values):
+                return .5, 1.5, math.log(.6)
+
+        planner = PpoPlanner(grid(), box(), {**SETTINGS, 'visual': True}, policy=DistStub())
+        planner.plan((2., 4., 3.), (6., 4., 3.), 100., None)
+        self.assertIsNotNone(planner.last_visual)
+        self.assertAlmostEqual(planner.last_visual['heading_rad'], 0.)
+        self.assertAlmostEqual(planner.last_visual['chosen_turn_deg'], 6.)
+        self.assertAlmostEqual(math.degrees(planner.heading), -6.)
+        self.assertAlmostEqual(sum(planner.last_visual['slice_probs']), 1., places=12)
+        self.assertIsNone(self.planner(0.).last_visual)
+        planner.plan((5.3, 4., 3.), (6., 4., 3.), 100.1, None)
+        self.assertIsNone(planner.last_visual)
+
 
 class SteeringProtocolTests(unittest.TestCase):
 
@@ -353,6 +413,102 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(node.planner.decisions, 2)
         node.execution.status['simulation_time'] = .5
         self.assertEqual(node.update(100.15), 'invalid_simulation_time')
+
+    def test_ppo_visual_gating_and_trajectory_parity(self):
+        from drone_sorting.interfaces import ros_topics
+        from test_occupancy import snapshot
+        from drone_sorting.control.motion_controller import MotionController
+        from planning_fixtures import InlinePlanningWorker
+
+        class StubPolicy:
+            def __call__(self, values):
+                return .25
+
+            def predict_distribution(self, values):
+                return .25, .75, -.5
+
+        def run_sequence(ppo_visual, algorithm='ppo'):
+            publishers = {}
+
+            def make_pub(topic, *args, **kwargs):
+                pub = unittest.mock.MagicMock()
+                publishers[topic] = pub
+                return pub
+
+            params = {
+                '~destination': [6.0, 6.0, 3.05],
+                '~algorithm': algorithm,
+                '~motion_profile': 'constant',
+                '~ppo_visual': ppo_visual,
+                '~ppo': dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.),
+            }
+            with patch('drone_sorting.control.motion_controller.PlanningWorker', InlinePlanningWorker), \
+                 patch('rospy.get_param', side_effect=lambda name, default=None: params.get(name, default)), \
+                 patch('rospy.Publisher', side_effect=make_pub), \
+                 patch('rospy.Subscriber'), patch('rospy.loginfo'), \
+                 patch('rospy.get_time', return_value=100.0), \
+                 patch.object(ppo_planner, 'OnnxPolicy', return_value=StubPolicy()):
+                node = MotionController()
+                try:
+                    node.execution.stream.clock = lambda: 100.0
+                    node.receive_grid(String(json.dumps(snapshot())))
+                    node.receive_course(String(json.dumps(dict(
+                        reset_sequence=0, package_attached=True, collision_observed=False, unity_session_id='test'))))
+                    self.assertEqual(node.update(100.0), 'awaiting_confirmed_stop')
+                    stop = node.execution.pending_stop_command_number
+                    node.receive_feedback(String(json.dumps(dict(
+                        session='test', simulation_time=1., constant_chain_v1=True, reset_sequence=0,
+                        sequence=stop, stopped=True, stamp_ms=100000, queued_segments=0,
+                        position=dict(x=4.0, y=4.0, z=3.0)))))
+                    self.assertEqual(node.update(100.0), 'awaiting_confirmed_stop')
+                    # Vertical climb from z=3.0 to z=3.05 before level PPO motion.
+                    self.assertEqual(node.update(100.0), 'MOVING')
+                    climb_seq = node.execution.stream.sequence
+                    node.receive_feedback(String(json.dumps(dict(
+                        session='test', simulation_time=1.2, constant_chain_v1=True, reset_sequence=0,
+                        sequence=climb_seq, stopped=True, stamp_ms=100000, queued_segments=0,
+                        position=dict(x=4.0, y=4.0, z=3.05)))))
+                    self.assertEqual(node.update(100.0), 'awaiting_confirmed_stop')
+                    stop2 = node.execution.pending_stop_command_number
+                    node.receive_feedback(String(json.dumps(dict(
+                        session='test', simulation_time=1.25, constant_chain_v1=True, reset_sequence=0,
+                        sequence=stop2, stopped=True, stamp_ms=100000, queued_segments=0,
+                        position=dict(x=4.0, y=4.0, z=3.05)))))
+                    self.assertEqual(node.update(100.0), 'awaiting_confirmed_stop')
+                    self.assertEqual(node.update(100.0), 'MOVING')  # First horizontal PPO move
+                    # Trigger hold via stale occupancy, then reset sequence.
+                    node.map.current = None
+                    self.assertEqual(node.update(100.0), 'occupancy_unavailable')
+                    node.receive_grid(String(json.dumps(snapshot(sequence=2, reset_sequence=1))))
+                    node.update(100.0)
+                finally:
+                    node.close()
+                traj = [json.loads(c.args[0].data) for c in publishers[ros_topics.APPROVED_TRAJECTORY].publish.call_args_list]
+                vis = ([json.loads(c.args[0].data) for c in publishers[ros_topics.PPO_VISUAL].publish.call_args_list]
+                       if ros_topics.PPO_VISUAL in publishers else None)
+                return publishers, traj, vis
+
+        pubs_off, traj_off, vis_off = run_sequence(False)
+        self.assertNotIn(ros_topics.PPO_VISUAL, pubs_off)
+        self.assertIsNone(vis_off)
+
+        pubs_astar, _, vis_astar = run_sequence(True, algorithm='astar')
+        self.assertNotIn(ros_topics.PPO_VISUAL, pubs_astar)
+        self.assertIsNone(vis_astar)
+
+        pubs_on, traj_on, vis_on = run_sequence(True)
+        self.assertIn(ros_topics.PPO_VISUAL, pubs_on)
+        self.assertEqual(traj_on, traj_off)
+        self.assertIsNotNone(vis_on)
+        # First messages during stop/vertical climb are inactive; horizontal PPO step is active.
+        self.assertFalse(vis_on[0]['active'])
+        active_msgs = [m for m in vis_on if m['active']]
+        self.assertGreaterEqual(len(active_msgs), 1)
+        self.assertAlmostEqual(sum(active_msgs[0]['slice_probs']), 1., places=12)
+        self.assertAlmostEqual(active_msgs[0]['chosen_turn_deg'], 3., places=6)
+        # Trailing hold and reset deactivate the fan.
+        self.assertFalse(vis_on[-1]['active'])
+        self.assertEqual(vis_on[-1]['reset_sequence'], 1)
 
 
 if __name__ == '__main__':

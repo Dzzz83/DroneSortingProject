@@ -96,12 +96,13 @@ class TrafficPpoPlanner(PpoPlanner):
         super().__init__(local_map, envelope, settings, policy)
 
     @staticmethod
-    def load_policy(path):
-        return OnnxPolicy(path, sizes=(INPUTS,))
+    def load_policy(path, inspect_distribution=False):
+        return OnnxPolicy(path, sizes=(INPUTS,), inspect_distribution=inspect_distribution)
 
     def cancel(self):
         """Keep the trip memory: a stop for traffic is part of the same trip."""
         self.last_decision = None
+        self.last_visual = None
 
     def inputs(self, clearance, current, start, physical, bearing, distance, trail):
         travel = free_travel(clearance, start, self.heading, TRAVEL_RANGE)

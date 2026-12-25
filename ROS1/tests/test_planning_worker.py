@@ -111,3 +111,35 @@ class PlanningEngineTests(unittest.TestCase):
         self.assertEqual(engine.planner.destination, target)
         self.assertEqual(engine.planner.recoveries, 2)
         self.assertEqual(engine.planner.side, -1)
+
+    def test_ppo_visual_state_is_surfaced_only_when_enabled(self):
+        from copy import copy
+        from unittest.mock import patch
+        from drone_sorting.control.planning_worker import PlanningEngine, PlanningRequest
+        from drone_sorting.mapping.local_planner import VehicleEnvelope
+        from drone_sorting.mapping.occupancy import OccupancyMap
+        from test_occupancy import snapshot
+        grid = OccupancyMap()
+        grid.ingest(snapshot(), 100.)
+        anchor, target = (4., 4., 3.), (8., 4., 3.)
+        settings = dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30., contract='round6')
+        identity = (('test', 0), (grid.loaded, grid.boxes), target)
+        request = PlanningRequest(1, identity, anchor, target, target, anchor, 100., 100., 50., copy(grid),
+                                  VehicleEnvelope(.35, .35, .35, .35), 0, False)
+
+        class StubPolicy:
+            def __call__(self, values):
+                return 0.
+
+            def predict_distribution(self, values):
+                return .25, .75, -.4
+
+        with patch('drone_sorting.mapping.ppo_planner.OnnxPolicy', return_value=StubPolicy()):
+            disabled = PlanningEngine('ppo', settings, .6, 4000, ppo_visual=False)(request)
+            self.assertIsNone(disabled.ppo_visual)
+            enabled = PlanningEngine('ppo', settings, .6, 4000, ppo_visual=True)(request)
+            self.assertIsNotNone(enabled.ppo_visual)
+            self.assertAlmostEqual(sum(enabled.ppo_visual['slice_probs']), 1., places=12)
+            # Detached copy: mutating completion does not mutate planner state.
+            enabled.ppo_visual['slice_probs'][0] = 99.
+            self.assertNotEqual(enabled.planner.last_visual['slice_probs'][0], 99.)

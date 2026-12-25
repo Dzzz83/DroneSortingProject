@@ -3,7 +3,7 @@ from copy import copy
 import json
 import math
 import threading
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 import time
 from types import SimpleNamespace
 import rospy
@@ -99,11 +99,15 @@ class MotionController:
         if self.motion_profile != 'constant':
             raise ValueError('Warehouse navigation requires constant motion')
         self.loaded_trial = read_bool('loaded_navigation', True)
+        self.ppo_visual = read_bool('ppo_visual', False)
         self.pending = None
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.planning_worker = PlanningWorker(
-            PlanningEngine(self.algorithm, self.tuning, self.speed, self.dstar_max_expansions), self.wake)
+            PlanningEngine(
+                self.algorithm, self.tuning, self.speed, self.dstar_max_expansions,
+                ppo_visual=self.ppo_visual and self.algorithm == 'ppo'),
+            self.wake)
         self.plan_request = None
         self.plan_completion = None
         self.plan_number = 0
@@ -137,6 +141,14 @@ class MotionController:
         self.started = time.monotonic()
         self.terminal = None
         self.publisher = rospy.Publisher(ros_topics.APPROVED_TRAJECTORY, String, queue_size=8, tcp_nodelay=True)
+        self.ppo_visual_publisher = (
+            rospy.Publisher(ros_topics.PPO_VISUAL, String, queue_size=1)
+            if self.ppo_visual and self.algorithm == 'ppo'
+            else None
+        )
+        self.ppo_visual_state: Optional[dict] = None
+        self._last_ppo_visual_key: Optional[tuple] = None
+        self._last_ppo_visual_stamp = -math.inf
         self.diagnostics = Diagnostics() if read_bool('diagnostics', False) else None
         self.status = rospy.Publisher(ros_topics.NAVIGATION_STATUS, String, queue_size=1)
         self.camera = rospy.Publisher(ros_topics.PACKAGE_CAMERA_ENABLED, Bool, queue_size=1, latch=True)
@@ -209,6 +221,7 @@ class MotionController:
             self.reactive_generation += 1
         if not pause:
             return
+        self.ppo_visual_state = None
         self.plan_paused = True
         if self.algorithm == 'heuristic':
             self.planning_worker.observe((self.epoch, self.assembly, self.reactive_generation,
@@ -225,13 +238,14 @@ class MotionController:
     def update(self, now=None):
         with self.lock:
             self.live_update = now is None
+            stamp = rospy.get_time() if now is None else now
             try:
-                reason = self._update(rospy.get_time() if now is None else now)
+                reason = self._update(stamp)
                 # Refill across short corners without monopolizing the feedback lock.
                 for _ in range(3):
                     if reason != 'MOVING':
                         break
-                    reason = self._update(rospy.get_time() if now is None else now)
+                    reason = self._update(stamp)
                     if reason == 'waiting_for_queue':
                         reason = 'MOVING'
                         break
@@ -239,10 +253,13 @@ class MotionController:
                     self.execution_metrics['queue_waits'] += 1
                 elif reason == 'waiting_for_plan':
                     self.execution_metrics['planning_waits'] += 1
+                self._publish_ppo_visual(stamp, reason)
                 return reason
             except (ValueError, KeyError, TypeError, OverflowError) as error:
                 self.route = ()
-                return self.hold(rospy.get_time() if now is None else now, 'invalid_input: ' + str(error))
+                reason = self.hold(stamp, 'invalid_input: ' + str(error))
+                self._publish_ppo_visual(stamp, reason)
+                return reason
 
     def _update(self, now):
         if self.closed:
@@ -393,6 +410,7 @@ class MotionController:
                     decision_due = decision_due and isinstance(self.planner, MoveWaitPlanner)
         vertical = goal[:2] == self.command[:2] and goal[2] != self.command[2]
         if vertical:
+            self.ppo_visual_state = None
             self.route = (self.command, goal)
         else:
             reactive = self.algorithm in ('heuristic', 'ppo')
@@ -596,16 +614,73 @@ class MotionController:
                 if result.state == 'FAILED':
                     self.terminal = result.reason
                 self.planner = completion.planner
+                self.ppo_visual_state = completion.ppo_visual
                 self.planner_stats = completion.stats
                 if self.planner_stats is not None:
                     self.planner_stats['call'] = self.planning_calls
+
+    def _publish_ppo_visual(self, stamp, reason):
+        if self.ppo_visual_publisher is None:
+            return
+        if self.map.session is None or self.map.reset_sequence is None:
+            return
+        vertical = len(self.route) >= 2 and self.route[0][2] != self.route[1][2]
+        active = (
+            not self.closed
+            and self.terminal is None
+            and not vertical
+            and self.ppo_visual_state is not None
+            and reason in ('MOVING', 'waiting_for_queue', 'waiting_for_plan', 'ppo_wait')
+        )
+        if active:
+            assert self.ppo_visual_state is not None
+            payload: Dict[str, Any] = dict(
+                session=self.map.session,
+                reset_sequence=self.map.reset_sequence,
+                stamp=float(stamp),
+                active=True,
+                heading_rad=self.ppo_visual_state['heading_rad'],
+                chosen_turn_deg=self.ppo_visual_state['chosen_turn_deg'],
+                slice_probs=list(self.ppo_visual_state['slice_probs']),
+            )
+            if 'move_prob' in self.ppo_visual_state and 'wait_prob' in self.ppo_visual_state:
+                payload['move_prob'] = self.ppo_visual_state['move_prob']
+                payload['wait_prob'] = self.ppo_visual_state['wait_prob']
+        else:
+            payload = dict(
+                session=self.map.session,
+                reset_sequence=self.map.reset_sequence,
+                stamp=float(stamp),
+                active=False,
+                heading_rad=0.0,
+                chosen_turn_deg=0.0,
+                slice_probs=[0.0, 0.0, 0.0, 0.0, 0.0],
+            )
+        key = (
+            payload['session'],
+            payload['reset_sequence'],
+            payload['active'],
+            payload['heading_rad'],
+            payload['chosen_turn_deg'],
+            tuple(payload['slice_probs']),
+            payload.get('move_prob'),
+            payload.get('wait_prob'),
+        )
+        if key != self._last_ppo_visual_key or (
+            payload['active'] and (stamp < self._last_ppo_visual_stamp or stamp - self._last_ppo_visual_stamp >= 0.1)
+        ):
+            self.ppo_visual_publisher.publish(String(json.dumps(payload)))
+            self._last_ppo_visual_key = key
+            self._last_ppo_visual_stamp = stamp
 
     def close(self):
         """STOP is serialized by the movement owner before bounded worker shutdown."""
         try:
             with self.lock:
                 self.closed = True
-                self.hold(rospy.get_time(), 'shutdown')
+                now = rospy.get_time()
+                self.hold(now, 'shutdown')
+                self._publish_ppo_visual(now, 'shutdown')
         finally:
             self.wake.set()
             self.planning_worker.close()

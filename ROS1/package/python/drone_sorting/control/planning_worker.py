@@ -42,16 +42,18 @@ class PlanningCompletion:
     planner: Any
     stats: Optional[dict]
     started_wall: float
+    ppo_visual: Optional[dict] = None
 
 
 class PlanningEngine:
     """Mutable planner state belongs exclusively to the worker thread."""
 
-    def __init__(self, algorithm, tuning, speed, max_expansions):
+    def __init__(self, algorithm, tuning, speed, max_expansions, ppo_visual=False):
         self.algorithm = algorithm
         self.tuning = dict(tuning)
         self.speed = speed
         self.max_expansions = max_expansions
+        self.ppo_visual = bool(ppo_visual)
         self.planner = None
         self.assembly = None
         self.generation = None
@@ -87,7 +89,9 @@ class PlanningEngine:
                 if contract not in planner_types:
                     raise ValueError('Unknown PPO contract')
                 planner_type = planner_types[contract]
-                self.planner = planner_type(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
+                self.planner = planner_type(
+                    local_map, request.envelope,
+                    {**self.tuning, 'speed': self.speed, 'visual': self.ppo_visual})
                 startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'dstar_lite':
                 self.planner = LocalGoalPlanner(DStarLite(local_map, request.envelope, self.max_expansions), radius=4.)
@@ -160,7 +164,11 @@ class PlanningEngine:
                          smoothing_seconds=result.smoothing_seconds)
         else:
             display = copy(planner)
-        return PlanningCompletion(request, result, seconds, startup_seconds, display, stats, started)
+        ppo_visual = None
+        if self.ppo_visual and isinstance(planner, PpoPlanner) and planner.last_visual is not None:
+            ppo_visual = copy(planner.last_visual)
+            ppo_visual['slice_probs'] = list(ppo_visual['slice_probs'])
+        return PlanningCompletion(request, result, seconds, startup_seconds, display, stats, started, ppo_visual)
 
 
 class PlanningWorker:

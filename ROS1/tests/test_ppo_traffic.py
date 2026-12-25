@@ -108,6 +108,25 @@ class PlannerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'trained for'):
                 self.planner(yard(), speed=speed)
 
+    def test_visual_payload_uses_traffic_onnx_distribution_and_clears_on_cancel(self):
+        model_path = Path(__file__).resolve().parents[1] / 'package/models/ppo_traffic.onnx'
+        local = OccupancyMap()
+        evidence = yard(((-4, 4), (18, 22)))
+        local.current, local.bounds = evidence, evidence.bounds
+        planner = TrafficPpoPlanner(local, ENVELOPE, {**SETTINGS, 'model': str(model_path), 'visual': True})
+        result = planner.plan((0., 0., 2.8), (0., 30., 2.8), 1., None)
+        self.assertEqual(result.state, 'READY')
+        self.assertIsNotNone(planner.last_visual)
+        self.assertAlmostEqual(planner.last_visual['heading_rad'], math.pi / 2)
+        self.assertAlmostEqual(sum(planner.last_visual['slice_probs']), 1., places=12)
+        memory = planner.memory
+        planner.cancel()
+        self.assertIsNone(planner.last_visual)
+        self.assertIs(planner.memory, memory)
+        plain = self.planner(evidence)
+        plain.plan((0., 0., 2.8), (0., 30., 2.8), 1., None)
+        self.assertIsNone(plain.last_visual)
+
 
 if __name__ == '__main__':
     unittest.main()

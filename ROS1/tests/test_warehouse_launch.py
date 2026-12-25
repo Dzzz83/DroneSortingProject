@@ -46,3 +46,13 @@ class WarehouseLaunchTests(unittest.TestCase):
             model = Path(result.params['/motion_controller/ppo/model'].value)
             self.assertEqual(model.name, name)
             self.assertTrue(model.is_file())
+
+    def test_ppo_visual_defaults_false_and_preserves_movement_settings(self):
+        baseline = self.resolve(['algorithm:=ppo'])
+        self.assertFalse(baseline.params['/motion_controller/ppo_visual'].value)
+        observed = self.resolve(['algorithm:=ppo', 'ppo_visual:=true'])
+        self.assertTrue(observed.params['/motion_controller/ppo_visual'].value)
+        self.assertCountEqual([n.name for n in observed.nodes], ['unity_endpoint', 'motion_controller'])
+        for key, value in baseline.params.items():
+            if key != '/motion_controller/ppo_visual':
+                self.assertEqual(observed.params[key].value, value.value)

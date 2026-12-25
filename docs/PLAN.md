@@ -1,3 +1,161 @@
+<a id="ppo-3d-fan-plan"></a>
+
+# Active feature plan — PPO 3D direction probability fan (`feat/arrows`)
+
+Add an opt-in, presentation-only 3D steering probability fan on the drone in
+`Unity/Assets/Scenes/TwoWarehouseDelivery.unity` for coupled ROS–Unity PPO
+navigation (`algorithm:=ppo`). Keep the existing
+[PPO recovery and generalization plan](#ppo-recovery-and-generalization-plan)
+below intact.
+
+## Outcome and scope
+
+- **Target workflow:** Coupled ROS–Unity warehouse flights launched via
+  `ROS1/package/launch/warehouse.launch` with `algorithm:=ppo` and
+  `ppo_visual:=true` (default `false`).
+- **Supported PPO contracts:** `round6` (`PpoPlanner`), `traffic_v1`
+  (`TrafficPpoPlanner`), and `shared_move_wait_v1` / `shared_move_wait_v2`
+  (`MoveWaitPlanner`).
+- **Exclusions:** Deterministic planners (`astar`, `heuristic`, `dstar_lite`),
+  standalone Unity-only `WarehouseAvoidanceDemo`, training scenes, ONNX
+  retraining, and any changes to movement authority, loaded sweeps, queue/expiry
+  rules, STOP handshakes, or physical package mechanics.
+- **Observable success:**
+  - With `ppo_visual:=false` (default), ROS parameters, trajectory commands,
+    existing tests, and Unity visuals match baseline behavior with no fan shown.
+  - With `algorithm:=ppo ppo_visual:=true`, Unity renders a collider-free
+    5-slice curved gauge floating ahead of the carried package, a crisp needle
+    at the chosen turn angle, and legible `%` labels summing to 100%, aligned
+    with the drone's actual turns and auto-hidden on vertical legs, stops,
+    resets, or stale updates (`> 0.5 s`).
+
+## Required decisions
+
+1. **Launch switch:** Add `ppo_visual` (default `false`) in
+   `ROS1/package/launch/warehouse.launch` and validate `~ppo_visual` via
+   `read_bool('ppo_visual', False)` in `MotionController`.
+2. **Display-only topic:** Add `/drone/ppo/visual` (`std_msgs/String` JSON) in
+   `ROS1/package/python/drone_sorting/interfaces/ros_topics.py` and
+   `Unity/Assets/Scripts/ROS/DroneRosTopics.cs`, leaving
+   `/drone/navigation/diagnostics` (2 Hz) and `/drone/approved_trajectory`
+   contracts unchanged.
+3. **5-slice continuous probabilities:** Slice the per-decision `[-12°, +12°]`
+   turn cone (`±MAX_TURN_RATE * decision_s`) into five equal `4.8°` sectors
+   (`Sharp Left`, `Slight Left`, `Straight`, `Slight Right`, `Sharp Right`).
+   Compute exact slice probabilities from the actor's unclipped Gaussian mean
+   `μ` and learned `log_sigma` using `math.erf`, folding clipped tail mass
+   beyond `[-3, 3]` into the corresponding left/right edge slice so the 5
+   values always sum to `1.0`. Live ROS still steers along the deterministic
+   clipped mean; the fan visualizes the learned distribution around that peak.
+4. **Move/Wait support:** For `shared_move_wait_v1` / `shared_move_wait_v2`,
+   also extract discrete `Softmax` probabilities (`wait_prob`, `move_prob`) and
+   dim/tint the Unity fan amber when PPO chooses `Wait`.
+5. **Unity presentation:** Attach one collider-free component
+   (`Unity/Assets/Scripts/Warehouse/PpoFanVisualizer.cs`) to the `Drone` in
+   `TwoWarehouseDelivery.unity`:
+   - Five procedural ring-sector wedges (`HDRP/Unlit`, transparent vertex colors,
+     shadows off) from `1.7 m` inner radius (clear of the ~3.16 m loaded box)
+     to `1.9–3.7 m` outer radius scaled by slice probability.
+   - One `LineRenderer` needle along `chosen_turn_deg`.
+   - Sharp screen-projected `%` labels via `Camera.main.WorldToScreenPoint` +
+     `OnGUI` at each slice's outer tip, omitting slices `< 2%` to prevent
+     clutter.
+   - Map ROS angle `theta` directly to Unity horizontal vector
+     `(cos(theta), 0, sin(theta))` (matching `DroneRosFrames.FromRos`).
+
+## Ordered steps
+
+1. **Launch argument and topic contract**
+   - Update `ROS1/package/launch/warehouse.launch` (`ppo_visual` default
+     `false`), `ROS1/package/python/drone_sorting/interfaces/ros_topics.py`
+     (`PPO_VISUAL = "/drone/ppo/visual"`), and
+     `Unity/Assets/Scripts/ROS/DroneRosTopics.cs` (`PpoVisual`).
+   - Document the display-only `/drone/ppo/visual` JSON schema (`session`,
+     `reset_sequence`, `stamp`, `active`, `heading_rad`, `chosen_turn_deg`,
+     `slice_probs`, optional `move_prob`/`wait_prob`) in
+     [data contracts](data-contracts.md).
+   - Extend `ROS1/tests/test_warehouse_launch.py` to check `ppo_visual`
+     default `false` and `ppo_visual:=true` without changing movement settings.
+   - *Done when:* Launch XML and contract tests pass with identical baseline
+     movement params.
+2. **PPO distribution extraction and 5-slice computation**
+   - Update `ROS1/package/python/drone_sorting/mapping/ppo_policy.py` and
+     `ppo_pilot_policy.py` with an optional distribution-inspection path that
+     exposes unclipped `μ`, `log_sigma`, and (for Pilot) `Softmax`
+     probabilities. **Constraint:** Use only existing ROS runtime dependencies
+     (`onnxruntime`, `numpy`, `google.protobuf`, and stdlib `math.erf`)—`onnx`
+     and `scipy` are absent from `ROS1/build/ppo-deps`. Keep existing
+     deterministic `__call__` unchanged when distribution metadata is not
+     requested.
+   - Update `PpoPlanner` (`ppo_planner.py`), `TrafficPpoPlanner`
+     (`ppo_traffic.py`), and `MoveWaitPlanner` (`ppo_move_wait.py`) to store the
+     latest visual payload (including pre-turn decision heading so the fan
+     centers on the decision frame alongside the chosen turn offset).
+   - Add unit tests in `ROS1/tests/test_ppo_planner.py`,
+     `test_ppo_traffic.py`, `test_ppo_pilot_policy.py`, and
+     `test_ppo_move_wait.py` covering symmetric/skewed means, saturated `±12°`
+     clipping tail-mass folding, probabilities summing to `1.0`, and Move/Wait
+     Softmax parity against PyTorch/reference math.
+   - *Done when:* All new and existing PPO mapper tests pass under Noetic.
+3. **Display-only ROS publication**
+   - Surface the latest PPO visual state through `PlanningCompletion`
+     (`ROS1/package/python/drone_sorting/control/planning_worker.py`) and
+     publish `/drone/ppo/visual` from `MotionController`
+     (`ROS1/package/python/drone_sorting/control/motion_controller.py`) only
+     when `self.ppo_visual` is `True` and `self.algorithm == 'ppo'`.
+   - Publish `active: false` on holds, confirmed stops, vertical legs,
+     resets, and terminal states; never publish or instantiate the extra topic
+     when `ppo_visual` is `False`.
+   - Add controller/worker tests verifying `ppo_visual=False` silence,
+     `active` gating across vertical legs/holds/resets, and zero impact on
+     `/drone/approved_trajectory`.
+   - *Done when:* Worker/controller tests pass and `run_typecheck.sh` reports
+     zero errors.
+4. **Unity 3D fan visualizer and scene wiring**
+   - Create `Unity/Assets/Scripts/Warehouse/PpoFanVisualizer.cs` (preserving
+     generated `.meta`) and attach it to the `Drone` GameObject in
+     `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
+   - Confirm zero `Collider` / `BoxCollider` components on the visualizer so
+     `LocalVoxelCapture.cs` and `LocalOccupancyPublisher.cs` ignore it.
+   - Implement session/reset gating, `0.5 s` staleness auto-hide, 5-wedge
+     procedural mesh (`1.7 m` to `1.9–3.7 m`), `LineRenderer` needle, Wait amber
+     tinting, and `WorldToScreenPoint` `+ OnGUI` percentage labels (`>= 2%`).
+   - *Done when:* Unity 6000.6.0f1 compiles cleanly with zero errors/warnings on
+     the new script and the serialized scene diff touches only the `Drone`
+     visualizer component.
+5. **Documentation and verification**
+   - Update [ARCHITECTURE](ARCHITECTURE.md#entry-points-and-ownership) and
+     [operations](operations.md) with `ppo_visual:=true` usage and limitations
+     (distribution around deterministic peak; no effect on movement).
+   - Run all planned checks below and confirm live coupled visual alignment in
+     `TwoWarehouseDelivery`.
+
+## Planned verification
+
+From the repository root in the configured Noetic environment (buffered
+unittest and typecheck):
+
+```bash
+bash ROS1/scripts/run_typecheck.sh
+source /opt/ros/noetic/setup.bash
+source ROS1/build/linux-camera-workspace/devel/setup.bash
+export PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/build/ROS-TCP-Endpoint/src:$PWD/ROS1/build/ppo-deps:$PYTHONPATH"
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_warehouse_launch.py'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_ppo_*.py'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_planning_worker.py'
+```
+
+- Compile C# in Unity 6000.6.0f1 (`~/Unity/Hub/Editor/6000.6.0f1/Editor/Unity`)
+  and inspect compiler logs.
+- Coupled smoke test in `TwoWarehouseDelivery.unity`:
+  1. Launch `PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_visual:=true speed:=0.4`
+     and press Play: confirm fan hides during initial climb, appears during
+     level PPO steering ahead of the package, slices sum to 100%, needle aligns
+     with actual drone turns, and fan clears on arrival/reset.
+  2. Repeat with `ppo_visual:=false`: confirm no fan renders in Unity.
+
+---
+
 # PPO recovery and generalization plan
 
 **Fix static recovery first.** The next decision is whether PPO can escape

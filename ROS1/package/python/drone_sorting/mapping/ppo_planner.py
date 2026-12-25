@@ -12,8 +12,8 @@ import numpy as np
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import PlanResult
 from drone_sorting.mapping.ppo_policy import (
-    DIRECTIONS, MAX_TURN_RATE, VALIDATED_ENVELOPE, OnnxPolicy, free_travel,
-    observation, wrap,
+    DIRECTIONS, MAX_TURN_RATE, VALIDATED_ENVELOPE, OnnxPolicy,
+    build_visual_payload, free_travel, observation, wrap,
 )
 
 
@@ -69,12 +69,14 @@ class PpoPlanner:
         self.segment = settings['segment_m']
         self.goal_radius = settings['goal_radius_m']
         self.stall_limit = settings['stall_s']
-        self.policy = policy if policy is not None else self.load_policy(settings['model'])
+        self.visual = bool(settings.get('visual', False))
+        self.policy = policy if policy is not None else self.load_policy(
+            settings['model'], inspect_distribution=self.visual)
         self.reset()
 
     @staticmethod
-    def load_policy(path):
-        return OnnxPolicy(path)
+    def load_policy(path, inspect_distribution=False):
+        return OnnxPolicy(path, inspect_distribution=inspect_distribution)
 
     def cancel(self):
         """The controller discarded a proposal after a stop."""
@@ -83,6 +85,7 @@ class PpoPlanner:
     def reset(self):
         self.decisions = 0
         self.last_inputs = None
+        self.last_visual = None
         self.destination = None
         self.heading = None
         self.last_turn = 0.
@@ -126,22 +129,34 @@ class PpoPlanner:
             # Training ends inside this radius; the last metre is a straight approach.
             end = (destination[0], destination[1], start[2])
             if clearance.sweep_free(start, end):
+                self.last_visual = None
                 return PlanResult('READY', 'ppo_final_approach', (start, end))
         if self.heading is None:
             self.heading = math.atan2(dy, dx)
         if self.decision_due(now):
-            bearing = wrap(math.atan2(dy, dx) - self.heading)
+            pre_heading = self.heading
+            bearing = wrap(math.atan2(dy, dx) - pre_heading)
             self.memory.record(physical, math.dist(physical[:2], destination[:2]))
-            trail = self.memory.features(start, self.heading, distance)
-            turn = self.policy(self.inputs(clearance, current, start, physical, bearing, distance, trail))
+            trail = self.memory.features(start, pre_heading, distance)
+            vector = self.inputs(clearance, current, start, physical, bearing, distance, trail)
+            turn, distribution = self._evaluate_policy(vector)
             # Unity turns clockwise for positive actions; ROS heading is counter-clockwise.
-            self.heading = wrap(self.heading - turn * MAX_TURN_RATE * self.period)
+            self.heading = wrap(pre_heading - turn * MAX_TURN_RATE * self.period)
             self.last_turn = turn
             self.last_decision = now
             self.decisions += 1
+            if self.visual:
+                mu, log_sigma = distribution if distribution is not None else (turn * 3., -20.)
+                self.last_visual = build_visual_payload(pre_heading, turn, self.period, mu, log_sigma)
         end = (start[0] + self.segment * math.cos(self.heading),
                start[1] + self.segment * math.sin(self.heading), start[2])
         return PlanResult('READY', 'ppo_step', (start, end))
+
+    def _evaluate_policy(self, vector):
+        if self.visual and hasattr(self.policy, 'predict_distribution'):
+            turn, mu, log_sigma = self.policy.predict_distribution(vector)
+            return turn, (mu, log_sigma)
+        return self.policy(vector), None
 
     def inputs(self, clearance, current, start, physical, bearing, distance, trail):
         travel = free_travel(clearance, start, self.heading)

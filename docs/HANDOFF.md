@@ -1,58 +1,58 @@
-# Handoff — Analyze PPO learning traces on the i9
+# Handoff — PPO 3D direction probability fan (`feat/arrows`)
 
-## Task and boundaries
+## Task
 
-Analyze the existing raw experiment-0 learning traces to determine which actions
-PPO reinforced during blockage, why persistent right turns survived, and whether
-the critic buffer issue affected actual updates. Report findings and uncertainty
-before proposing another experiment. This is diagnosis only: do not launch or
-resume training, apply model/trainer fixes, evaluate held-out seeds, deploy, or
-upload raw data. Keep Round 6 deployed.
-
-The project uses ROS obstacle avoidance with Unity kinematic loaded navigation.
-Use [architecture](ARCHITECTURE.md#entry-points-and-ownership) to locate
-components; read only references needed for this investigation.
+Implement an opt-in (`ppo_visual:=true`, default `false`), presentation-only 3D
+steering probability fan with crisp percentage labels on the drone in
+`Unity/Assets/Scenes/TwoWarehouseDelivery.unity` for coupled ROS–Unity
+`algorithm:=ppo` flights (`round6`, `traffic_v1`, and `shared_move_wait_v1/v2`).
+See [the 3D fan plan](PLAN.md#ppo-3d-fan-plan) for full requirements,
+[ARCHITECTURE](ARCHITECTURE.md) for component ownership, and
+[data contracts](data-contracts.md) for ROS–Unity interfaces.
 
 ## Current state
 
-The i9 control is stopped at `review_required`, step 400,030. Stage 2 did not pass
-its two-seed gate. No Stage 3 or corrected-critic treatment is authorized.
-Published reports and validation limits are in
-[experiment evidence](../artifacts/ppo/i9-control-0-20261223/README.md) and
-[verification](verification.md#i9-control-results). These reports and the pre-run
-LFS archive do not contain the new raw learning traces.
+- Created branch `feat/arrows` from `feat/milestone2` (`7e608e5`); `feat/milestone2`
+  retains its untouched i9 learning-trace handoff.
+- Added the agreed feature plan to [PLAN](PLAN.md#ppo-3d-fan-plan); no ROS or
+  Unity code/scene edits have been made yet.
+- Settled user design choices: `ppo_visual` launch arg (default `false`);
+  display-only `/drone/ppo/visual` topic; 5 equal `4.8°` slices across
+  `[-12°, +12°]` from the actor's unclipped Gaussian mean `μ` and `log_sigma`
+  (clipped tails folded into edge slices, plus Move/Wait `Softmax` probabilities);
+  floating collider-free 5-wedge mesh (`1.7–3.7 m` ahead of drone), `LineRenderer`
+  needle at `chosen_turn_deg`, and `WorldToScreenPoint` + `OnGUI` `%` labels
+  (hiding `< 2%`).
 
-Inspect Git status and worktrees before proceeding. Published experiment source
-is on `feat/milestone2` at `dfda161`; this checkout may include newer local
-handoff-policy/checker changes. Do not switch branches or overwrite local work.
+## Next action
 
-## Locate evidence and continue
+Execute Steps 1–5 of [the 3D fan plan](PLAN.md#ppo-3d-fan-plan) on `feat/arrows`:
 
-On the i9, locate `ROS1/build/recovery-campaign/control-0-cpu-load-02/`.
-If absent from the active checkout, inspect `git worktree list`; the recorded
-checkout is `~/.codex/worktrees/cpu-benchmark/DroneSortingProject`.
-Read `state.json` and each completed launch's `learning/complete.json` first.
-If evidence is unavailable, report the missing files rather than reconstructing
-learning from summary reports.
-
-Use [trace format](operations.md#ppo-learning-traces) and
-`Training/ppo_avoidance/diagnostics/trace_ppo.py`. Join rollout/update NPZ records
-to `decisions.csv` by zero-based data row within each launch; update rows repeat
-across epochs. Reconcile counts, check gaps, and exclude unscored shutdown tails.
-Keep sampled training/rehearsal separate from deterministic evaluation.
-
-Compare blockage, circling, successful escape and Wait, including direction
-coverage, rewards, bootstrap, advantages and action-probability changes.
-For critic analysis, compare saved original rollout values against actual
-old-value/target inputs and clipping; local loss differences do not establish
-retrained behavior. Check matched starts and speeds before paired comparisons.
-Record reproducible findings and limitations in [DEBUG](DEBUG.md), updating
-its relevant section rather than appending another history.
+1. Add `ppo_visual` in `ROS1/package/launch/warehouse.launch` and
+   `/drone/ppo/visual` constants in
+   `ROS1/package/python/drone_sorting/interfaces/ros_topics.py` and
+   `Unity/Assets/Scripts/ROS/DroneRosTopics.cs`.
+2. Add optional distribution extraction (`μ`, `log_sigma`, Move/Wait `Softmax`)
+   and 5-slice probability calculation in
+   `ROS1/package/python/drone_sorting/mapping/` (`ppo_policy.py`,
+   `ppo_pilot_policy.py`, `ppo_planner.py`, `ppo_traffic.py`, `ppo_move_wait.py`).
+3. Pass visual payloads through `PlanningWorker` and publish
+   `/drone/ppo/visual` from `MotionController` only when `ppo_visual` is true
+   and `algorithm == 'ppo'`, gating `active` across vertical legs, holds, and
+   resets.
+4. Create `Unity/Assets/Scripts/Warehouse/PpoFanVisualizer.cs` (with `.meta`),
+   wire it onto `Drone` in `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`, and
+   run all [planned checks](PLAN.md#planned-verification) plus a coupled flight
+   using [README](../README.md) and [operations](operations.md).
 
 ## Preserve
 
-Keep frozen runs, model weights, source snapshots, manifests, comparison evidence
-and the shared campaign ledger intact. Write analysis outside frozen runs.
-Do not edit frozen trainer/sensing sources, reset budgets, remove Unity locks,
-or stop processes as incidental cleanup. Recorded PIDs do not establish live state.
-Static holdouts 6101/6102 and final holdouts 7101/7102 remain reserved.
+- Stay on `feat/arrows`; leave `feat/milestone2`, frozen ONNX models, and
+  existing training runs untouched.
+- Keep `/drone/ppo/visual` display-only: zero changes to movement authority,
+  loaded sweeps, STOP/queue rules, or `/drone/navigation/diagnostics`.
+- Use only existing ROS runtime packages (`onnxruntime`, `numpy`,
+  `google.protobuf`, stdlib `math.erf`)—`onnx` and `scipy` are not installed in
+  `ROS1/build/ppo-deps`.
+- Keep the Unity visualizer free of `Collider` / `BoxCollider` components so
+  `LocalVoxelCapture.cs` and `LocalOccupancyPublisher.cs` ignore it.

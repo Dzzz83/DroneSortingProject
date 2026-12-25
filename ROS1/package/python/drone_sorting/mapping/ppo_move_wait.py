@@ -12,6 +12,7 @@ from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import PlanResult
 from drone_sorting.mapping.occupancy_projection import project_loaded_grid
 from drone_sorting.mapping.ppo_pilot_policy import PilotPolicy
+from drone_sorting.mapping.ppo_policy import build_visual_payload
 from drone_sorting.mapping.ppo_recovery import RecoveryMemory
 from drone_sorting.mapping.ppo_planner import PpoPlanner, wrap, MAX_TURN_RATE
 
@@ -20,7 +21,8 @@ class MoveWaitPlanner(PpoPlanner):
     """Keep simulation-time decisions running through intentional stopped waits."""
 
     def __init__(self, local_map, envelope, settings, policy=None):
-        candidate = policy if policy is not None else PilotPolicy(settings['model'])
+        visual = bool(settings.get('visual', False))
+        candidate = policy if policy is not None else PilotPolicy(settings['model'], inspect_distribution=visual)
         contract = settings.get('contract', 'shared_move_wait_v1')
         if contract not in ('shared_move_wait_v1', 'shared_move_wait_v2'):
             raise ValueError('Unknown Move/Wait contract')
@@ -95,19 +97,34 @@ class MoveWaitPlanner(PpoPlanner):
         if self.heading is None:
             self.heading = math.atan2(destination[1] - physical[1], destination[0] - physical[0])
         if self.decision_due(now):
+            pre_heading = self.heading
             vector = self.navigation_vector(physical, destination, now)
             channels = project_loaded_grid(current, physical[2], self.envelope)
-            turn, move = self.candidate_policy([vector[None], channels[None]])
+            if self.visual and hasattr(self.candidate_policy, 'predict_distribution'):
+                turn, move, mu_arr, log_sigma_arr, probs = self.candidate_policy.predict_distribution(
+                    [vector[None], channels[None]])
+                mu, log_sigma = float(mu_arr[0, 0]), float(log_sigma_arr[0, 0])
+                wait_prob, move_prob = float(probs[0, 0]), float(probs[0, 1])
+            else:
+                turn, move = self.candidate_policy([vector[None], channels[None]])
+                mu, log_sigma = float(turn[0, 0]) * 3., -20.
+                wait_prob = 1. if int(move[0, 0]) == 0 else 0.
+                move_prob = 1. - wait_prob
             self.last_turn, self.last_move = float(turn[0, 0]), int(move[0, 0])
-            self.heading = wrap(self.heading - self.last_turn * MAX_TURN_RATE * self.period)
+            self.heading = wrap(pre_heading - self.last_turn * MAX_TURN_RATE * self.period)
             self.intentional_wait = self.last_move == 0
             self.last_decision = now
             self.decisions += 1
+            if self.visual:
+                self.last_visual = build_visual_payload(
+                    pre_heading, self.last_turn, self.period, mu, log_sigma,
+                    move_prob=move_prob, wait_prob=wait_prob)
         if self.intentional_wait:
             return PlanResult('HOLD', 'ppo_wait')
         if math.dist(start[:2], destination[:2]) <= self.goal_radius:
             end = (destination[0], destination[1], start[2])
             if clearance.sweep_free(start, end):
+                self.last_visual = None
                 return PlanResult('READY', 'ppo_final_approach', (start, end))
         end = (start[0] + self.segment * math.cos(self.heading),
                start[1] + self.segment * math.sin(self.heading), start[2])

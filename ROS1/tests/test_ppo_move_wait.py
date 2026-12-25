@@ -153,6 +153,32 @@ class CandidatePlannerTests(unittest.TestCase):
         self.planner.map = legacy
         self.assertEqual(self.plan(1.2).reason, 'candidate_sensing_unavailable')
 
+    def test_visual_payload_exposes_move_wait_softmax_and_pre_turn_heading(self):
+        class DistPilot(ScriptedPolicy):
+            def __init__(self):
+                super().__init__(move=0, turn=-.5)
+                self.probs = (.75, .25)
+                self.mu = -1.5
+                self.log_sigma = math.log(.6)
+
+            def predict_distribution(self, observations):
+                turn, move = self(observations)
+                return (turn, move, np.array([[self.mu]], np.float32),
+                        np.array([[self.log_sigma]], np.float32),
+                        np.array([list(self.probs)], np.float32))
+
+        policy = DistPilot()
+        planner = MoveWaitPlanner(self.local, box(), {**SETTINGS, 'visual': True}, policy)
+        result = planner.plan(self.start, self.goal, 1., self.local.current)
+        self.assertEqual(result.reason, 'ppo_wait')
+        self.assertIsNotNone(planner.last_visual)
+        self.assertAlmostEqual(planner.last_visual['heading_rad'], 0.)
+        self.assertAlmostEqual(planner.last_visual['chosen_turn_deg'], -6.)
+        self.assertAlmostEqual(planner.last_visual['wait_prob'], .75, places=6)
+        self.assertAlmostEqual(planner.last_visual['move_prob'], .25, places=6)
+        self.assertAlmostEqual(sum(planner.last_visual['slice_probs']), 1., places=12)
+        self.assertIsNone(self.planner.last_visual)
+
 
 class CandidateControllerTests(unittest.TestCase):
     def setUp(self):
@@ -261,6 +287,62 @@ class CandidateControllerTests(unittest.TestCase):
         self.assertEqual(self.node.update(100.), 'waiting_for_plan')
         worker.complete()
         self.assertEqual(self.node.update(100.), 'MOVING')
+
+    def test_ppo_visual_publishes_move_and_wait_softmax_probs(self):
+        from drone_sorting.interfaces import ros_topics
+
+        class DistScriptedPolicy(ScriptedPolicy):
+            def predict_distribution(self, observations):
+                turn, move = self(observations)
+                probs = [[.8, .2]] if self.move == 0 else [[.15, .85]]
+                return turn, move, np.array([[self.turn * 3.]], np.float32), np.array([[-.3]], np.float32), np.array(probs, np.float32)
+
+        publishers = {}
+
+        def make_pub(topic, *args, **kwargs):
+            pub = unittest.mock.MagicMock()
+            publishers[topic] = pub
+            return pub
+
+        policy = DistScriptedPolicy(move=1, turn=.25)
+        params = {'~destination': [9., 4., 3.], '~algorithm': 'ppo', '~motion_profile': 'constant',
+                  '~ppo_visual': True, '~ppo_contract': 'shared_move_wait_v1',
+                  '~ppo': {k: v for k, v in SETTINGS.items() if k != 'speed'}}
+        with patch('drone_sorting.control.motion_controller.PlanningWorker', InlinePlanningWorker), \
+             patch('drone_sorting.mapping.ppo_move_wait.PilotPolicy', return_value=policy), \
+             patch('rospy.get_param', side_effect=lambda key, default=None: params.get(key, default)), \
+             patch('rospy.Publisher', side_effect=make_pub), patch('rospy.Subscriber'), \
+             patch('rospy.loginfo'), patch('rospy.get_time', return_value=100.):
+            node = MotionController()
+            try:
+                node.receive_grid(String(json.dumps(shared_snapshot())))
+                node.receive_course(String(json.dumps(dict(
+                    reset_sequence=0, package_attached=True, collision_observed=False, unity_session_id='test'))))
+                node.update(100.)
+                stop = node.execution.pending_stop_command_number
+                node.receive_feedback(String(json.dumps(dict(
+                    session='test', reset_sequence=0, sequence=stop, stamp_ms=100000, stopped=True,
+                    constant_chain_v1=True, simulation_time=1., queued_segments=0, position=dict(x=4., y=4., z=3.)))))
+                node.update(100.)
+                self.assertEqual(node.update(100.), 'MOVING')
+                policy.move = 0
+                node.receive_feedback(String(json.dumps(dict(
+                    session='test', reset_sequence=0, sequence=node.execution.stream.sequence, stamp_ms=100000,
+                    stopped=False, constant_chain_v1=True, simulation_time=1.1, queued_segments=2,
+                    position=dict(x=4.01, y=4., z=3.)))))
+                self.assertEqual(node.update(100.), 'ppo_wait')
+                msgs = [json.loads(c.args[0].data) for c in publishers[ros_topics.PPO_VISUAL].publish.call_args_list]
+                move_msg = next(m for m in msgs if m['active'] and m['move_prob'] > .5)
+                wait_msg = next(m for m in msgs if m['active'] and m['wait_prob'] > .5)
+                self.assertAlmostEqual(move_msg['move_prob'], .85, places=6)
+                self.assertAlmostEqual(wait_msg['wait_prob'], .8, places=6)
+                self.assertAlmostEqual(sum(wait_msg['slice_probs']), 1., places=12)
+                node.map.current = None
+                node.update(100.)
+                last_msg = json.loads(publishers[ros_topics.PPO_VISUAL].publish.call_args_list[-1].args[0].data)
+                self.assertFalse(last_msg['active'])
+            finally:
+                node.close()
 
 
 if __name__ == '__main__':

@@ -186,6 +186,23 @@ mean unknown, free and occupied. The default current grid is 48 cells wide and
 grid search memory is cropped to at most 96 cells per side. Neither the
 slice nor the route is part of history exchange. No Unity listener is needed.
 
+With `algorithm:=ppo` and `ppo_visual:=true` (default `false`), the controller
+additionally publishes presentation-only `/drone/ppo/visual` (`std_msgs/String`
+JSON) for `Unity/Assets/Scripts/Warehouse/PpoFanVisualizer.cs`. This topic has
+no movement authority and never modifies trajectories, loaded sweeps, STOP/queue
+rules, or `/drone/navigation/diagnostics`; when `ppo_visual` is `false` or
+`algorithm` is not `ppo`, the publisher is not created. Each JSON payload
+carries `session` (`string`), `reset_sequence` (`int`), `stamp` (ROS seconds
+`float`), `active` (`bool`; `true` during level PPO steering or intentional
+`ppo_wait`, `false` on holds, confirmed stops, vertical legs, resets, and
+terminal states), `heading_rad` (pre-turn ROS decision heading in radians),
+`chosen_turn_deg` (clockwise turn offset in degrees within `±12°` at 10 Hz),
+`slice_probs` (5 probabilities summing to `1.0` across `[-12°, +12°]` from
+left to right: `Sharp Left`, `Slight Left`, `Straight`, `Slight Right`,
+`Sharp Right`, with clipped tails beyond `[-3, 3]` folded into the edge
+slices), and optional `move_prob` / `wait_prob` (`[0, 1]` discrete `Softmax`
+probabilities for `shared_move_wait_v1` / `shared_move_wait_v2`).
+
 `algorithm:=astar|heuristic|dstar_lite|ppo` is fixed for each ROS process. Invalid values fail
 before command publisher construction. The controller owns the shared envelope;
 heuristic mode does not instantiate the A* local-goal wrapper. Navigation status

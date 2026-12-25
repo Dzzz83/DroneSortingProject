@@ -12,10 +12,20 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
 bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
 # PPO only, after the optional ONNX setup in README:
 PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.4
+# PPO with opt-in 3D steering probability fan in Unity (display-only):
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_visual:=true speed:=0.4
 ```
 
-Optional ROS arguments are `speed:=0.4` (constant travel speed up to 2 m/s)
-and `dashboard:=true`. All modes use the same execution limits. Time spent
+Optional ROS arguments are `speed:=0.4` (constant travel speed up to 2 m/s),
+`dashboard:=true`, and `ppo_visual:=true` (default `false`; PPO only, for
+`round6`, `traffic_v1`, and `shared_move_wait_v1/v2`). `ppo_visual:=true`
+publishes display-only `/drone/ppo/visual` state so Unity renders the learned
+5-slice Gaussian distribution around the actor's deterministic peak (plus
+Move/Wait `Softmax` percentages and amber tinting during `ppo_wait`). It has
+no effect on movement authority, clearance sweeps, or trajectory commands, and
+auto-hides during vertical legs, safety holds, confirmed stops, resets, terminal
+states, or stale updates (`> 0.5 s`), omitting slice labels below `2%`.
+All modes use the same execution limits. Time spent
 waiting for safe commands reduces average speed. Stay within 0.3–0.6 m/s
 for the pretrained PPO policy. Restart ROS and Play to change settings.
 Use the updated Unity subscriber with the updated ROS controller.

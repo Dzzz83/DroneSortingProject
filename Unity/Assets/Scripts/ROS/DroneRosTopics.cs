@@ -13,4 +13,5 @@ public static class DroneRosTopics
     public const string CameraPose = "/drone/camera/pose";
     public const string CurrentPose = "/drone/current_pose";
     public const string Transforms = "/tf";
+    public const string PpoVisual = "/drone/ppo/visual";
 }

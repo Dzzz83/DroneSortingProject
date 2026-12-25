@@ -1,6 +1,7 @@
 <launch>
     <arg name="diagnostics" default="false" />
     <arg name="dashboard" default="false" />
+    <arg name="ppo_visual" default="false" />
     <arg name="algorithm" default="astar" />
     <arg name="ppo_contract" default="round6" />
     <arg name="ppo_model" default="$(eval find('drone_sorting') + '/models/' + ('ppo_traffic.onnx' if arg('ppo_contract') == 'traffic_v1' else 'ppo_avoidance.onnx'))" />
@@ -10,6 +11,7 @@
     <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">
         <rosparam command="load" file="$(find drone_sorting)/config/navigation.yaml" />
         <param name="diagnostics" value="$(arg diagnostics)" />
+        <param name="ppo_visual" value="$(arg ppo_visual)" />
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
         <param name="motion_profile" value="constant" />
