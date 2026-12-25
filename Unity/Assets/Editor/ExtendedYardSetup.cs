@@ -46,7 +46,7 @@ public static class ExtendedYardSetup
         Require(first && first.visual && first.collisionBox && first.course == course && first.views == views,
             "existing forklift wiring");
         Require(first.enabled && first.mode == DynamicForklift.TrafficMode.Approach &&
-            first.travel == new Vector3(4,0,0) && !first.stopAtEnd, "existing crossing settings");
+            first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && !first.stopAtEnd, "existing crossing settings");
         Require(course && views && course.deliveryVolume && course.deliveryVolume.transform == observation.transform,
             "delivery observation and camera wiring");
         Require(b.transform.parent == null && a.transform.parent == null &&
@@ -134,9 +134,8 @@ public static class ExtendedYardSetup
             second.course = course; second.views = views;
             second.mode = DynamicForklift.TrafficMode.Approach;
             second.travel = SecondTravel;
-            second.forkliftSpeed = 2f;
+            second.forkliftSpeed = 2.5f;
             second.turnRadius = 4f;
-            second.prediction.arrivalOffset = 1f;
             second.stopAtEnd = true;
             second.holdSeconds = 0f;
             EditorUtility.SetDirty(second);
@@ -182,10 +181,10 @@ public static class ExtendedYardSetup
             second.visual.gameObject.name == SecondVisual && second.transform.parent == yard.transform &&
             second.visual.parent == yard.transform && second.visual.GetComponentsInChildren<Collider>(true).All(c => !c.enabled),
             "separate velocity providers and visual proxies");
-        Require(first.travel == new Vector3(4,0,0) && !first.stopAtEnd &&
+        Require(first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && !first.stopAtEnd &&
             second.travel == SecondTravel && second.stopAtEnd && Near(first.forkliftSpeed,2.5f) &&
-            Near(second.forkliftSpeed,2f) && Near(second.turnRadius,4f) &&
-            Near(second.prediction.arrivalOffset,1f) && Vector3.Distance(second.collisionBox.bounds.center, SecondStart) < .03f &&
+            Near(second.forkliftSpeed,2.5f) && Near(second.turnRadius,4f) &&
+            Vector3.Distance(second.collisionBox.bounds.center, SecondStart) < .03f &&
             second.collisionBox.enabled && !second.collisionBox.isTrigger && !second.gameObject.isStatic,
             "longitudinal movement settings and start");
         Require(Near(Find("Warehouse B").transform.position.z,198.5f) &&
@@ -207,6 +206,7 @@ public static class ExtendedYardSetup
             Near(stack[0].bounds.center.x,stack[1].bounds.center.x) &&
             Near(stack[0].bounds.center.z,stack[1].bounds.center.z), "stacked cargo geometry");
         foreach (var c in stack) CheckSweep(c.bounds, Vector3.zero, cargo.transform, null);
+        CheckSweep(first.collisionBox.bounds, Vector3.left * first.reverseRange, first.transform, first.visual);
         CheckSweep(first.collisionBox.bounds, first.travel, first.transform, first.visual);
         // A single axis-aligned box would include empty space inside the turn.
         var box = second.collisionBox;

@@ -120977,11 +120977,14 @@ MonoBehaviour:
   course: {fileID: 2042285843}
   views: {fileID: 586854899}
   travel: {x: 4, y: 0, z: 0}
+  reverseRange: 14
   forkliftSpeed: 2.5
   turnRadius: 0
   prediction:
-    arrivalOffset: 0
-    approach: []
+    approach:
+    - {x: 30, y: 80.5}
+    - {x: 49.3, y: 80.5}
+    - {x: 49.3, y: 85}
   holdSeconds: 5
   stopAtEnd: 0
 --- !u!1001 &371406514
@@ -185652,7 +185655,6 @@ MonoBehaviour:
   flag: {fileID: 1851664725}
   walkingSpeed: 1.5
   prediction:
-    arrivalOffset: 0
     approach:
     - {x: 41.5, y: 120}
     - {x: 39.5, y: 126}
@@ -471476,10 +471478,9 @@ MonoBehaviour:
   course: {fileID: 2042285843}
   views: {fileID: 586854899}
   travel: {x: 12.5, y: 0, z: -4}
-  forkliftSpeed: 2
+  forkliftSpeed: 2.5
   turnRadius: 4
   prediction:
-    arrivalOffset: 1
     approach:
     - {x: 49.3, y: 90}
     - {x: 46.3, y: 96.5}

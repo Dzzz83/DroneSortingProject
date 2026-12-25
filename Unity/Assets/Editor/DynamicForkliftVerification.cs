@@ -80,11 +80,12 @@ public static class DynamicForkliftVerification
                 Step(update, 1);
                 Require((box.transform.position - visual.transform.position).sqrMagnitude < 1e-8f,
                     "visual and collision remain aligned");
-                if (traffic.Velocity.x < -1f && !outbound)
+                if (traffic.Velocity.x < 0f && !outbound)
                 {
+                    Require(Mathf.Abs(traffic.EstimatedArrival - 6f) < .03f, "six second trigger");
                     outbound = true;
                     Require(drone.transform.position.z < 0f, "crossing triggers before arrival");
-                    CheckVelocity(capture, box.transform.position, -2.5f, "outbound sensor velocity");
+                    CheckVelocity(capture, box.transform.position, -5f / traffic.EstimatedArrival, "outbound sensor velocity");
                     CheckVelocity(capture, stationary.transform.position, 0f, "static sibling velocity");
                     checks.Add("approach trigger, outbound velocity and static sibling isolation");
                 }
@@ -133,14 +134,13 @@ public static class DynamicForkliftVerification
             traffic.travel = new Vector3(12.5f, 0f, -4f);
             traffic.turnRadius = 4f;
             traffic.forkliftSpeed = 2f;
-            traffic.prediction.arrivalOffset = 1f;
             traffic.stopAtEnd = true;
             traffic.ResetTraffic();
             drone.transform.position = new Vector3(10f, 2.8f, -8f);
             Step(update, 3);
             Require(traffic.Velocity == Vector3.zero, "stationary drone does not trigger longitudinal traffic");
             // Accelerate from rest and allow the approach filter to settle.
-            for (int i = 0; i < 60 && traffic.Velocity == Vector3.zero; ++i)
+            for (int i = 0; i < 110 && traffic.Velocity == Vector3.zero; ++i)
             {
                 drone.transform.position += Vector3.forward * .012f;
                 Step(update, 1);
@@ -200,6 +200,23 @@ public static class DynamicForkliftVerification
         var stepB = Callback(second, "FixedUpdate");
         var stepW = Callback(walker, "FixedUpdate");
         var home = walker.transform.position;
+        foreach (float x in new[] { 30f, 46f })
+        {
+            first.ResetTraffic();
+            drone.position = new Vector3(x, 3, 77);
+            stepA();
+            for (int i = 0; i < 150 && first.Velocity == Vector3.zero; i++)
+            {
+                drone.position += Vector3.forward * Time.fixedDeltaTime;
+                stepA();
+            }
+            Require(Mathf.Abs(first.EstimatedArrival - 6f) < .04f &&
+                first.Velocity.x * (x - 43f) > 0f, "bidirectional launch");
+            drone.position = new Vector3(86f - x, 3, 80);
+            Step(stepA, Mathf.RoundToInt(6f / Time.fixedDeltaTime) - 1);
+            Require(Mathf.Abs(first.collisionBox.bounds.center.x - x) < .1f, "locked direction and speed");
+        }
+        checks.Add("six-second forward and reverse passes stay committed");
         Vector3[] path = {
             new(30,3,80.5f), new(49.3f,3,80.5f), new(49.3f,3,90),
             new(46.3f,3,96.5f), new(48,3,96.5f), new(48,3,102.3f),
@@ -222,7 +239,7 @@ public static class DynamicForkliftVerification
                     drone.position = Vector3.MoveTowards(drone.position, path[i], speed * Time.fixedDeltaTime);
                     stepA(); stepB(); stepW();
                     if (walker.VelocityAt(drone.position).x < 0f && walker.transform.position.x > 29.01f)
-                        Require(Mathf.Abs(walker.VelocityAt(drone.position).x + 1.5f) < .001f, "fixed walking speed");
+                        Require(Mathf.Abs(walker.VelocityAt(drone.position).x + walker.prediction.LaunchSpeed) < .001f, "fixed walking speed");
                     a |= first.Velocity.x > 0f && Contact(first.collisionBox);
                     b |= second.Velocity.x > 0f && Contact(second.collisionBox);
                     w |= walker.VelocityAt(drone.position).x < 0f && Contact(flag);
@@ -231,6 +248,8 @@ public static class DynamicForkliftVerification
             string result = $"Fixed replay {speed} m/s first={a} second={b} flag={w}";
             Debug.Log(result);
             Require(a && b && w, result);
+            foreach (var prediction in new[] {first.prediction, second.prediction, walker.prediction})
+                Require(Mathf.Abs(prediction.Eta - 6f) < .05f, $"launch ETA {prediction.Eta} at {speed} m/s");
             checks.Add(result);
         }
     }

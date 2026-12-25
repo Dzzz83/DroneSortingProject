@@ -13,6 +13,10 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
     [Min(.1f)] public float forkliftSpeed = 2.5f;
     [Tooltip("Quarter turn from -Z to +X before the straight crossing. Zero for straight travel.")]
     [Min(0)] public float turnRadius;
+    [Tooltip("Reverse reach for a straight +X crossing, in metres.")]
+    [Min(0)] public float reverseRange;
+    bool reversing;
+    float driveSpeed;
     public CrossingPrediction prediction = new CrossingPrediction();
     [Min(0f)] public float holdSeconds = 5f;
     // Longitudinal traffic can park at the far end until course reset.
@@ -25,7 +29,7 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
     int phase, resetSequence;
     bool approached;
     float Arc => turnRadius * Mathf.PI * .5f;
-    public float Length => Arc + Mathf.Abs(travel.x - turnRadius);
+    public float Length => reversing ? reverseRange : Arc + Mathf.Abs(travel.x - turnRadius);
 
     public Vector3 VelocityAt(Vector3 worldPoint) => isActiveAndEnabled
         ? Velocity + Vector3.Cross(Vector3.up * angularSpeed, worldPoint - collisionBox.bounds.center)
@@ -34,7 +38,7 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
     public Vector3 Offset(float distance, out Quaternion rotation)
     {
         rotation = Quaternion.identity;
-        if (turnRadius <= 0f) return Vector3.right * (Mathf.Sign(travel.x) * distance);
+        if (turnRadius <= 0f) return Vector3.right * ((reversing ? -1f : Mathf.Sign(travel.x)) * distance);
         float angle = Mathf.Min(distance / turnRadius, Mathf.PI * .5f);
         rotation = Quaternion.AngleAxis(-angle * Mathf.Rad2Deg, Vector3.up);
         return new Vector3(turnRadius * (1f - Mathf.Cos(angle)) + Mathf.Max(0f, distance - Arc),
@@ -55,6 +59,7 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
 
     public void ResetTraffic()
     {
+        reversing = false;
         approached = false;
         phase = 0; progress = hold = angularSpeed = 0f;
         prediction.Reset();
@@ -83,7 +88,8 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
             Transform drone = views.drone;
             float z = boxStart.z - turnRadius;
             bool due = prediction.Due(drone, dt, boxStart, boxStart.x + travel.x, z,
-                forkliftSpeed, turnRadius, collisionBox.size.x * .5f);
+                forkliftSpeed, turnRadius, collisionBox.bounds.extents.x,
+                turnRadius == 0f && travel.x > 0f ? reverseRange : 0f);
             if (mode == TrafficMode.AfterPass)
             {
                 if (!drone || !drone.gameObject.activeInHierarchy || prediction.Speed == 0f)
@@ -92,13 +98,16 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
                 due = approached && drone.position.z > boxStart.z + collisionBox.bounds.extents.z + 3f;
             }
             if (!due) return;
+            reversing = mode == TrafficMode.Approach && reverseRange > 0f && turnRadius == 0f &&
+                        travel.x > 0f && prediction.CrossingX < boxStart.x;
+            driveSpeed = mode == TrafficMode.Approach ? prediction.LaunchSpeed : forkliftSpeed;
             phase = 1;
             Debug.Log($"FORKLIFT_START t={Time.time:F2} eta={EstimatedArrival:F2} x={prediction.CrossingX:F2} obstacle={name}", this);
         }
         float old = progress;
         if (phase == 1)
         {
-            progress = Mathf.MoveTowards(progress, Length, dt * forkliftSpeed);
+            progress = Mathf.MoveTowards(progress, Length, dt * driveSpeed);
             if (progress >= Length)
             {
                 if (stopAtEnd) { phase = 4; Debug.Log($"FORKLIFT_COMPLETE obstacle={name}", this); }
@@ -127,6 +136,7 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
         if (!collisionBox) return;
         Vector3 start = Application.isPlaying ? boxStart : collisionBox.bounds.center;
         Gizmos.color = Color.yellow;
+        if (reverseRange > 0f) Gizmos.DrawLine(start, start + Vector3.left * reverseRange);
         Vector3 last = start;
         for (int i = 1; i <= 32; i++)
         {

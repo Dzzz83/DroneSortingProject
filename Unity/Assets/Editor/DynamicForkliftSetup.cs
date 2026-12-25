@@ -40,6 +40,7 @@ public static class DynamicForkliftSetup
             Move(visual.transform, shift); Move(boxObject.transform, shift);
             Physics.SyncTransforms();
             foreach (var c in cargoBoxes) Check(c.bounds, Vector3.zero, cargo.transform, null);
+            Check(box.bounds, Vector3.left * 14f, visual.transform, boxObject.transform);
             Check(box.bounds, travel, visual.transform, boxObject.transform);
             foreach (var root in new[] { visual, boxObject })
                 foreach (var t in root.GetComponentsInChildren<Transform>(true))
@@ -55,14 +56,15 @@ public static class DynamicForkliftSetup
             Undo.RecordObject(traffic, "Configure traffic");
             traffic.visual = visual.transform; traffic.collisionBox = box; traffic.course = course; traffic.views = views;
             traffic.travel = travel; traffic.forkliftSpeed = 2.5f;
-            traffic.turnRadius = 0f; traffic.prediction.arrivalOffset = 0f; traffic.holdSeconds = 5f;
+            traffic.turnRadius = 0f; traffic.reverseRange = 14f;
+            traffic.prediction.approach = new[] { new Vector2(30,80.5f), new Vector2(49.3f,80.5f), new Vector2(49.3f,85) }; traffic.holdSeconds = 5f;
             traffic.mode = DynamicForklift.TrafficMode.Approach;
             traffic.stopAtEnd = false;
             EditorUtility.SetDirty(traffic);
             EditorSceneManager.MarkSceneDirty(yard.scene);
             Undo.CollapseUndoOperations(group);
             Selection.activeGameObject = boxObject;
-            Debug.Log("Extended dynamic forklift configured UNSAVED: Cargo B Z=91, forklift Z=85, travel=4m. Inspect and save. Live avoidance not tested.");
+            Debug.Log("Extended dynamic forklift configured UNSAVED: Cargo B Z=91, forklift Z=85, travel=+4/-14m. Inspect and save. Live avoidance not tested.");
         }
         catch { Undo.RevertAllDownToGroup(group); Physics.SyncTransforms(); throw; }
     }

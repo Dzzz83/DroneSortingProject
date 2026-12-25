@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// One fixed-speed crossing per delivery, timed to the flag at flight height.
+// One committed crossing per delivery, timed to the flag at flight height.
 public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
 {
     public WarehouseCourse course;
@@ -77,7 +77,7 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
             if (!crossing) return;
         }
         Vector3 before = transform.position;
-        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), walkingSpeed * dt);
+        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), prediction.LaunchSpeed * dt);
         velocity = (transform.position - before) / dt;
         if (velocity != Vector3.zero) Physics.SyncTransforms();
     }

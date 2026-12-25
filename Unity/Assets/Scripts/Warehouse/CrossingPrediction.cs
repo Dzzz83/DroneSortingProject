@@ -5,8 +5,8 @@ using UnityEngine;
 [System.Serializable]
 public sealed class CrossingPrediction
 {
-    [Tooltip("Seconds the obstacle should arrive ahead of the drone.")]
-    public float arrivalOffset;
+    public const float LeadSeconds = 6f;
+    public float LaunchSpeed { get; private set; }
     public Vector2[] approach = System.Array.Empty<Vector2>();
     public float Eta { get; private set; } = float.PositiveInfinity;
     public float Speed { get; private set; }
@@ -25,7 +25,7 @@ public sealed class CrossingPrediction
     }
 
     public bool Due(Transform drone, float dt, Vector3 start, float endX, float z,
-                    float speed, float radius = 0f, float halfWidth = 0f)
+                    float speed, float radius = 0f, float halfWidth = 0f, float reverseRange = 0f)
     {
         Eta = float.PositiveInfinity;
         if (!drone || !drone.gameObject.activeInHierarchy) { Reset(); return false; }
@@ -43,10 +43,16 @@ public sealed class CrossingPrediction
         elapsed = Mathf.Min(.32f, elapsed + dt);
         velocity = Vector2.Lerp(velocity, step / dt, dt / elapsed);
         Speed = velocity.magnitude;
-        if (step.y <= 0f || velocity.y < .02f || p.y >= z) return false;
+        if (p.y >= z || Speed < .02f || step.sqrMagnitude == 0f) return false;
 
-        float distance = (z - p.y) * Speed / velocity.y;
-        float x = p.x + velocity.x * (z - p.y) / velocity.y;
+        // A lateral leg can still lead into a known turn. Extrapolate only
+        // when actually advancing toward the crossing plane.
+        float distance = float.PositiveInfinity, x = p.x;
+        if (step.y > 0f && velocity.y >= .02f)
+        {
+            distance = (z - p.y) * Speed / velocity.y;
+            x += velocity.x * (z - p.y) / velocity.y;
+        }
         // Use remaining arc length on a known bend only while following it.
         // Outside the corridor a replanned flight uses its observed heading.
         float tail = 0f, best = 1f;
@@ -68,11 +74,15 @@ public sealed class CrossingPrediction
             tail += length;
         }
 
+        if (float.IsInfinity(distance)) return false;
         float beginX = start.x + radius;
-        CrossingX = Mathf.Clamp(x, Mathf.Min(beginX, endX), Mathf.Max(beginX, endX));
+        CrossingX = Mathf.Clamp(x, Mathf.Min(beginX - reverseRange, endX), Mathf.Max(beginX, endX));
         if (Mathf.Abs(x - CrossingX) > halfWidth) return false;
         Eta = distance / Speed;
         float path = radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX);
-        return Eta <= path / Mathf.Max(.1f, speed) + arrivalOffset;
+        if (Eta > LeadSeconds) return false;
+        // Commit once. A late prediction must never cause an unbounded sprint.
+        LaunchSpeed = Mathf.Clamp(path / Mathf.Max(.01f, Eta), .1f, speed);
+        return true;
     }
 }

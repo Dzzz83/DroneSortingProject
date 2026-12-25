@@ -144,6 +144,7 @@ class Forklift:
         self.lo, self.hi, self.travel = (np.array(spec[k], float) for k in ("lo", "hi", "travel"))
         self.velocity = np.zeros(3)
         self.progress = self.approach = self.wait = 0.
+        self.outbound_duration = None
         self.phase, self.armed, self.previous = 0, False, None
 
     def box(self):
@@ -160,9 +161,19 @@ class Forklift:
             duration = np.linalg.norm(self.travel) / s["speed"]
             eta = distance / self.approach if self.approach > .05 else math.inf
             near = 0 < distance <= s["max_trigger"] and forward > .02
-            if self.phase == 0 and near and (eta <= duration / 2 + s["lead"] or distance <= s["min_trigger"]):
+            trigger = s.get("trigger_seconds", duration / 2 + s["lead"])
+            if self.phase == 0 and near and (eta <= trigger or distance <= s["min_trigger"]):
+                if s.get("reverse_range") and drone[0] < (lo[0] + hi[0]) / 2:
+                    self.travel[0] = -s["reverse_range"]
+                    duration = np.linalg.norm(self.travel) / s["speed"]
+                if "trigger_seconds" in s and not s.get("turn_radius"):
+                    reach = abs(self.travel[0])
+                    gap = abs(drone[0] - (lo[0] + hi[0]) / 2)
+                    speed = min(s["speed"], max(.1, gap / max(.01, eta)))
+                    self.outbound_duration = reach / speed
                 self.phase = 1
             if self.phase == 1:
+                duration = self.outbound_duration or duration
                 self.progress = min(1., self.progress + dt / duration)
                 if self.progress >= 1.:
                     self.phase, self.wait = (4 if s["stop_at_end"] else 2), s["hold"]
