@@ -13,20 +13,10 @@ and performs loaded A-to-B navigation. The extended yard includes two
 approach-triggered forklifts: one crosses 10 m at 1.5 m/s, holds for 5 seconds
 and returns; the second travels 19 m toward Warehouse A at 1.5 m/s and parks
 until course reset.
-See [traffic behavior and setup](docs/operations.md#warehouse-forklift).
-All four modes share a constant-speed executor that can turn at any horizontal
-angle. A* and D* Lite search eight
-directions and shorten routes using clear straight lines. PPO steers directly.
-The heuristic steers toward the destination and steps around obstacles on a
-chosen side. See the [four-mode speed trials](docs/verification.md#checkpoint-5-ppo-and-speed-limits),
-[heuristic run](docs/verification.md#checkpoint-4-rule-based-avoidance),
-[grid planner comparison](docs/verification.md#checkpoint-3-grid-planners),
-[shared motion checks](docs/verification.md#checkpoint-2-shared-motion)
-and [earlier four-mode baselines](docs/verification.md#checkpoint-1-local-baselines).
-
-[Local experiment history](docs/operations.md#local-experiment-history) is optional.
-Use `--record` on automated speed trials to queue metrics for PostgreSQL and
-export selected runs by UUID. Navigation works with the database offline.
+All four planners share fresh loaded clearance checks and a constant-speed
+executor. A* and D* Lite search eight directions and shorten clear routes;
+PPO steers directly, while the heuristic uses bounded side bypasses.
+Optional PostgreSQL recording does not block navigation when offline.
 
 Autonomous pickup and drop-off remain future work. Those phases will use the
 retained package-facing RGB-D camera, YOLO localization, gripper operations
@@ -35,33 +25,18 @@ and physical acknowledgements.
 Obstacle observations are ideal simulated occupancy, including behind walls.
 They are not camera/LiDAR measurements. The rolling grid is 12 × 12 × 6 m,
 with 0.25 m cells (48 × 48 × 24), requested at 10 Hz. Version 2 snapshots
-also carry instantaneous collider velocity for all four planners. Checkpoint 3
-selected 12 m after 16 m trials failed the starvation gate; `DRONE_OCCUPANCY_SIDE=64`
-or `32` remains available for comparison. See the [sensing contract](docs/data-contracts.md#occupancy-transport)
-and [scene mover setup](docs/operations.md#shared-sensing-and-scene-movers).
-ROS retains last-seen occupancy for search; immediate motion requires fresh free-space coverage of the
+also carry instantaneous collider velocity for all four planners. ROS retains last-seen occupancy for search; immediate motion requires fresh free-space coverage of the
 whole loaded stopping sweep. Vehicle orientation stays fixed during travel.
 The heuristic extends clear legs along the goal bearing up to 4 m, bounded by the destination
 and current loaded clearance. Its 0.25 m probe increment remains the lateral
 bypass step, so opening detection still uses short decisions. All four modes use
 the same movement publisher and fresh loaded clearance checks.
 
-[Checkpoint 5](docs/PLAN.md#ppo-5) remains open. The revised reward run
-finished at 500,067 steps. Stage 1 passed both seeds, but Stage 2 scored
-95/100 and 89/100 against a 95/100 target on each. The runner stopped for
-review before Stage 3. See the [results](docs/verification.md#cp5-reward-results)
-and [loop diagnosis](docs/DEBUG.md). The separate 32-value preflight is
-implemented and [verified](docs/verification.md#cp5-recovery-preflight), including
-configured Noetic checks. Its [prepare-only command](docs/operations.md#recovery-preflight-v2)
-creates no weights. The v2 run stopped for review at 400,069: Stage 1 retained 100/100 on both
-seeds; Stage 2 scored 95/93 and failed. No Stage 3 is authorized;
-see [handoff](docs/HANDOFF.md) for its review boundary. Round 6 remains deployed.
-
-The next recovery comparison will run on the i9 with **one arena**, using a
-fresh traced control fork of the passing Stage 1 parent. See the
-[i9 transfer and launch guide](docs/i9-recovery-control.md). The verified checkpoint/evidence
-bundle is available through Git LFS under `artifacts/ppo/`; preparation starts no
-learner. Stage 3 remains blocked pending the recovery review.
+PPO recovery remains under review in [PLAN_A](docs/PLAN_A.md). The completed
+one-arena i9 control reached 400,030 steps: Stage 1 scored 100/100 on both
+seeds, Stage 2 scored 95/93 and failed its per-seed gate. Round 6 remains
+deployed; further treatments, Stage 3 and deployment require review.
+See the [published evidence](artifacts/ppo/i9-control-0-20261223/README.md).
 
 ## Setup and commands
 
@@ -148,15 +123,12 @@ The loaded fixture closes the jaws and attaches the package before publishing
 occupancy. Do not manually steer or reset during a measured run. Stop Play and
 press Ctrl+C in the ROS terminal to stop the graph. Use a fresh graph/Play session
 for every attempt. The optional observer is enabled with `dashboard:=true` and
-requires `python3-aiohttp` inside Noetic. The [read-only monitor](docs/operations.md#manual-dashboard-comparison)
-on port 10002 works without PostgreSQL. Loaded arrival leaves the package attached.
-[PPO Directions](docs/operations.md#ppo-directions), [Run Analysis and Diagnostics](docs/operations.md#live-analysis-and-diagnostics)
-share the observer. Run Analysis updates charts in place while you scroll.
-Add `diagnostics:=true` to inspect the controller at 2 Hz.
-Run [History and Comparison](docs/operations.md#offline-dashboard) separately
-on port 10003 with the host history environment. These pages work with ROS
-and Unity stopped. A physical pass can still fail the speed check. Use the
-benchmark report for the combined verdict.
+requires `python3-aiohttp` inside Noetic. The read-only monitor on port 10002 works without PostgreSQL. PPO Directions
+shows policy probabilities, rounded to total 100%, with WAIT for intentional
+policy waits and no percentages for stale/inactive data. It has no movement
+authority. Run Analysis and Diagnostics share the observer; add
+`diagnostics:=true` for controller diagnostics at 2 Hz. Loaded arrival leaves
+the package attached and does not establish delivery.
 
 `ROS1/scripts/setup_demo.sh` retains project-local detector/endpoint installation
 for a fresh machine. It installs the optional YOLO environment and needs network
@@ -175,67 +147,53 @@ access; existing loaded-navigation installations do not need to rerun it.
 - `ROS1/tests/`, `Unity/Assets/Editor/WarehouseVerification.cs`: retained checks
   and independent physical trial recorder.
 
-## Status and limits
+## Operating limits and verification
 
-Previous milestone cleanup retired the force-flight bench, surround cameras,
-LiDAR/front sensors, depth-ray mapping, native ray extension, old scenes/launchers
-and offline sensor experiments (recoverable on `experiment/front-side-sensors`,
-commit `2de6c72`). Unity physics remains for collision, package release and
-settling.
+- `speed` defaults to 0.4 m/s and is capped at 2.0; use 0.6 for shared baselines.
+  Round 6 was trained at 0.3–0.6 m/s; higher speeds remain experimental.
+  Select the algorithm once per process; tuning is in
+  `ROS1/package/config/navigation.yaml`. PPO models must match `ppo_contract`.
+- Use fresh ROS and Unity sessions for measured attempts. A physical pass needs
+  attachment throughout, zero obstacle contacts, goal error within 5 cm and a
+  stationary empty-queue STOP. Check speed separately. Synthetic acknowledgements
+  and ROS completion status do not prove physical success.
+- Autonomous pickup/place, force-driven flight and camera-based obstacle
+  avoidance are outside the supported loaded workflow. Preserve retained visual
+  localization, gripper and physical package acknowledgements.
 
-See [the verification record](docs/verification.md) and
-[planning comparison](docs/planning-comparison.md) for recorded baseline,
-speed-ceiling, layout and repair trials. Single sample runs do not establish
-general repeatability or a planner ranking. No camera-based obstacle avoidance,
-force-driven flight or autonomous full delivery is established by this workflow,
-and the current loaded fixture/collision rules do not implement scoped contact
-permissions for visual pickup/place.
+For a bounded coupled trial, close the Unity project first (or use the runner's
+`--project` option with an isolated copy). Use the configured Noetic Distrobox
+workspace, Unity 6000.6.0f1 and free ports 11311, 10000 and 10002. Use a new output
+path for each attempt; inspect the summary rather than assuming launch means pass.
 
-## Further documentation
+```bash
+python3 ROS1/tools/run_speed_trial.py ppo ROS1/build/speed-check/example --speed 0.6
+python3 ROS1/tools/analyze_speed_trial.py ROS1/build/speed-check/example
+```
 
-[Operations](docs/operations.md) · [Architecture](docs/ARCHITECTURE.md) ·
-[Mission plan](docs/PLAN.md) · [Handoff](docs/HANDOFF.md) ·
-[Setup/troubleshooting](docs/setup-and-troubleshooting.md) ·
-[A* and D* Lite explained](docs/astar-and-dstar-lite.md) ·
-[Checkpoint criteria](docs/CHECKPOINTS.md)
+For ROS tests, source Noetic and the prepared workspace inside Noetic and use
+system Python with buffered unittest:
 
-## Operating limits and planner notes
+```bash
+source /opt/ros/noetic/setup.bash
+source ROS1/build/linux-camera-workspace/devel/setup.bash
+export PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/build/ROS-TCP-Endpoint/src:$PYTHONPATH"
+/usr/bin/python3 -c 'import numpy; print(numpy.__version__)'
+/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_dashboard_metrics.py'
+```
 
-- **Targets and timing:** `speed` sets travel speed in m/s (default `0.4`,
-  maximum `2.0`; use `0.6 m/s` for shared baselines). Planning runs in one
-  bounded worker while `control/motion_controller.py` checks loaded sweeps,
-  manages STOP/restart from confirmed feedback, and caps status at 50 Hz.
-  All modes turn without braking between connected level segments and stop
-  before vertical legs or on queue drain. ROS and Unity sources must match;
-  older executors report `constant_chain_unavailable`. See
-  [planning and movement](docs/data-contracts.md#planning-and-movement) and
-  `ROS1/tools/analyze_planning_trial.py` / `ROS1/tools/run_benchmark.py` for
-  metrics and matrix trials.
-- **A* and D\* Lite:** Algorithm selection is read once at startup (`astar` by
-  default) with tuning in `ROS1/package/config/navigation.yaml`. D\* Lite sets
-  `dstar_lite.max_expansions` (default `4000`) and holds safely on budget
-  exhaustion to resume on later updates. See
-  [verification](docs/verification.md) for recorded grid comparisons and prior
-  command-starvation notes.
-- **Heuristic:** Uses occupancy corridors and bypass memory without A* fallback;
-  see [operations](docs/operations.md#runtime-output).
-- **PPO (`algorithm:=ppo`, experimental):** Reads fresh `/drone/occupancy`
-  16-direction loaded clearances and trip memory, turning up to `12°` per
-  `0.1 s` at default settings and holding on stall (30 sim s within 0.5 m) or
-  oversized envelopes. Requires `onnxruntime` and
-  `ROS1/package/models/ppo_avoidance.onnx` (`round6` default, trained at
-  `0.3–0.6 m/s`; tested in three headless extended-yard trials at `1.2 m/s`,
-  while `1.6–2.0 m/s` hit the moving second forklift—see
-  [diagnosis](docs/round6-highspeed-diagnosis.md)). Opt-in `ppo_contract:=traffic_v1`
-  passed five of five headless runs at `2.0 m/s` and two at `1.2 m/s` (see
-  [results and limits](docs/ppo-round7-traffic.md)); `shared_move_wait_v1` adds
-  shared-grid CNN Move/Wait decisions via STOP handshakes (see
-  [operations](docs/operations.md#dynamic-training-and-live-movewait) and
-  [Checkpoint 4 evidence](docs/verification.md#ppo-dynamic-movewait-checkpoint-4)).
-  `Training/ppo_avoidance/fly_course.py` exercises the controller offline
-  without ROS transport or rendering; use
-  [automated speed trials](docs/operations.md#automated-speed-trials) for
-  ROS–Unity checks.
-- **CPU comparison and traced recovery:** See [CPU benchmark](docs/cpu-benchmark.md)
-  and [i9 recovery control](docs/i9-recovery-control.md) (traced runs must be
-  staged before preparation; see [operations](docs/operations.md#ppo-learning-traces)).
+After Python changes run `bash ROS1/scripts/run_typecheck.sh`; install its tooling
+with `bash ROS1/scripts/setup_typecheck.sh` if absent. Dashboard tests need
+`python3-aiohttp` in Noetic. The host detector environment is separate. Shell
+changes require `bash -n`; C# changes require the configured Unity Editor and
+compiler log inspection. Documentation-only changes need no mission run.
+
+If Unity cannot connect, check localhost port 10000, a single ROS graph and the
+workspace's checkout path. For motion holds inspect `/drone/navigation/status`,
+physical feedback, attachment, occupancy freshness and STOP/queue state before
+changing planner behavior. Preserve freshness and clearance checks.
+
+## Documentation
+
+[Architecture](docs/ARCHITECTURE.md) · [Handoff](docs/HANDOFF.md) ·
+[PPO direction plan](docs/PLAN.md) · [PPO recovery plan](docs/PLAN_A.md)

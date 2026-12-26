@@ -6,8 +6,8 @@ owns mapping, route proposals and movement authorization. The supported loaded
 navigation scene is `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
 
 This is the orientation map. Read only the source and reference sections needed
-for the task. Current work belongs in [HANDOFF](HANDOFF.md) and [PLAN](PLAN.md);
-unresolved investigations belong in [DEBUG](DEBUG.md).
+for the task. Current work belongs in [HANDOFF](HANDOFF.md) and [PLAN](PLAN.md). The separate recovery
+work remains in [PLAN_A](PLAN_A.md).
 
 ## Entry points and ownership
 
@@ -42,18 +42,46 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
 - PPO contracts and models must match. Training-only route fields, seeds and
   future traffic must not enter live policy inputs.
 
-## Find task-specific detail
+## Contract implementation references
 
-- [Data contracts](data-contracts.md): occupancy schema, movement/STOP protocol,
-  sensor and policy conventions, planner state and curriculum ownership. Read
-  the relevant section before changing a cross-component contract.
-- [Operations](operations.md) and [setup](setup-and-troubleshooting.md): environments,
-  launch procedures, traces and trial commands.
-- `ROS1/tests/`: mapping, planning, controller and protocol tests.
-  `Unity/Assets/Editor/`: Unity verification entry points.
-  `Training/ppo_avoidance/`: training and runner checks.
-- [Verification records](verification.md): measured outcomes and their limitations;
-  source inspection alone does not establish runtime success.
+- Occupancy: `mapping/occupancy.py`, `occupancy_projection.py`, Unity
+  `Sensors/LocalOccupancyPublisher.cs`, `LocalVoxelCapture.cs` and
+  `LocalGridProjection.cs`. Validate identity, acquisition age, dimensions and
+  ordering before replacing evidence. Invalid input revokes authorization.
+  Capture follows scripted mover updates; velocity is instantaneous world m/s.
+  Load, geometry or reset changes invalidate retained knowledge and queued motion.
+- Loaded movement: `control/motion_controller.py`, `trajectory_execution.py`
+  and Unity `ROS/DroneCommandSubscriber.cs`. Full swept-volume clearance includes
+  queued bends and the load's exposed-face margin. Unknown space blocks travel.
+  Preserve command expiry, bounded lead/queue, constant-chain capability and
+  matching empty-queue STOP before measured restart or vertical transitions.
+- Package/camera: `Packages/PackageHandling.cs`, `DeliveryPackage.cs`,
+  `ROS/PackageActionBridge.cs` and ROS `perception/`. RGB, optical-axis metric
+  depth, calibration and capture pose must match; invalid depth remains NaN.
+  Only physical attachment/release produces `PICKUP_DONE` / `DROP_DONE`.
+- Policy: `mapping/ppo_policy.py`, `ppo_pilot_policy.py`, `ppo_move_wait.py`
+  and `ppo_recovery.py`, paired with `Unity/Assets/PPO/`. Shared grids use five
+  float32 CHW channels (occupancy, loaded restriction, ROS X/Y velocity, validity),
+  spatial axes Y then X. v1 has 28 vector values; v2 has 32, with the same
+  5×48×48 grid. Unity clockwise steering has the opposite sign to ROS heading.
+  Wait uses the existing STOP handshake; history survives ordinary waits and
+  same-trip restart, and clears on reset/destination change. Frozen v2 formulas
+  and training review gates remain in [PLAN_A](PLAN_A.md#frozen-v2-reference).
+- Observation: `dashboard/observer.py`, `metrics.py`, `server.py` and web assets
+  own identity-scoped display state. `/drone/ppo/visual` is optional String JSON;
+  `reason == "ppo_wait"` identifies intentional Wait. Five left-to-right sector
+  probabilities aggregate into LEFT (0+1), STRAIGHT (2), RIGHT (3+4).
+  Active display data expires after 0.5 seconds by monotonic receipt time.
+  Policy probabilities do not describe measured execution odds.
+
+## Task references
+
+- [README](../README.md): supported setup, launch, operating limits and checks.
+- [PLAN](PLAN.md): PPO direction page; [PLAN_A](PLAN_A.md): recovery work and gates.
+- `ROS1/tests/`, `Unity/Assets/Editor/` and `Training/ppo_avoidance/`: protocol,
+  mapping, planner, physical verification and training checks.
+- [Published i9 evidence](../artifacts/ppo/i9-control-0-20261223/README.md):
+  completed diagnostic control records. These are separate from live flight proof.
 
 Edit source packages, not generated workspace copies. Build outputs and local
 experiment evidence live under ignored `ROS1/build/` and Unity `Library`/`Temp`.
