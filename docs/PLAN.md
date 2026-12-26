@@ -153,3 +153,21 @@ From the repository root, follow the configured Noetic setup in README and
 No retraining, deployment, commit, push or merge is part of this feature. If live
 verification is blocked, report the prerequisite and leave that coverage open;
 do not mark the feature fully verified from fixtures alone.
+
+## Windows and Linux setup
+
+Provide one Docker Compose runtime with pinned PPO inference requirements;
+keep Unity 6000.6.0f1 on the host and detector/training environments optional.
+Root `setup.sh` and `setup.ps1` check tools/Editor availability, retrieve required
+LFS assets, build ROS and run the image's dependency/model check. Keep native
+Linux launchers available. Bind the container dashboard explicitly and publish
+both ports only on host loopback. README owns prerequisites, setup and four
+launch commands (2.0 m/s grid/heuristic, 1.5 m/s PPO with visualization).
+
+Implemented. Verification passed: shell/PowerShell syntax, six mocked setup
+success/failure scenarios, Compose resolution, image build and runtime check,
+29 Noetic dashboard tests and ROS typecheck. On the existing Linux host using
+Podman's Docker API, both dashboard pages returned HTTP 200, endpoint TCP 10000
+was reachable and both published ports were loopback-only. The ROS-only smoke
+container was stopped. Fresh Windows/Linux installations and coupled Unity
+operation remain unverified. No training or physical flight behavior changed.

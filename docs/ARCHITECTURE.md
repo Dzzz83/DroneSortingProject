@@ -16,7 +16,7 @@ Unity runtime scripts are under `Unity/Assets/Scripts/`.
 
 | Area | Ownership and starting points |
 | --- | --- |
-| Launch and transport | `ROS1/scripts/run_warehouse.sh`, `ROS1/package/launch/warehouse.launch`; `ROS1/package/nodes/unity_endpoint.py` connects ROS and Unity. |
+| Launch and transport | `setup.sh` / `setup.ps1` prepare the shared `compose.yaml` runtime using `ROS1/docker/Dockerfile` and `ROS1/requirements/runtime.txt`. Native Linux retains `ROS1/scripts/run_warehouse.sh`. Both launch `ROS1/package/launch/warehouse.launch`; `ROS1/package/nodes/unity_endpoint.py` connects ROS and host Unity. |
 | Local sensing and mapping | Unity `Sensors/LocalOccupancyPublisher.cs` and `LocalVoxelCapture.cs` capture occupancy and instantaneous obstacle velocity. ROS `mapping/occupancy.py` validates input and retains map evidence; `mapping/occupancy_projection.py` supplies shared policy channels. |
 | Route proposals | `mapping/local_planner.py`, `dstar_lite.py`, `heuristic_planner.py`, `ppo_planner.py` and `ppo_move_wait.py` implement planner modes. `control/planning_worker.py` owns planner state and bounded background requests; it cannot publish movement. |
 | Movement authority | `control/motion_controller.py` alone publishes approved trajectories. `trajectory_execution.py`, `approved_trajectory.py` and `path_approval.py` manage execution state and approval checks. |
@@ -75,6 +75,11 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
   Policy probabilities do not describe measured execution odds.
 
 ## Task references
+
+The native dashboard binds to loopback. Compose explicitly sets
+`DRONE_DASHBOARD_HOST=0.0.0.0` inside the container and publishes endpoint
+10000 and dashboard 10002 only on host loopback. `ROS1/docker/check_runtime.sh`
+validates dependencies, models and configuration without starting a mission.
 
 - [README](../README.md): supported setup, launch, operating limits and checks.
 - [PLAN](PLAN.md): PPO direction page; [PLAN_A](PLAN_A.md): recovery work and gates.

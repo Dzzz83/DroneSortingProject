@@ -1,49 +1,104 @@
 # Drone Sorting Project
 
-A ROS–Unity simulation of a drone carrying a package through a warehouse.
-Choose A*, heuristic, D* Lite or PPO for obstacle avoidance. ROS controls
-navigation; Unity simulates movement, obstacles and package handling.
+A ROS–Unity warehouse simulation. A drone carries an attached package and avoids
+obstacles using A*, heuristic, D* Lite or PPO. ROS runs in Docker; Unity runs on
+your computer. Autonomous pickup and drop-off are not part of this workflow.
 
 ## Setup and commands
 
-Requires Linux, Unity **6000.6.0f1**, ROS **Noetic** (native or Distrobox
-`ros-noetic`), and a built ROS workspace. Install NumPy and `python3-aiohttp`
-in the Noetic environment. PPO also needs the local inference dependencies in
-`ROS1/build/ppo-deps` (`onnxruntime==1.9.0`, `protobuf==3.20.3`, `flatbuffers==2.0.7`).
+Use an **x86-64 Windows or Linux** computer with a GPU capable of running the
+Unity HDRP scene. Internet access is needed for the initial setup.
 
-Run one command from the repository root:
+Install:
+
+- Git and [Git LFS](https://git-lfs.com/).
+- [Unity Hub](https://unity.com/download), then Editor **6000.6.0f1**. Activate
+  your Unity license and open the Editor once.
+- **Windows:** [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)
+  with the WSL 2 backend and Linux containers enabled.
+- **Linux:** [Docker Engine](https://docs.docker.com/engine/install/) and the
+  [Compose plugin](https://docs.docker.com/compose/install/). Your account must
+  be able to run Docker.
+
+Start Docker, then clone the project:
+
+```text
+git clone https://github.com/Dzzz83/DroneSortingProject.git
+cd DroneSortingProject
+```
+
+**Windows — PowerShell:**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+**Linux — terminal:**
+
+```bash
+bash setup.sh
+```
+
+For a custom Editor location, pass `-UnityEditor "C:\path\to\Unity.exe"` on
+Windows or set `UNITY_EDITOR=/path/to/Unity` on Linux. Setup downloads the
+required LFS assets, builds ROS and checks dependencies, maps and PPO models.
+No host Python or ROS installation is needed.
+
+In Unity Hub, add the repository's `Unity` folder and open it with **6000.6.0f1**.
+Wait for package restoration and asset import, then open
+`Assets/Scenes/TwoWarehouseDelivery.unity`. Under **Robotics → ROS Settings**,
+check the ROS IP is **127.0.0.1** and port is **10000**.
+
+## Run
+
+From the repository root, run **one** command in PowerShell or a Linux terminal,
+then press **Play** in Unity.
 
 **A* — 2.0 m/s**
 
-```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=astar speed:=2.0 dashboard:=true
 ```
 
 **Heuristic — 2.0 m/s**
 
-```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=heuristic speed:=2.0 dashboard:=true
 ```
 
 **D* Lite — 2.0 m/s**
 
-```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=dstar_lite speed:=2.0 dashboard:=true
 ```
 
 **PPO — 1.5 m/s, with direction display**
 
-```bash
-PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=round6 speed:=1.5 dashboard:=true ppo_visual:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=ppo speed:=1.5 dashboard:=true ppo_visual:=true
 ```
 
-Open `Unity/Assets/Scenes/TwoWarehouseDelivery.unity` in Unity and press **Play**.
-View the [dashboard](http://localhost:10002) or [PPO Directions](http://localhost:10002/ppo).
-To stop, exit Play mode and press **Ctrl+C** in the terminal. Start a fresh ROS
-and Unity session for each run.
+Open the [dashboard](http://127.0.0.1:10002) or
+[PPO Directions](http://127.0.0.1:10002/ppo). Stop Unity Play mode and press
+**Ctrl+C** in the terminal before starting another run. Ports 10000 and 10002
+must be free. The package stays attached on arrival.
 
-The package starts attached and stays attached on arrival. Autonomous pickup
-and drop-off are not implemented in this workflow.
+## Maintenance
+
+Rerun setup after changing ROS code or dependencies: the image contains a copy
+of the source. Recheck an existing image without rebuilding:
+
+```text
+docker compose run --rm -T ros bash /repo/ROS1/docker/check_runtime.sh
+```
+
+Runtime pins: [runtime.txt](ROS1/requirements/runtime.txt). Optional package
+detection and PPO training use separate [detector](ROS1/requirements/detector.txt)
+and [training](Training/ppo_avoidance/requirements-pilot.txt) environments;
+setup covers running the four planners, not training or the history database.
+Native Linux installations can still use `ROS1/scripts/run_warehouse.sh`.
+
+Platform verification is recorded in [PLAN](docs/PLAN.md#windows-and-linux-setup).
 
 ## Documentation
 
