@@ -1,0 +1,126 @@
+"""The transformer planner in the worker: its clock, its memory, and its shipped networks."""
+import math
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+
+import numpy as np
+
+from drone_sorting.control.planning_worker import PlanningEngine
+from drone_sorting.mapping.local_planner import VehicleEnvelope
+from drone_sorting.mapping.occupancy import EvidenceGrid, GridSettings
+from drone_sorting.mapping.ppo_history import ACTIONS, CONTEXT, VECTOR, HistoryPlanner, Policy, picture, unpack
+from drone_sorting.mapping.ppo_policy import VALIDATED_ENVELOPE
+
+ENVELOPE = VehicleEnvelope(**VALIDATED_ENVELOPE)
+MODEL = str(Path(__file__).parents[1] / 'package/models/ppo_history')
+GOAL = (0., 90., 2.8)
+
+
+def yard(wall=False):
+    """Open 12 m window with a truck 4.5 m ahead (+Y), driving at the drone at 1.5 m/s; optionally a wall at the box."""
+    states, indices = np.ones((48, 48, 24), np.uint8), np.zeros((48, 48, 24), np.uint16)
+    if wall:
+        states[16:32, 31:34] = 2
+    states[20:28, 42:46], indices[20:28, 42:46] = 2, 2
+    return EvidenceGrid(tuple((o, o + n - 1) for o, n in zip((-24, -24, -1), states.shape)), states, 0., indices,
+                        np.array([(0., 0., 0.), (0., 0., 0.), (0., -1.5, 0.)], np.float32), np.array([True, False, True]))
+
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = PlanningEngine('ppo', dict(model=MODEL, contract='history_v1', decision_s=.1, segment_m=.25,
+                                                 goal_radius_m=1., stall_s=30.), 1.4, 4000)
+        self.map = SimpleNamespace(current=yard(), settings=GridSettings(), stamp=1000., session='s', reset_sequence=0,
+                                   loaded=True, boxes=())
+
+    def call(self, time, generation=0, goal=GOAL):
+        return self.engine(SimpleNamespace(
+            local_map=self.map, envelope=ENVELOPE, reactive_generation=generation, paused=False, anchor=(0., 0., 2.8),
+            goal=goal, target=goal, physical=(0., 0., 2.8), plan_time=time, requested_time=1000.15, observed_time=0.))
+
+    def test_snapshot_age_comes_from_the_ros_clock(self):
+        """Unity's simulation time and ROS time differ, so the planner cannot work the age out itself."""
+        self.assertIn(self.call(3.).result.state, ('READY', 'HOLD'))
+        self.assertIsInstance(self.engine.planner, HistoryPlanner)
+        self.assertAlmostEqual(self.engine.planner.evidence_age, .15)
+
+    def test_memory_survives_stops_but_not_a_new_trip(self):
+        for k in range(8):
+            self.call(3. + .1 * k, generation=k // 3)  # the worker's generation changes after waits and stops
+        planner = self.engine.planner
+        self.assertEqual((planner.decisions, len(planner.policy.tokens)), (8, 4))
+        self.call(3.8, goal=(5., 80., 2.8))
+        self.assertIs(self.engine.planner, planner)
+        self.assertEqual((planner.decisions, len(planner.policy.tokens)), (1, 1))
+
+    def test_a_turn_is_at_most_twelve_degrees(self):
+        self.call(3.)
+        heading = self.engine.planner.heading
+        for k in range(1, 12):
+            self.call(3. + .1 * k)
+            self.assertLessEqual(abs(math.remainder(self.engine.planner.heading - heading, 2 * math.pi)), math.radians(12.) + 1e-9)
+            heading = self.engine.planner.heading
+
+    def hover(self, prefer, seconds=3.):
+        """Fly in place with a policy that scores by heading, and return the actions it ends up with."""
+        self.call(3.)
+        planner, actions = self.engine.planner, []
+        planner.policy = lambda view: prefer(planner)
+        planner.heading, planner.spot = math.pi / 2, None  # whatever the shipped policy did first
+        for k in range(1, int(seconds * 10)):
+            self.call(3. + .1 * k)
+            actions.append(planner.action)
+        return planner, actions
+
+    def test_a_hover_does_not_turn_back_and_forth(self):
+        """Seen offline: turn left, turn right, until the trip was given up."""
+        def undecided(planner):
+            return np.eye(len(ACTIONS))[5 if planner.action != 5 else 7]
+        planner, actions = self.hover(undecided)
+        self.assertEqual(set(actions[2:8]), {5, 7})  # the first second is left alone
+        turns = {ACTIONS[a][0] for a in actions[14:] if not ACTIONS[a][1]} - {0.}
+        self.assertLessEqual(len(turns), 1)
+
+    def test_a_hover_does_not_ask_for_a_blocked_move(self):
+        self.map.current = yard(wall=True)
+        def stubborn(planner):
+            return np.array([0., 0., 9., 0., 0., 5., 1., 1.])
+        planner, actions = self.hover(stubborn)
+        self.assertEqual(set(actions[2:8]), {2})  # the first second is left alone
+        turned = next((k for k in range(2, len(actions)) if actions[k] != 2), len(actions))
+        self.assertLess(turned, 14)
+        self.assertEqual(actions[turned], 5)  # its next choice, a turn
+        self.assertIn(2, actions[turned:])  # and flies once it has turned clear
+
+    def test_a_plain_wait_is_never_overruled(self):
+        _, actions = self.hover(lambda planner: np.eye(len(ACTIONS))[6])
+        self.assertEqual(set(actions[2:]), {6})
+
+    def test_speeds_it_never_trained_at_are_refused(self):
+        for speed in (.4, 1.1):
+            self.engine.speed, self.engine.planner = speed, None
+            with self.assertRaisesRegex(ValueError, 'trained for'):
+                self.call(3.)
+
+    def test_picture_carries_the_truck_and_its_velocity(self):
+        image = unpack(*picture(yard(), 2.8, ENVELOPE))
+        truck = np.zeros((48, 48), bool)
+        truck[42:46, 20:28] = True
+        np.testing.assert_array_equal(image[0] > 0, truck)
+        np.testing.assert_allclose(image[3], truck * -.6, atol=1e-6)
+        self.assertFalse(image[2].any())
+
+    def test_shipped_networks_give_the_training_machines_scores(self):
+        """Recorded with onnxruntime 1.23 on Windows; the ROS image has 1.9."""
+        saved, policy = np.load(str(Path(__file__).parent / 'fixtures/history_steps.npz')), Policy(MODEL)
+        self.assertGreater(len(saved['scores']), CONTEXT)
+        self.assertEqual(saved['vector'].shape[1], VECTOR)
+        for k, expected in enumerate(saved['scores']):
+            got = policy(dict(vector=saved['vector'][k], masks=saved['masks'][k], velocities=saved['velocities'][k]))
+            np.testing.assert_allclose(got, expected, atol=1e-3, err_msg='step %d' % k)
+        self.assertEqual(len(got), len(ACTIONS))
+
+
+if __name__ == '__main__':
+    unittest.main()
