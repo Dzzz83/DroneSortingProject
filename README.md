@@ -119,6 +119,13 @@ PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_ware
 PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=traffic_v1 speed:=2.0 dashboard:=true
 ```
 
+**Transformer** (`ppo_contract:=history_v1`, opt-in) remembers the last 12.8 s and can wait. It is trained at
+1.2-2.0 m/s for the scene's timed forklifts, which Round 7 was not. Same dependencies, own model:
+
+```bash
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=history_v1 speed:=1.4 dashboard:=true
+```
+
 On Windows without native ROS, run ROS in Docker and Unity on the host:
 
 ```bash
@@ -241,7 +248,12 @@ Stop Play and ROS between attempts and start the scene fresh. The 1.2 m/s result
 is a tested configuration, not a proven boundary above which every run fails.
 
 Round 7 (`traffic_v1`) passed five of five recorded headless runs at **2.0 m/s** and two of
-two at 1.2 m/s on this course. See [results and limits](docs/ppo-round7-traffic.md).
+two at 1.2 m/s on this course before its forklifts were timed to meet the drone. See
+[results and limits](docs/ppo-round7-traffic.md).
+
+The transformer (`history_v1`) passed nine of nine recorded headless runs with the timed forklifts, three each at
+1.2, 1.4 and 2.0 m/s, and arrived on 205 of 210 unused offline trips. All of it is on this one course. See
+[results and limits](docs/superpowers/specs/2026-12-26-student-design.md).
 
 All modes turn without braking between connected level segments. Vertical
 movement requires a separate chain. If approved movement runs out, Unity

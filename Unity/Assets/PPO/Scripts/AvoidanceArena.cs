@@ -182,7 +182,7 @@ namespace DroneSorting.PPO
                 List<Vector3> route = routes.Route(start);
                 Vector3 from = start, to = goal;
                 Vehicles.Reset(start, goal, transform.position.y, f => route.Count == 0 ? Vector3.Lerp(from, to, f)
-                    : route[Mathf.RoundToInt(f * (route.Count - 1))]);
+                    : route[Mathf.RoundToInt(f * (route.Count - 1))], routes.RouteLength);
             }
             if (Dynamic)
             {

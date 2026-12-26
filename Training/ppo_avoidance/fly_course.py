@@ -1,12 +1,14 @@
 """Fly the TwoWarehouseDelivery course offline with the real ROS motion controller.
 
 Runs drone_sorting's MotionController unchanged against occupancy cells exported from the
-Unity scene (CourseVoxelDump.Run), its forklifts (DynamicForklift's rules) and a stand-in for
+Unity scene (CourseVoxelDump.Run), its traffic (DynamicForklift and DoorCrossing's rules) and a stand-in for
 Unity's trajectory executor that enforces the same segment rules. ROS itself is replaced by a simulated clock and topics,
 so transport delays, physics and the mission node are NOT covered.
 
   python Training/ppo_avoidance/fly_course.py ppo --model MODEL.onnx [--speed 0.4]
   python Training/ppo_avoidance/fly_course.py astar
+  python Training/ppo_avoidance/fly_course.py teacher   # knows the traffic's future; see teacher.py
+  python Training/ppo_avoidance/fly_course.py student --model Training/results/student/history   # copies the teacher
   python Training/ppo_avoidance/fly_course.py ppo astar heuristic --trips 40   # same random trips for each
 """
 import argparse
@@ -106,7 +108,7 @@ class Course:
 
         self.traffic = meta["traffic"]
 
-    def snapshot(self, position, sequence, forklifts):
+    def snapshot(self, position, sequence, movers):
         low = np.floor(np.array(position) / .25).astype(int) - (24, 24, 12)
         a = low - self.origin
         a[2] = max(a[2], 0)  # nothing is below the floor
@@ -116,14 +118,14 @@ class Course:
             raise LeftCourse(f"left the exported course at {position}")
         window = window.copy()
         indices, velocities = np.zeros(window.shape, "<u2"), [(0., 0., 0.), (0., 0., 0.)]
-        for f in forklifts:
-            lo, hi = f.box()
-            first = np.maximum(np.floor(lo / .25 + 1e-4).astype(int) - low, 0)
-            last = np.maximum(np.ceil(hi / .25 - 1e-4).astype(int) - low, 0)
-            cells = tuple(slice(i, j) for i, j in zip(first, last))
-            window[cells] = 2
+        for f in movers:
+            reached = f.cells(low, window.shape)
+            if reached is None:
+                continue
+            cells, inside = reached
+            window[cells] = np.where(inside, 2, window[cells])
             if f.velocity.any():
-                indices[cells] = len(velocities)
+                indices[cells] = np.where(inside, len(velocities), indices[cells])
                 velocities.append(tuple(float(v) for v in f.velocity))
         return json.dumps(dict(
             version=2, velocity_indices=base64.b64encode(indices.tobytes()).decode(),
@@ -134,62 +136,119 @@ class Course:
             states=base64.b64encode(window.tobytes()).decode()))
 
 
-class Forklift:
-    """DynamicForklift in ROS axes: sets off as the drone comes near, then returns or parks."""
+class CrossingPrediction:
+    """CrossingPrediction.cs in ROS axes: launch when the drone should reach the lane in LEAD s."""
 
-    BODY = np.array((1.33, 1.33, 1.25)), np.array((1.33, 1.33, .522))  # the loaded drone, no margin
+    def __init__(self, approach, lead):
+        self.approach, self.lead = [np.array(p, float) for p in approach], lead
+        self.previous, self.velocity = None, np.zeros(2)
+        self.elapsed = self.speed = self.launch = self.crossing = 0.
+
+    def due(self, drone, dt, start, end, lane, speed, radius=0., half=0., reverse=0.):
+        p = np.array(drone[:2], float)
+        if self.previous is None:
+            self.previous = p
+            return False
+        step, self.previous = p - self.previous, p
+        self.elapsed = min(.32, self.elapsed + dt)
+        self.velocity = self.velocity + (step / dt - self.velocity) * dt / self.elapsed
+        self.speed = float(np.hypot(*self.velocity))
+        if p[1] >= lane or self.speed < .02 or not step.any():
+            return False
+        distance, x = math.inf, p[0]
+        if step[1] > 0 and self.velocity[1] >= .02:
+            distance = (lane - p[1]) * self.speed / self.velocity[1]
+            x += self.velocity[0] * (lane - p[1]) / self.velocity[1]
+        tail, best = 0., 1.
+        for a, b in reversed(list(zip(self.approach, self.approach[1:]))):
+            length = float(np.hypot(*(b - a)))
+            along = (b - a) / length
+            projection = float((p - a) @ along)
+            error = p - (a + along * projection)
+            if 0 <= projection <= length and error @ error < best and self.velocity @ along > .85 * self.speed:
+                best, distance, x = float(error @ error), tail + length - projection, self.approach[-1][0] + error[0]
+            tail += length
+        begin = start + radius
+        self.crossing = min(max(x, min(begin - reverse, end)), max(begin, end))
+        eta = distance / self.speed
+        if abs(x - self.crossing) > half or eta > self.lead:
+            return False
+        self.launch = min(max((radius * math.pi / 2 + abs(self.crossing - begin)) / max(.01, eta), .1), speed)
+        return True
+
+
+class Mover:
+    """DynamicForklift, or one collider of DoorCrossing's worker, in ROS axes. One crossing per trip."""
+
+    PARTS = [(np.array(b[:3]), np.array(b[3:])) for b in LOADED_BOXES]  # the loaded drone, no margin
 
     def __init__(self, spec):
         self.spec = spec
-        self.lo, self.hi, self.travel = (np.array(spec[k], float) for k in ("lo", "hi", "travel"))
-        self.velocity = np.zeros(3)
-        self.progress = self.approach = self.wait = 0.
-        self.outbound_duration = None
-        self.phase, self.armed, self.previous = 0, False, None
+        lo, hi = np.array(spec["lo"], float), np.array(spec["hi"], float)
+        self.home, self.half = (lo + hi) / 2, (hi - lo) / 2
+        self.centre, self.velocity, self.yaw = self.home.copy(), np.zeros(3), 0.
+        self.prediction = CrossingPrediction(spec["approach"], spec["trigger_seconds"])
+        self.phase, self.progress, self.wait, self.direction = 0, 0., 0., math.copysign(1., spec["travel"][0])
+        self.length = spec["turn_radius"] * math.pi / 2 + abs(spec["travel"][0] - spec["turn_radius"])
 
     def box(self):
-        offset = self.travel * self.progress
-        return self.lo + offset, self.hi + offset
+        c, s = abs(math.cos(self.yaw)), abs(math.sin(self.yaw))
+        half = np.array((c * self.half[0] + s * self.half[1], s * self.half[0] + c * self.half[1], self.half[2]))
+        return self.centre - half, self.centre + half
 
-    def advance(self, drone, dt):
-        s, old = self.spec, self.progress
-        if self.previous is not None:
-            forward = (drone[1] - self.previous) / dt
-            self.approach += (forward - self.approach) * (1 - math.exp(-dt / .35))
-            lo, hi = self.box()
-            distance = (lo[1] + hi[1]) / 2 - drone[1]
-            duration = np.linalg.norm(self.travel) / s["speed"]
-            eta = distance / self.approach if self.approach > .05 else math.inf
-            near = 0 < distance <= s["max_trigger"] and forward > .02
-            trigger = s.get("trigger_seconds", duration / 2 + s["lead"])
-            if self.phase == 0 and near and (eta <= trigger or distance <= s["min_trigger"]):
-                if s.get("reverse_range") and drone[0] < (lo[0] + hi[0]) / 2:
-                    self.travel[0] = -s["reverse_range"]
-                    duration = np.linalg.norm(self.travel) / s["speed"]
-                if "trigger_seconds" in s and not s.get("turn_radius"):
-                    reach = abs(self.travel[0])
-                    gap = abs(drone[0] - (lo[0] + hi[0]) / 2)
-                    speed = min(s["speed"], max(.1, gap / max(.01, eta)))
-                    self.outbound_duration = reach / speed
-                self.phase = 1
-            if self.phase == 1:
-                duration = self.outbound_duration or duration
-                self.progress = min(1., self.progress + dt / duration)
-                if self.progress >= 1.:
-                    self.phase, self.wait = (4 if s["stop_at_end"] else 2), s["hold"]
-            elif self.phase == 2:
-                self.wait -= dt
-                self.phase = 3 if self.wait <= 0 else 2
-            elif self.phase == 3:
-                self.progress = max(0., self.progress - dt / duration)
-                self.phase = 4 if self.progress <= 0 else 3
-        self.previous = drone[1]
-        self.velocity = self.travel * ((self.progress - old) / dt)
+    def overlaps(self, centre, half):
+        """Flat test of world-aligned rectangles against this one's turned footprint."""
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        x, y = centre[0] - self.centre[0], centre[1] - self.centre[1]
+        return ((np.abs(x * c + y * s) < self.half[0] + half[0] * abs(c) + half[1] * abs(s))
+                & (np.abs(y * c - x * s) < self.half[1] + half[0] * abs(s) + half[1] * abs(c)))
+
+    def cells(self, low, shape):
+        """The window's slices this box reaches, and which of those cells it occupies."""
+        lo, hi = self.box()
+        first = np.maximum(np.floor(lo / .25 + 1e-4).astype(int) - low, 0)
+        last = np.minimum(np.ceil(hi / .25 - 1e-4).astype(int) - low, shape)
+        if (last <= first).any():
+            return None
+        x, y = ((np.arange(first[i], last[i]) + low[i] + .5) * .25 for i in (0, 1))
+        inside = True if self.yaw == 0. else self.overlaps((x[:, None], y[None]), (.125, .125))[:, :, None]
+        return tuple(slice(i, j) for i, j in zip(first, last)), inside
 
     def touches(self, drone):
         lo, hi = self.box()
-        p = np.array(drone)
-        return bool(np.all(p + self.BODY[1] > lo) and np.all(p - self.BODY[0] < hi))
+        for below, above in self.PARTS:
+            a, b = np.array(drone) + below, np.array(drone) + above
+            if np.all(b > lo) and np.all(a < hi) and self.overlaps((a + b) / 2, (b - a) / 2):
+                return True
+        return False
+
+    def advance(self, drone, dt):
+        s, self.velocity = self.spec, np.zeros(3)
+        radius = s["turn_radius"]
+        if self.phase == 0:
+            start = s.get("lane", self.home)  # the worker's body follows the flag's prediction
+            if not self.prediction.due(drone, dt, start[0], start[0] + s["travel"][0], start[1] - radius,
+                                       s["speed"], radius, s["half_width"], s["reverse_range"]):
+                return
+            if s["reverse_range"] and self.prediction.crossing < start[0]:
+                self.direction, self.length = -1., s["reverse_range"]
+            self.phase = 1
+        if self.phase == 1:
+            self.progress = min(self.length, self.progress + dt * self.prediction.launch)
+            if self.progress >= self.length:
+                self.phase, self.wait = (4 if s["stop_at_end"] else 2), s["hold"]
+        elif self.phase == 2:
+            self.wait -= dt
+            self.phase = 3 if self.wait <= 0 else 2
+        elif self.phase == 3:
+            self.progress = max(0., self.progress - dt * s["speed"])
+            self.phase = 4 if self.progress <= 0 else 3
+        at = self.home + (self.direction * self.progress, 0., 0.)
+        if radius:
+            self.yaw = min(self.progress / radius, math.pi / 2)
+            at = self.home + (radius * (1 - math.cos(self.yaw)) + max(0., self.progress - radius * math.pi / 2),
+                              -radius * math.sin(self.yaw), 0.)
+        self.velocity, self.centre = (at - self.centre) / dt, at
 
 
 class Executor:
@@ -268,18 +327,33 @@ class Executor:
 def fly(course, start, goal, algorithm, speed, params, limit=300., verbose=False, traffic=None):
     from drone_sorting.control.motion_controller import MotionController
     from drone_sorting.interfaces import ros_topics
+    movers = [Mover(s) for s in (course.traffic if traffic is None else traffic)]
+    if algorithm == "teacher":  # offline only: it sees the movers themselves
+        import teacher
+        teacher.install(course, movers)
+        algorithm = "ppo"
+    elif algorithm == "student":  # copies the teacher from what the drone itself senses; see student.py
+        import student
+        student.install()
+        if student.StudentPlanner.recorder is not None:
+            student.StudentPlanner.recorder.attach(course, movers)
+        algorithm = "ppo"
+    else:
+        for name in ("teacher", "student"):
+            if name in sys.modules:
+                sys.modules[name].uninstall()
     PARAMS.clear()
     PARAMS.update({"~algorithm": algorithm, "~destination": list(goal), "~speed": speed,
                    "~motion_profile": "constant", "~loaded_navigation": True, **params})
     OUTBOX.clear()
     CLOCK[0] += 10.
     node, unit = MotionController(), Executor(start)
-    forklifts, contact, closest = [Forklift(s) for s in (course.traffic if traffic is None else traffic)], None, math.inf
+    contact = None
     began, path, reasons, tick, last = CLOCK[0], [tuple(start)], Counter(), 0, None
     while CLOCK[0] - began < limit:
         if tick % 10 == 0:  # 10 Hz occupancy
             try:
-                node.receive_grid(Message(course.snapshot(unit.position, tick, forklifts)))
+                node.receive_grid(Message(course.snapshot(unit.position, tick, movers)))
             except LeftCourse:
                 node.terminal = "left the exported map"
                 break
@@ -301,10 +375,8 @@ def fly(course, start, goal, algorithm, speed, params, limit=300., verbose=False
         CLOCK[0] += .01
         unit.advance(.01)
         if tick % 2 == 0:  # 50 Hz physics
-            for f in forklifts:
+            for f in movers:
                 f.advance(unit.position, .02)
-                if f.velocity.any():
-                    closest = min(closest, math.dist(unit.position[:2], sum(f.box())[:2] / 2))
                 if f.touches(unit.position):
                     contact = f.spec["name"]
             if contact:
@@ -315,11 +387,15 @@ def fly(course, start, goal, algorithm, speed, params, limit=300., verbose=False
         tick += 1
     return dict(arrived=node.terminal == "ARRIVED", terminal=node.terminal, seconds=CLOCK[0] - began,
                 length=sum(math.dist(a, b) for a, b in zip(path, path[1:])), path=path,
-                reasons=reasons, rejections=unit.rejections, end=unit.position, contact=contact, starved=unit.starved, closest=closest,
+                reasons=reasons, rejections=unit.rejections, end=unit.position, contact=contact, starved=unit.starved,
+                launched=[f.spec["name"] for f in movers if f.phase],
                 stops=reasons["fresh_stopping_sweep_blocked"])
 
 
 def planner_params(algorithm, model):
+    if algorithm in ("teacher", "student"):
+        return {"~ppo_contract": "shared_move_wait_v1" if algorithm == "teacher" else "history_v1",
+                "~ppo": dict(model=str(model or algorithm), decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)}
     if algorithm != "ppo":
         return {}
     import onnxruntime
@@ -350,10 +426,13 @@ def random_trips(course, count, seed):
 
 
 def varied_traffic(course, seed):
-    """The scene's forklifts at other speeds and timings, so trips meet them differently."""
-    rng = np.random.default_rng(seed)
-    return [dict(s, speed=s["speed"] * rng.uniform(.6, 1.3), lead=s["lead"] * rng.uniform(.3, 1.5),
-                 max_trigger=s["max_trigger"] * rng.uniform(.6, 1.3)) for s in course.traffic]
+    """The scene's traffic at other speeds and lead times, so trips meet it differently."""
+    rng, crossings = np.random.default_rng(seed), {}
+    result = []
+    for s in course.traffic:  # the worker's parts share one draw
+        speed, lead = crossings.setdefault(tuple(s.get("lane", s["lo"])), (rng.uniform(.6, 1.1), rng.uniform(.6, 1.2)))
+        result.append(dict(s, speed=s["speed"] * speed, trigger_seconds=s["trigger_seconds"] * lead))
+    return result
 
 
 def fly_one(job):
@@ -394,7 +473,7 @@ def sweep(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("algorithm", nargs="+", choices=("ppo", "astar", "heuristic", "dstar_lite"))
+    parser.add_argument("algorithm", nargs="+", choices=("ppo", "astar", "heuristic", "dstar_lite", "teacher", "student"))
     parser.add_argument("--model")
     parser.add_argument("--speed", type=float, default=.4)
     parser.add_argument("--start", type=float, nargs=3, default=[34., 50., 3.])
@@ -404,7 +483,7 @@ def main():
     parser.add_argument("--trips", type=int, default=0, help="fly this many random trips instead of one")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--mission", action="store_true", help="trips repeat the mission route with small start offsets")
-    parser.add_argument("--scene-traffic", action="store_true", help="keep the scene's exact forklift timing on every trip")
+    parser.add_argument("--scene-traffic", action="store_true", help="keep the scene's exact traffic timing on every trip")
     parser.add_argument("--workers", type=int, default=20)
     args = parser.parse_args()
     if args.trips:
