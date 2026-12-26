@@ -9,7 +9,8 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
     public Transform flag;
     [Min(.1f)] public float walkingSpeed = 1.5f;
     [Min(0f)] public float fallbackRadius = 5f;
-    float crossingSpeed;
+    [Tooltip("Continue past the mirrored doorway position before stopping, in metres.")]
+    [Min(0f)] public float exitDistance;
     Vector3 start, velocity;
     int sequence;
     public CrossingPrediction prediction = new CrossingPrediction();
@@ -76,8 +77,7 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
         {
             crossing = prediction.Due(drone, dt, flag.position, endX + flag.position.x - start.x,
                                       flag.position.z, walkingSpeed);
-            if (crossing) crossingSpeed = prediction.LaunchSpeed;
-            else
+            if (!crossing)
             {
                 // A detour can point outside the predicted crossing even near the door.
                 if (!float.IsPositiveInfinity(prediction.Eta)) return;
@@ -88,11 +88,12 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
                 if (toDoor.sqrMagnitude > fallbackRadius * fallbackRadius ||
                     (toDoor + step).sqrMagnitude <= toDoor.sqrMagnitude) return;
                 crossing = true;
-                crossingSpeed = walkingSpeed;
             }
         }
         Vector3 before = transform.position;
-        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), crossingSpeed * dt);
+        // Keep walking through the exit even if the drone stops or changes course.
+        float exitX = endX + Mathf.Sign(endX - start.x) * exitDistance;
+        transform.position = Vector3.MoveTowards(before, new Vector3(exitX, start.y, start.z), walkingSpeed * dt);
         velocity = (transform.position - before) / dt;
         if (velocity != Vector3.zero) Physics.SyncTransforms();
     }

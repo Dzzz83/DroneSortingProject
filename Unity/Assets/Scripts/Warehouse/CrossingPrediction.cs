@@ -6,6 +6,8 @@ using UnityEngine;
 public sealed class CrossingPrediction
 {
     [Min(.1f)] public float leadSeconds = 6f;
+    [Tooltip("Start this many seconds before the normal approach window, keeping the nominal crossing pace.")]
+    [Min(0f)] public float advanceSeconds;
     [Min(0f)] public float fallbackRadius;
     public float LaunchSpeed { get; private set; }
     public Vector2[] approach = System.Array.Empty<Vector2>();
@@ -94,9 +96,9 @@ public sealed class CrossingPrediction
         }
         Eta = distance / Speed;
         float path = radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX);
-        if (Eta > leadSeconds) return false;
+        if (Eta > leadSeconds + advanceSeconds) return false;
         // Commit once. A late prediction must never cause an unbounded sprint.
-        LaunchSpeed = Mathf.Clamp(path / Mathf.Max(.01f, Eta), .1f, speed);
+        LaunchSpeed = Mathf.Clamp(path / Mathf.Max(.01f, Eta - advanceSeconds), .1f, speed);
         return true;
     }
 }

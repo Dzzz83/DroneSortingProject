@@ -60,7 +60,8 @@ public static class DynamicForkliftSetup
             traffic.prediction.leadSeconds = 8f;
             traffic.prediction.approach = new[] { new Vector2(30,80.5f), new Vector2(49.3f,80.5f), new Vector2(49.3f,85) }; traffic.holdSeconds = 5f;
             traffic.mode = DynamicForklift.TrafficMode.Approach;
-            traffic.stopAtEnd = false;
+            traffic.stopAtEnd = true;
+            traffic.prediction.advanceSeconds = 1.5f;
             EditorUtility.SetDirty(traffic);
             EditorSceneManager.MarkSceneDirty(yard.scene);
             Undo.CollapseUndoOperations(group);

@@ -46,7 +46,7 @@ public static class ExtendedYardSetup
         Require(first && first.visual && first.collisionBox && first.course == course && first.views == views,
             "existing forklift wiring");
         Require(first.enabled && first.mode == DynamicForklift.TrafficMode.Approach &&
-            first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && !first.stopAtEnd, "existing crossing settings");
+            first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && first.stopAtEnd, "existing crossing settings");
         Require(course && views && course.deliveryVolume && course.deliveryVolume.transform == observation.transform,
             "delivery observation and camera wiring");
         Require(b.transform.parent == null && a.transform.parent == null &&
@@ -137,6 +137,7 @@ public static class ExtendedYardSetup
             second.forkliftSpeed = 2f;
             second.turnRadius = 4f;
             second.prediction.leadSeconds = 10f;
+            second.prediction.advanceSeconds = 1.5f;
             second.prediction.fallbackRadius = 6f;
             second.prediction.approach = new[] {
                 new Vector2(49.3f, 90), new Vector2(46.3f, 96.5f), new Vector2(48, 96.5f),
@@ -187,7 +188,7 @@ public static class ExtendedYardSetup
             second.visual.gameObject.name == SecondVisual && second.transform.parent == yard.transform &&
             second.visual.parent == yard.transform && second.visual.GetComponentsInChildren<Collider>(true).All(c => !c.enabled),
             "separate velocity providers and visual proxies");
-        Require(first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && !first.stopAtEnd &&
+        Require(first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && first.stopAtEnd &&
             second.travel == SecondTravel && second.stopAtEnd && Near(first.forkliftSpeed,2.5f) &&
             Near(second.forkliftSpeed,2f) && Near(second.turnRadius,4f) &&
             Vector3.Distance(second.collisionBox.bounds.center, SecondStart) < .03f &&
