@@ -6,6 +6,7 @@ using UnityEngine;
 public sealed class CrossingPrediction
 {
     [Min(.1f)] public float leadSeconds = 6f;
+    [Min(0f)] public float fallbackRadius;
     public float LaunchSpeed { get; private set; }
     public Vector2[] approach = System.Array.Empty<Vector2>();
     public float Eta { get; private set; } = float.PositiveInfinity;
@@ -77,10 +78,20 @@ public sealed class CrossingPrediction
             tail += length;
         }
 
-        if (float.IsInfinity(distance)) return false;
         float beginX = start.x + radius;
         CrossingX = Mathf.Clamp(x, Mathf.Min(beginX - reverseRange, endX), Mathf.Max(beginX, endX));
-        if (Mathf.Abs(x - CrossingX) > halfWidth) return false;
+        if (float.IsInfinity(distance) || Mathf.Abs(x - CrossingX) > halfWidth)
+        {
+            // On a detour, approach the nearest point on the straight crossing.
+            // Keep the normal pace even if the drone is already close.
+            if (fallbackRadius <= 0f) return false;
+            CrossingX = Mathf.Clamp(p.x, Mathf.Min(beginX - reverseRange, endX), Mathf.Max(beginX, endX));
+            Vector2 gap = new Vector2(CrossingX, z) - p;
+            if (gap.sqrMagnitude > fallbackRadius * fallbackRadius ||
+                Vector2.Dot(gap, step) <= 0f) return false;
+            LaunchSpeed = Mathf.Clamp((radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX)) / leadSeconds, .1f, speed);
+            return true;
+        }
         Eta = distance / Speed;
         float path = radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX);
         if (Eta > leadSeconds) return false;

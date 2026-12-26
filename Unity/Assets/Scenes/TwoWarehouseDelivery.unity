@@ -471479,9 +471479,11 @@ MonoBehaviour:
   course: {fileID: 2042285843}
   views: {fileID: 586854899}
   travel: {x: 12.5, y: 0, z: -4}
-  forkliftSpeed: 2.5
+  forkliftSpeed: 2
   turnRadius: 4
   prediction:
+    leadSeconds: 10
+    fallbackRadius: 6
     approach:
     - {x: 49.3, y: 90}
     - {x: 46.3, y: 96.5}

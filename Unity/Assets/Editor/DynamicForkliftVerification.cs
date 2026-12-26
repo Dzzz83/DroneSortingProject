@@ -200,6 +200,25 @@ public static class DynamicForkliftVerification
         var stepB = Callback(second, "FixedUpdate");
         var stepW = Callback(walker, "FixedUpdate");
         var home = walker.transform.position;
+        Require(second.prediction.leadSeconds == 10f && second.forkliftSpeed == 2f &&
+            first.prediction.fallbackRadius == 0f, "Forklift2 timing and isolated fallback");
+        drone.position = new Vector3(48, 3, 116);
+        stepB();
+        drone.position += Vector3.left * .03f;
+        stepB();
+        Require(second.Velocity == Vector3.zero, "outside Forklift2 fallback radius");
+        drone.position = new Vector3(46, 3, 116);
+        Step(stepB, 5);
+        drone.position += Vector3.right * .03f;
+        stepB();
+        Require(second.Velocity == Vector3.zero, "no Forklift2 launch on hover or retreat");
+        // Avoid cancelling the preceding retreat in the velocity average.
+        drone.position += Vector3.left * .04f;
+        stepB();
+        Require(float.IsPositiveInfinity(second.EstimatedArrival) && second.Velocity.z < 0f &&
+            Mathf.Abs(second.Velocity.magnitude - second.Length / 10f) < .01f, "Forklift2 lateral fallback speed");
+        second.ResetTraffic();
+        checks.Add("Forklift2 proximity fallback and ten-second timing");
         drone.position = new Vector3(36, 3, walker.flag.position.z + .2f);
         stepW();
         drone.position += Vector3.left * .03f;
