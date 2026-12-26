@@ -57,6 +57,7 @@ public static class DynamicForkliftSetup
             traffic.visual = visual.transform; traffic.collisionBox = box; traffic.course = course; traffic.views = views;
             traffic.travel = travel; traffic.forkliftSpeed = 2.5f;
             traffic.turnRadius = 0f; traffic.reverseRange = 14f;
+            traffic.prediction.leadSeconds = 8f;
             traffic.prediction.approach = new[] { new Vector2(30,80.5f), new Vector2(49.3f,80.5f), new Vector2(49.3f,85) }; traffic.holdSeconds = 5f;
             traffic.mode = DynamicForklift.TrafficMode.Approach;
             traffic.stopAtEnd = false;

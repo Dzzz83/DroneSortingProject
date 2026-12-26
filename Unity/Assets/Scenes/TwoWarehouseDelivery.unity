@@ -120981,6 +120981,7 @@ MonoBehaviour:
   forkliftSpeed: 2.5
   turnRadius: 0
   prediction:
+    leadSeconds: 8
     approach:
     - {x: 30, y: 80.5}
     - {x: 49.3, y: 80.5}

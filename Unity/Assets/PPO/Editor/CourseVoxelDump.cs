@@ -30,7 +30,7 @@ namespace DroneSorting.PPO.EditorTools
                 Vector3 lo = DroneRosFrames.ToRosWorld(f.collisionBox.bounds.min), hi = DroneRosFrames.ToRosWorld(f.collisionBox.bounds.max);
                 Vector3 travel = DroneRosFrames.ToRosWorld(f.travel);
                 traffic += (traffic == "" ? "" : ",") + System.FormattableString.Invariant(
-                    $"{{\"name\":\"{f.name}\",\"lo\":[{lo.x},{lo.y},{lo.z}],\"hi\":[{hi.x},{hi.y},{hi.z}],\"travel\":[{travel.x},{travel.y},{travel.z}],\"speed\":{f.forkliftSpeed},\"trigger_seconds\":{CrossingPrediction.LeadSeconds},\"reverse_range\":{f.reverseRange},\"lead\":0,\"max_trigger\":100,\"min_trigger\":0,\"turn_radius\":{f.turnRadius},\"hold\":{f.holdSeconds},\"stop_at_end\":{(f.stopAtEnd ? "true" : "false")}}}");
+                    $"{{\"name\":\"{f.name}\",\"lo\":[{lo.x},{lo.y},{lo.z}],\"hi\":[{hi.x},{hi.y},{hi.z}],\"travel\":[{travel.x},{travel.y},{travel.z}],\"speed\":{f.forkliftSpeed},\"trigger_seconds\":{f.prediction.leadSeconds},\"reverse_range\":{f.reverseRange},\"lead\":0,\"max_trigger\":100,\"min_trigger\":0,\"turn_radius\":{f.turnRadius},\"hold\":{f.holdSeconds},\"stop_at_end\":{(f.stopAtEnd ? "true" : "false")}}}");
                 f.collisionBox.enabled = false;
             }
             Physics.SyncTransforms();

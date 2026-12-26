@@ -8,6 +8,8 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
     public Transform entrance;
     public Transform flag;
     [Min(.1f)] public float walkingSpeed = 1.5f;
+    [Min(0f)] public float fallbackRadius = 5f;
+    float crossingSpeed;
     Vector3 start, velocity;
     int sequence;
     public CrossingPrediction prediction = new CrossingPrediction();
@@ -74,10 +76,23 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
         {
             crossing = prediction.Due(drone, dt, flag.position, endX + flag.position.x - start.x,
                                       flag.position.z, walkingSpeed);
-            if (!crossing) return;
+            if (crossing) crossingSpeed = prediction.LaunchSpeed;
+            else
+            {
+                // A detour can point outside the predicted crossing even near the door.
+                if (!float.IsPositiveInfinity(prediction.Eta)) return;
+                Vector2 step = prediction.LastStep;
+                if (step == Vector2.zero || drone.position.z >= flag.position.z) return;
+                Vector3 gap = entrance.position - drone.position;
+                Vector2 toDoor = new Vector2(gap.x, gap.z);
+                if (toDoor.sqrMagnitude > fallbackRadius * fallbackRadius ||
+                    (toDoor + step).sqrMagnitude <= toDoor.sqrMagnitude) return;
+                crossing = true;
+                crossingSpeed = walkingSpeed;
+            }
         }
         Vector3 before = transform.position;
-        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), prediction.LaunchSpeed * dt);
+        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), crossingSpeed * dt);
         velocity = (transform.position - before) / dt;
         if (velocity != Vector3.zero) Physics.SyncTransforms();
     }

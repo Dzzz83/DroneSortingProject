@@ -200,23 +200,42 @@ public static class DynamicForkliftVerification
         var stepB = Callback(second, "FixedUpdate");
         var stepW = Callback(walker, "FixedUpdate");
         var home = walker.transform.position;
+        drone.position = new Vector3(36, 3, walker.flag.position.z + .2f);
+        stepW();
+        drone.position += Vector3.left * .03f;
+        stepW();
+        Require(walker.transform.position == home, "no pedestrian launch after crossing");
+        drone.position = new Vector3(36, 3, walker.flag.position.z - 1f);
+        Step(stepW, 10);
+        drone.position += Vector3.right * .03f;
+        stepW();
+        Require(walker.transform.position == home, "hover and retreat near door");
+        drone.position += Vector3.left * .03f;
+        stepW();
+        Require(float.IsPositiveInfinity(walker.prediction.Eta) &&
+            Mathf.Abs(walker.VelocityAt(home).x + walker.walkingSpeed) < .001f,
+            "lateral approach triggers pedestrian fallback");
+        Step(stepW, Mathf.CeilToInt(12f / (walker.walkingSpeed * Time.fixedDeltaTime)));
+        Require(Mathf.Abs(walker.transform.position.x - (2 * walker.entrance.position.x - home.x)) < .01f,
+            "fallback completes crossing");
+        checks.Add("pedestrian fallback on lateral approach only, no hover, retreat or late launch");
         foreach (float x in new[] { 30f, 46f })
         {
             first.ResetTraffic();
-            drone.position = new Vector3(x, 3, 77);
+            drone.position = new Vector3(x, 3, 75);
             stepA();
             for (int i = 0; i < 150 && first.Velocity == Vector3.zero; i++)
             {
                 drone.position += Vector3.forward * Time.fixedDeltaTime;
                 stepA();
             }
-            Require(Mathf.Abs(first.EstimatedArrival - 6f) < .04f &&
+            Require(Mathf.Abs(first.EstimatedArrival - 8f) < .04f &&
                 first.Velocity.x * (x - 43f) > 0f, "bidirectional launch");
             drone.position = new Vector3(86f - x, 3, 80);
-            Step(stepA, Mathf.RoundToInt(6f / Time.fixedDeltaTime) - 1);
+            Step(stepA, Mathf.RoundToInt(8f / Time.fixedDeltaTime) - 1);
             Require(Mathf.Abs(first.collisionBox.bounds.center.x - x) < .1f, "locked direction and speed");
         }
-        checks.Add("six-second forward and reverse passes stay committed");
+        checks.Add("eight-second forward and reverse passes stay committed");
         Vector3[] path = {
             new(30,3,80.5f), new(49.3f,3,80.5f), new(49.3f,3,90),
             new(46.3f,3,96.5f), new(48,3,96.5f), new(48,3,102.3f),
@@ -249,7 +268,17 @@ public static class DynamicForkliftVerification
             Debug.Log(result);
             Require(a && b && w, result);
             foreach (var prediction in new[] {first.prediction, second.prediction, walker.prediction})
-                Require(Mathf.Abs(prediction.Eta - 6f) < .05f, $"launch ETA {prediction.Eta} at {speed} m/s");
+            {
+                // At 3 m/s the first crossing is already less than eight seconds away.
+                // Two position samples are needed to measure approach velocity.
+                float expected = prediction.leadSeconds;
+                if (prediction == first.prediction)
+                {
+                    float distance = Vector3.Distance(path[0], path[1]) + first.collisionBox.bounds.center.z - path[1].z;
+                    expected = Mathf.Min(expected, distance / speed - 2f * Time.fixedDeltaTime);
+                }
+                Require(Mathf.Abs(prediction.Eta - expected) < .05f, $"launch ETA {prediction.Eta} at {speed} m/s");
+            }
             checks.Add(result);
         }
     }

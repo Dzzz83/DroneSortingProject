@@ -5,11 +5,12 @@ using UnityEngine;
 [System.Serializable]
 public sealed class CrossingPrediction
 {
-    public const float LeadSeconds = 6f;
+    [Min(.1f)] public float leadSeconds = 6f;
     public float LaunchSpeed { get; private set; }
     public Vector2[] approach = System.Array.Empty<Vector2>();
     public float Eta { get; private set; } = float.PositiveInfinity;
     public float Speed { get; private set; }
+    public Vector2 LastStep { get; private set; }
     public float CrossingX { get; private set; }
 
     Transform tracked;
@@ -19,6 +20,7 @@ public sealed class CrossingPrediction
     public void Reset()
     {
         tracked = null;
+        LastStep = Vector2.zero;
         elapsed = Speed = 0f;
         velocity = Vector2.zero;
         Eta = float.PositiveInfinity;
@@ -40,6 +42,7 @@ public sealed class CrossingPrediction
         }
 
         // Smooth the discrete position commands over several physics ticks.
+        LastStep = step;
         elapsed = Mathf.Min(.32f, elapsed + dt);
         velocity = Vector2.Lerp(velocity, step / dt, dt / elapsed);
         Speed = velocity.magnitude;
@@ -80,7 +83,7 @@ public sealed class CrossingPrediction
         if (Mathf.Abs(x - CrossingX) > halfWidth) return false;
         Eta = distance / Speed;
         float path = radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX);
-        if (Eta > LeadSeconds) return false;
+        if (Eta > leadSeconds) return false;
         // Commit once. A late prediction must never cause an unbounded sprint.
         LaunchSpeed = Mathf.Clamp(path / Mathf.Max(.01f, Eta), .1f, speed);
         return true;
