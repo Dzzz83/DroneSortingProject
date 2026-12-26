@@ -1,8 +1,8 @@
 # Drone Sorting Project
 
 A ROS–Unity warehouse simulation. A drone carries an attached package and avoids
-obstacles using A*, heuristic, D* Lite or PPO. ROS runs in Docker; Unity runs on
-your computer. Autonomous pickup and drop-off are not part of this workflow.
+obstacles using A*, heuristic, D* Lite or PPO. ROS controls navigation; Unity
+simulates movement and package handling. Autonomous pickup and drop-off are not part of this workflow.
 
 ## Setup and commands
 
@@ -42,7 +42,9 @@ bash setup.sh
 For a custom Editor location, pass `-UnityEditor "C:\path\to\Unity.exe"` on
 Windows or set `UNITY_EDITOR=/path/to/Unity` on Linux. Setup downloads the
 required LFS assets, builds ROS and checks dependencies, maps and PPO models.
-No host Python or ROS installation is needed.
+This Docker setup does not install host Python or ROS. The existing Linux
+launcher commands below require a separate native Noetic or Distrobox
+`ros-noetic` workspace and local PPO dependencies in `ROS1/build/ppo-deps`.
 
 In Unity Hub, add the repository's `Unity` folder and open it with **6000.6.0f1**.
 Wait for package restoration and asset import, then open
@@ -51,31 +53,31 @@ check the ROS IP is **127.0.0.1** and port is **10000**.
 
 ## Run
 
-From the repository root, run **one** command in PowerShell or a Linux terminal,
-then press **Play** in Unity.
+From the repository root in a Linux terminal, run **one** command, then press
+**Play** in Unity.
 
 **A* — 2.0 m/s**
 
-```text
-docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=astar speed:=2.0 dashboard:=true
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
 ```
 
 **Heuristic — 2.0 m/s**
 
-```text
-docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=heuristic speed:=2.0 dashboard:=true
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
 ```
 
 **D* Lite — 2.0 m/s**
 
-```text
-docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=dstar_lite speed:=2.0 dashboard:=true
+```bash
+bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
 ```
 
 **PPO — 1.5 m/s, with direction display**
 
-```text
-docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=ppo speed:=1.5 dashboard:=true ppo_visual:=true
+```bash
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=round6 speed:=1.5 dashboard:=true ppo_visual:=true
 ```
 
 Open the [dashboard](http://127.0.0.1:10002) or
