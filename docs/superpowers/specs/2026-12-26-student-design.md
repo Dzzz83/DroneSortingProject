@@ -159,5 +159,5 @@ training and live flights share one implementation (48 of 48 re-flown step 3 tri
     roslaunch drone_sorting warehouse.launch algorithm:=ppo ppo_contract:=history_v1 speed:=1.4
 
 The controller supplies the snapshot's age, since Unity's simulation clock is not the ROS clock, and a new destination
-clears the memory. It accepts 1.2-2.0 m/s only. In the ROS image all six new tests pass; the full suite has the same 7
-failures with and without these changes. Traces: `ROS1/build/milestone2/history_*` (not in git).
+clears the memory. It accepts 1.2-2.0 m/s only. In the ROS image all six new tests pass; the full suite has the same 4
+failures with and without these changes (clean images of this branch and of `feat/milestone2`, two runs each). Traces: `ROS1/build/milestone2/history_*` (not in git).
