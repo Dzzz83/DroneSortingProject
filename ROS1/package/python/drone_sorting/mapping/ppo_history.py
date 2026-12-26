@@ -1,0 +1,173 @@
+"""Copy of the offline teacher ("history_v1"): a small transformer over the drone's own senses, 1.2-2.0 m/s.
+
+Five times a second it picks one of eight actions, five turns under way and three while waiting, from the present
+occupancy window and the last 12.8 s. Movement approval, STOP and clearance rules are unchanged. Training is in
+Training/ppo_avoidance/train_student.py, which records and flies through this same planner.
+"""
+import math
+from collections import deque
+from importlib import import_module
+from types import SimpleNamespace
+
+import numpy as np
+
+from drone_sorting.mapping.clearance import ObservedClearance
+from drone_sorting.mapping.local_planner import PlanResult
+from drone_sorting.mapping.occupancy_projection import project_loaded_grid
+from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
+from drone_sorting.mapping.ppo_planner import PpoPlanner
+from drone_sorting.mapping.ppo_policy import MAX_TURN_RATE, free_travel, wrap
+from drone_sorting.mapping.ppo_traffic import TRAVEL_RANGE, Movers, predictions, without_movers
+
+ACTIONS = [(t, True) for t in (-1., -.5, 0., .5, 1.)] + [(t, False) for t in (-1., 0., 1.)]  # (turn, move)
+HOLD = 2              # decisions per action: 5 actions a second
+CONTEXT = 64          # steps the transformer sees: 12.8 s
+SIDE, GROUPS = 48, 2  # the sensed window's width in cells; velocities kept per picture
+VECTOR = 66
+SPEEDS = (1.2, 2.)
+STUCK = 60.           # seconds in one place before the trip is given up
+
+
+def picture(evidence, altitude, envelope):
+    """The window at flying height, packed: occupied, too tight for the box, and the two largest moving groups."""
+    channels = project_loaded_grid(evidence, altitude, envelope)
+    masks, velocities = np.zeros((2 + GROUPS, SIDE, SIDE), bool), np.zeros((GROUPS, 2), np.float32)
+    masks[0], masks[1] = channels[0] > 0, channels[1] > 0
+    moving = (channels[0] > 0) & ((channels[2] != 0) | (channels[3] != 0))
+    if moving.any():
+        found, index, count = np.unique(channels[2:4, moving].T, axis=0, return_inverse=True, return_counts=True)
+        for k, group in enumerate(np.argsort(-count, kind="stable")[:GROUPS]):
+            masks[2 + k][moving] = index.ravel() == group
+            velocities[k] = found[group]
+    return np.packbits(masks.reshape(2 + GROUPS, -1), axis=1), velocities
+
+
+def unpack(masks, velocities):
+    """The network's picture: occupied, too tight, and velocity X and Y in units of 2.5 m/s."""
+    bits = np.unpackbits(masks, axis=-1).reshape(*masks.shape[:-1], SIDE, SIDE).astype(np.float32)
+    speed = np.einsum("...gyx,...gc->...cyx", bits[..., 2:, :, :], velocities) / 2.5
+    return np.concatenate((bits[..., :2, :, :], speed), axis=-3)
+
+
+class Policy:
+    """Two exported networks: one turns a step into a token, the other turns the tokens so far into action scores."""
+
+    def __init__(self, path):
+        try:
+            onnxruntime = import_module("onnxruntime")  # Optional outside PPO.
+        except (ImportError, OSError) as error:
+            raise ValueError('PPO needs onnxruntime: pip3 install onnxruntime==1.9.0 "protobuf<4"') from error
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = options.inter_op_num_threads = 1
+        try:  # native errors are not ValueErrors; the controller needs one to report a hold
+            self.step, self.head = (onnxruntime.InferenceSession(f"{path}_{part}.onnx", options,
+                                                                 providers=["CPUExecutionProvider"])
+                                    for part in ("step", "head"))
+        except Exception as error:
+            raise ValueError(f"Cannot load PPO model {path}: {error}") from error
+        self.context, self.width = self.head.get_inputs()[0].shape[1:]
+        self.tokens = deque(maxlen=self.context)
+
+    def __call__(self, view):
+        try:
+            scores = self.scores(view)
+        except Exception as error:
+            raise ValueError(f"PPO inference failed: {error}") from error
+        if scores.shape != (len(ACTIONS),) or not np.isfinite(scores).all():
+            raise ValueError("Invalid PPO action scores")
+        return scores
+
+    def scores(self, view):
+        image = unpack(view["masks"], view["velocities"])
+        self.tokens.append(self.step.run(None, {"image": image[None], "vector": view["vector"][None]})[0][0])
+        tokens = np.zeros((1, self.context, self.width), np.float32)
+        tokens[0, -len(self.tokens):] = self.tokens
+        seen = np.zeros((1, self.context), np.float32)
+        seen[0, -len(self.tokens):] = 1.
+        return self.head.run(None, {"tokens": tokens, "seen": seen})[0][0]
+
+
+class HistoryPlanner(MoveWaitPlanner):
+    """Flies the policy's choice as short steering pieces and stopped waits."""
+
+    evidence_age = 0.  # seconds, set by the worker before each call
+
+    def __init__(self, local_map, envelope, settings, policy=None):
+        if not SPEEDS[0] - 1e-6 <= settings["speed"] <= SPEEDS[1] + 1e-6:
+            raise ValueError("history_v1 was trained for %.1f-%.1f m/s" % SPEEDS)
+        if not math.isclose(settings["decision_s"], .1):
+            raise ValueError("history_v1 requires 10 Hz decisions")
+        self.recovery_enabled = False
+        self.trip = None
+        PpoPlanner.__init__(self, local_map, envelope, settings, policy)
+
+    @staticmethod
+    def load_policy(path):
+        return Policy(path)
+
+    def reset(self):
+        """The worker calls this after every wait and stop. The memory must survive those, so only a new trip clears it."""
+        if getattr(self, "decisions", None) is None:
+            super().reset()
+
+    def view(self, clearance, start, physical, destination):
+        """Everything the network sees, at the tip of the queue."""
+        current = self.map.current
+        travel = free_travel(clearance, start, self.heading, TRAVEL_RANGE)
+        movers = Movers(current, self.envelope, self.map.settings.resolution)
+        static = travel
+        if movers.groups:
+            static = free_travel(without_movers(clearance, current, self.map.settings, self.envelope),
+                                 start, self.heading, TRAVEL_RANGE)
+        lag = max(0., self.evidence_age) + math.dist(start, physical) / self.speed
+        ahead = predictions(movers, static, start, self.heading, self.speed, lag)
+        dx, dy = destination[0] - start[0], destination[1] - start[1]
+        distance, bearing = math.hypot(dx, dy), wrap(self.heading - math.atan2(dy, dx))
+        self.memory.record(physical, math.dist(physical[:2], destination[:2]))
+        centre = [(v - (low + SIDE / 2) * .25) / .25 for v, low in zip(start, current.lower)]
+        vector = np.concatenate((
+            travel / TRAVEL_RANGE, ahead, self.memory.features(start, self.heading, distance),
+            (math.sin(bearing), math.cos(bearing), min(distance / 10., 1.), dx / 25., dy / 100.,
+             math.cos(self.heading), math.sin(self.heading), (self.speed - 1.6) / .4, *centre[:2]))).astype(np.float32)
+        masks, velocities = picture(current, start[2], self.envelope)
+        return dict(vector=vector, masks=masks, velocities=velocities)
+
+    def choose(self, view, start, physical, destination, now):
+        return int(self.policy(view).argmax())
+
+    def plan(self, start, destination, now, evidence, *, physical=None):
+        physical = start if physical is None else physical
+        if self.trip != destination:
+            super().reset()
+            if self.policy is not None:
+                self.policy.tokens.clear()
+            self.trip = destination
+            self.heading = math.atan2(destination[1] - start[1], destination[0] - start[0])
+            self.last_decision, self.action = None, None
+        current = self.map.current
+        if current is None or current.velocity_indices is None:
+            return PlanResult("HOLD", "candidate_sensing_unavailable")
+        clearance = ObservedClearance(SimpleNamespace(settings=self.map.settings, bounds=current.bounds),
+                                      self.envelope, current)
+        near = math.dist(start[:2], destination[:2]) <= self.goal_radius
+        if near and clearance.sweep_free(start, (destination[0], destination[1], start[2])):
+            self.intentional_wait, self.last_move = False, 1
+            return PlanResult("READY", "ppo_final_approach", (start, (destination[0], destination[1], start[2])))
+        if self.anchor is None or math.dist(physical, self.anchor) > .5:
+            self.anchor, self.anchor_time = physical, now
+        if now - self.anchor_time > STUCK:
+            return PlanResult("FAILED", "ppo_no_progress")
+        if self.decision_due(now):
+            if self.decisions % HOLD == 0:
+                self.action = self.choose(self.view(clearance, start, physical, destination),
+                                          start, physical, destination, now)
+            turn, move = ACTIONS[self.action]
+            self.heading = wrap(self.heading - turn * MAX_TURN_RATE * self.period)
+            self.last_turn, self.last_move = turn, int(move)
+            self.intentional_wait = not move
+            self.last_decision = now
+            self.decisions += 1
+        if self.intentional_wait:
+            return PlanResult("HOLD", "ppo_wait")
+        end = (start[0] + self.segment * math.cos(self.heading), start[1] + self.segment * math.sin(self.heading), start[2])
+        return PlanResult("READY", "ppo_step", (start, end))
