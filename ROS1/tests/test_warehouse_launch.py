@@ -46,3 +46,7 @@ class WarehouseLaunchTests(unittest.TestCase):
             model = Path(result.params['/motion_controller/ppo/model'].value)
             self.assertEqual(model.name, name)
             self.assertTrue(model.is_file())
+        result = self.resolve(['algorithm:=ppo', 'ppo_contract:=history_v1'])
+        model = result.params['/motion_controller/ppo/model'].value  # two networks share this name
+        for part in ('_step.onnx', '_head.onnx'):
+            self.assertTrue(Path(model + part).is_file())
