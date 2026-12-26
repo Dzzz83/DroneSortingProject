@@ -301,3 +301,109 @@ class DashboardMetricsTests(unittest.TestCase):
         lintels=[shape for shape in course["shapes"] if shape["label"]=="Loading lintel"]
         self.assertEqual(len(lintels),2)
         self.assertTrue(all(shape["kind"]=="overhead" for shape in lintels))
+
+    def test_ppo_visual_validation_ordering_resets_wait_and_expiry(self):
+        def ppo(session="session", reset=0, stamp=5.0, active=True, reason="MOVING",
+                slice_probs=(0.1, 0.2, 0.4, 0.2, 0.1), **extra):
+            payload = dict(session=session, reset_sequence=reset, stamp=stamp, active=active,
+                           reason=reason, heading_rad=0.25, chosen_turn_deg=3.0,
+                           slice_probs=list(slice_probs))
+            payload.update(extra)
+            return payload
+
+        # Data before a matching trial is ignored and cannot create a trial.
+        self.assertIsNone(self.metrics.snapshot()["ppo_visual"])
+        self.assertFalse(self.metrics.accept_ppo_visual(ppo()))
+        self.assertIsNone(self.metrics.snapshot()["trial"])
+        self.assertIsNone(self.metrics.snapshot()["ppo_visual"])
+
+        # Non-UTC ROS stamp (5.0 while utc_clock is 100.0) stays valid and fresh.
+        self.metrics.accept(sample())
+        self.assertTrue(self.metrics.accept_ppo_visual(ppo(stamp=5.0, move_prob=0.85, wait_prob=0.15)))
+        snap = self.metrics.snapshot()["ppo_visual"]
+        self.assertIsNotNone(snap)
+        self.assertTrue(snap["active"])
+        self.assertFalse(snap["wait"])
+        self.assertFalse(snap["stale"])
+        self.assertEqual(snap["status"], "active")
+        self.assertEqual(snap["slice_probs"], [0.1, 0.2, 0.4, 0.2, 0.1])
+        self.assertAlmostEqual(snap["move_prob"], 0.85)
+        self.assertAlmostEqual(snap["wait_prob"], 0.15)
+
+        # Malformed payloads raise ValueError and preserve the last valid state.
+        for bad in (
+            ppo(active=1),
+            ppo(stamp=float("nan")),
+            ppo(stamp=-1.0),
+            ppo(reason=""),
+            ppo(slice_probs=[0.2, 0.3, 0.5]),
+            ppo(slice_probs=[-0.1, 0.3, 0.4, 0.2, 0.2]),
+            ppo(slice_probs=[0.0, 0.0, 0.0, 0.0, 0.0]),
+            ppo(slice_probs=[0.3, 0.3, 0.3, 0.3, 0.3]),
+            ppo(move_prob=0.5),
+            ppo(move_prob=0.7, wait_prob=0.7),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.metrics.accept_ppo_visual(bad)
+        self.assertEqual(self.metrics.snapshot()["ppo_visual"]["slice_probs"], [0.1, 0.2, 0.4, 0.2, 0.1])
+
+        # Regressing timestamp, wrong reset, and other session are rejected.
+        self.assertFalse(self.metrics.accept_ppo_visual(ppo(stamp=4.9)))
+        self.assertFalse(self.metrics.accept_ppo_visual(ppo(reset=1, stamp=6.0)))
+        self.assertFalse(self.metrics.accept_ppo_visual(ppo(session="other", stamp=6.0)))
+
+        # Intentional Wait at same timestamp suppresses directional slices while keeping Wait active.
+        self.assertTrue(self.metrics.accept_ppo_visual(
+            ppo(stamp=5.0, reason="ppo_wait", move_prob=0.2, wait_prob=0.8)))
+        wait_snap = self.metrics.snapshot()["ppo_visual"]
+        self.assertTrue(wait_snap["active"])
+        self.assertTrue(wait_snap["wait"])
+        self.assertEqual(wait_snap["status"], "wait")
+        self.assertIsNone(wait_snap["slice_probs"])
+        self.assertAlmostEqual(wait_snap["wait_prob"], 0.8)
+
+        # Active data expires after 0.5 s monotonic receipt age and recovers on a valid update.
+        self.now = 0.6
+        self.metrics.accept(sample(1, 0.6))
+        expired = self.metrics.snapshot()["ppo_visual"]
+        self.assertFalse(expired["active"])
+        self.assertFalse(expired["wait"])
+        self.assertTrue(expired["stale"])
+        self.assertEqual(expired["status"], "delayed")
+        self.assertIsNone(expired["slice_probs"])
+
+        self.assertTrue(self.metrics.accept_ppo_visual(ppo(stamp=5.6, reason="MOVING")))
+        recovered = self.metrics.snapshot()["ppo_visual"]
+        self.assertTrue(recovered["active"])
+        self.assertEqual(recovered["status"], "active")
+        self.assertEqual(recovered["slice_probs"], [0.1, 0.2, 0.4, 0.2, 0.1])
+
+        # Inactive all-zero payload clears percentages and does NOT become delayed over time.
+        self.assertTrue(self.metrics.accept_ppo_visual(
+            ppo(stamp=5.6, active=False, reason="awaiting_confirmed_stop", slice_probs=[0.0] * 5)))
+        for step in (1.0, 2.0, 3.0):
+            self.now = step
+            self.metrics.accept(sample(int(step * 10), step))
+        inactive = self.metrics.snapshot()["ppo_visual"]
+        self.assertFalse(inactive["active"])
+        self.assertFalse(inactive["stale"])
+        self.assertEqual(inactive["status"], "inactive")
+        self.assertIsNone(inactive["slice_probs"])
+
+        # Live telemetry staleness forces PPO visual stale too.
+        self.assertTrue(self.metrics.accept_ppo_visual(ppo(stamp=6.0)))
+        self.now = 3.6
+        stale_telemetry = self.metrics.snapshot()
+        self.assertTrue(stale_telemetry["stale"])
+        self.assertTrue(stale_telemetry["ppo_visual"]["stale"])
+        self.assertFalse(stale_telemetry["ppo_visual"]["active"])
+        self.assertIsNone(stale_telemetry["ppo_visual"]["slice_probs"])
+
+        # Reset and retired session handling.
+        self.metrics.accept(sample(31, 3.6, reset=1))
+        self.assertIsNone(self.metrics.snapshot()["ppo_visual"])
+        self.assertFalse(self.metrics.accept_ppo_visual(ppo(reset=0, stamp=7.0)))
+        self.assertTrue(self.metrics.accept_ppo_visual(ppo(reset=1, stamp=0.0)))
+        self.metrics.accept(sample(0, 3.7, session="new", reset=0))
+        self.assertIsNone(self.metrics.snapshot()["ppo_visual"])
+        self.assertFalse(self.metrics.accept_ppo_visual(ppo(session="session", reset=1, stamp=8.0)))

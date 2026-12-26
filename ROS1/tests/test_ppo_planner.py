@@ -502,13 +502,16 @@ class ControllerTests(unittest.TestCase):
         self.assertIsNotNone(vis_on)
         # First messages during stop/vertical climb are inactive; horizontal PPO step is active.
         self.assertFalse(vis_on[0]['active'])
+        self.assertEqual(vis_on[0]['reason'], 'awaiting_confirmed_stop')
         active_msgs = [m for m in vis_on if m['active']]
         self.assertGreaterEqual(len(active_msgs), 1)
+        self.assertEqual(active_msgs[0]['reason'], 'MOVING')
         self.assertAlmostEqual(sum(active_msgs[0]['slice_probs']), 1., places=12)
         self.assertAlmostEqual(active_msgs[0]['chosen_turn_deg'], 3., places=6)
         # Trailing hold and reset deactivate the fan.
         self.assertFalse(vis_on[-1]['active'])
         self.assertEqual(vis_on[-1]['reset_sequence'], 1)
+        self.assertEqual(vis_on[-1]['reason'], 'shutdown')
 
 
 if __name__ == '__main__':

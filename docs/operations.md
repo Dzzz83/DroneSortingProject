@@ -12,19 +12,21 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic
 bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite
 # PPO only, after the optional ONNX setup in README:
 PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo speed:=0.4
-# PPO with opt-in 3D steering probability fan in Unity (display-only):
+# PPO with opt-in display-only /drone/ppo/visual telemetry:
 PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_visual:=true speed:=0.4
 ```
 
 Optional ROS arguments are `speed:=0.4` (constant travel speed up to 2 m/s),
 `dashboard:=true`, and `ppo_visual:=true` (default `false`; PPO only, for
-`round6`, `traffic_v1`, and `shared_move_wait_v1/v2`). `ppo_visual:=true`
-publishes display-only `/drone/ppo/visual` state so Unity renders the learned
-5-slice Gaussian distribution around the actor's deterministic peak (plus
-Move/Wait `Softmax` percentages and amber tinting during `ppo_wait`). It has
-no effect on movement authority, clearance sweeps, or trajectory commands, and
-auto-hides during vertical legs, safety holds, confirmed stops, resets, terminal
-states, or stale updates (`> 0.5 s`), omitting slice labels below `2%`.
+`round6`, `traffic_v1`, and `shared_move_wait_v1/v2`). When enabled, ROS
+publishes display-only `/drone/ppo/visual` JSON telemetry containing the
+learned 5-slice Gaussian steering distribution around the actor's deterministic
+peak (plus `reason` and optional Move/Wait `Softmax` probabilities for
+`shared_move_wait_v1/v2`), setting `active: false` during vertical legs,
+safety holds, confirmed stops, resets, and terminal states. It has no effect on
+movement authority, clearance sweeps, or trajectory commands. Unity no longer
+renders a 3D fan; use `dashboard:=true ppo_visual:=true` to view the live
+[PPO Directions](http://localhost:10002/ppo) page.
 All modes use the same execution limits. Time spent
 waiting for safe commands reduces average speed. Stay within 0.3–0.6 m/s
 for the pretrained PPO policy. Restart ROS and Play to change settings.
@@ -92,6 +94,23 @@ Times are seconds. Save the output for each fresh run; these totals count each
 planning call once, including HOLD/FAILED results. A manual status read does not
 create a physical acceptance trace. Check safe arrival separately, or use the
 independent recorder below for formal acceptance evidence.
+
+### PPO Directions
+
+Open [PPO Directions](http://127.0.0.1:10002/ppo) when launching ROS with
+`algorithm:=ppo dashboard:=true ppo_visual:=true` (works with `round6`,
+`traffic_v1`, and `shared_move_wait_v1/v2`). A fixed upward-facing drone graphic
+shows **LEFT**, **STRAIGHT**, and **RIGHT** steering percentages (summed from
+the 5-slice Gaussian policy distribution and rounded via largest remainder to
+100%). Upward represents PPO's current decision heading, not north; side arrows
+reflect steering mass within the next decision's `±12°` turn cone rather than
+90-degree turns. During intentional `ppo_wait` decisions, the page displays
+**WAIT** and suppresses directional percentages. Inactive, reset, terminal,
+non-PPO, disconnected, and delayed states (> 0.5 s without fresh updates) show
+`—`. Percentages reflect the policy's next-decision distribution while execution
+uses deterministic steering and safety checks—they are not measured movement odds
+or future-route predictions. The offline history server on port `10003` does not
+store steering distributions and links back to the live `/ppo` page.
 
 ### Live analysis and diagnostics
 
@@ -624,6 +643,20 @@ The [Round 6 refill repair](round6-highspeed-diagnosis.md) passed three coupled
 headless trials on the extended scene at 1.2 m/s. Trials at 1.6 and 2.0 m/s failed
 when the second forklift hit the stopped drone. Other planners and visible-Editor
 repeatability on this extended layout remain unverified by those trials.
+
+The saved extended scene reflects a +24 m Unity Z translation of Warehouse B,
+its three delivery objects, and `WarehouseBEntrance` (`40.3 -> 64.3 m` yard
+door-to-door; `42 -> 66 m` asphalt centred at `Z=99.2`). `Cargo group C`
+(`6.13 × 2.44 m` footprint, `5.18 m` tall) at `(37, 0, 112)` and the
+`Longitudinal forklift collision` sweep have a `0.676 m` lateral separation that
+is intentionally not a flight passage; the drone must route around, wait if
+supported, or choose another safe route. Retained Editor menu helpers in
+`Unity/Assets/Editor/ExtendedYardSetup.cs` and `CourseMapExporter.cs` provide
+**Drone Delivery > Extend Yard and Add Second Forklift** (`EXTENDED_YARD_READY`,
+unsaved), **Drone Delivery > Validate Extended Yard** (`EXTENDED_YARD_GEOMETRY_OK`),
+and **Drone Delivery > Export Course Dashboard Map** (run only after saving
+scene edits so `ROS1/package/config/course_maps/two_warehouse.json` and
+`Unity/Assets/Resources/CourseMap.json` match; do not reuse stale exported JSON).
 
 ## Shared sensing and scene movers
 

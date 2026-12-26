@@ -1,158 +1,152 @@
-<a id="ppo-3d-fan-plan"></a>
+<a id="ppo-web-direction-plan"></a>
 
-# Active feature plan — PPO 3D direction probability fan (`feat/arrows`)
+# Active feature plan — PPO direction page (`feat/arrows`)
 
-Add an opt-in, presentation-only 3D steering probability fan on the drone in
-`Unity/Assets/Scenes/TwoWarehouseDelivery.unity` for coupled ROS–Unity PPO
-navigation (`algorithm:=ppo`). Keep the existing
-[PPO recovery and generalization plan](#ppo-recovery-and-generalization-plan)
-below intact.
+Status: implemented; Steps 1–4 verified via unit, JS render, browser fixture,
+and bounded coupled ROS–Unity checks (see [HANDOFF](HANDOFF.md) for limits). Build
+a dedicated live page showing PPO's steering distribution using the display-only
+`/drone/ppo/visual` topic. Preserve the unrelated PPO recovery plan below.
 
-## Outcome and scope
+## Outcome and agreed behavior
 
-- **Target workflow:** Coupled ROS–Unity warehouse flights launched via
-  `ROS1/package/launch/warehouse.launch` with `algorithm:=ppo` and
-  `ppo_visual:=true` (default `false`).
-- **Supported PPO contracts:** `round6` (`PpoPlanner`), `traffic_v1`
-  (`TrafficPpoPlanner`), and `shared_move_wait_v1` / `shared_move_wait_v2`
-  (`MoveWaitPlanner`).
-- **Exclusions:** Deterministic planners (`astar`, `heuristic`, `dstar_lite`),
-  standalone Unity-only `WarehouseAvoidanceDemo`, training scenes, ONNX
-  retraining, and any changes to movement authority, loaded sweeps, queue/expiry
-  rules, STOP handshakes, or physical package mechanics.
-- **Observable success:**
-  - With `ppo_visual:=false` (default), ROS parameters, trajectory commands,
-    existing tests, and Unity visuals match baseline behavior with no fan shown.
-  - With `algorithm:=ppo ppo_visual:=true`, Unity renders a collider-free
-    5-slice curved gauge floating ahead of the carried package, a crisp needle
-    at the chosen turn angle, and legible `%` labels summing to 100%, aligned
-    with the drone's actual turns and auto-hidden on vertical legs, stops,
-    resets, or stale updates (`> 0.5 s`).
+- Add `/ppo` on the existing live dashboard (`http://localhost:10002/ppo`),
+  titled **PPO Directions**, linked from existing dashboard navigation.
+  Use `algorithm:=ppo dashboard:=true ppo_visual:=true`; both optional launch
+  switches retain their existing defaults. Support `round6`, `traffic_v1`,
+  `shared_move_wait_v1` and `shared_move_wait_v2`.
+- Show a fixed drone graphic facing upward with three arrows and only these
+  directional labels: **LEFT / STRAIGHT / RIGHT**. Upward means the current
+  PPO decision heading, not north. Side arrows represent steering within the
+  next decision's turn cone, not an immediate 90-degree turn.
+- Use real probabilities: LEFT = `slice_probs[0] + slice_probs[1]`, STRAIGHT =
+  `slice_probs[2]`, RIGHT = `slice_probs[3] + slice_probs[4]`. Verify the sign
+  convention against actual steering before accepting the mapping.
+- Display integer percentages totaling exactly 100%, using largest-remainder
+  rounding with a stable tie order. Arrow emphasis reflects unrounded probability;
+  keep arrow geometry fixed and labels readable at 0%. No fabricated steering
+  weights, selected-direction marker, extra probability charts or map.
+- Keep the drone/arrows visible when inactive, but show `—` instead of percentages.
+  Show a concise status for waiting for PPO data, inactive/paused movement,
+  reset, terminal state, disconnected transport or delayed updates. Do not imply
+  a specific cause when available telemetry cannot distinguish it.
+- During intentional policy Wait, show **WAIT** and suppress all three directional
+  percentages. Do not infer Wait from low speed, zero turn or `wait_prob` alone.
+- Explain once in unobtrusive page text that the percentages describe PPO's next
+  steering distribution, while execution uses deterministic steering and safety
+  checks. They are not measured movement odds or future-route predictions.
 
-## Required decisions
+## Existing components and constraints
 
-1. **Launch switch:** Add `ppo_visual` (default `false`) in
-   `ROS1/package/launch/warehouse.launch` and validate `~ppo_visual` via
-   `read_bool('ppo_visual', False)` in `MotionController`.
-2. **Display-only topic:** Add `/drone/ppo/visual` (`std_msgs/String` JSON) in
-   `ROS1/package/python/drone_sorting/interfaces/ros_topics.py` and
-   `Unity/Assets/Scripts/ROS/DroneRosTopics.cs`, leaving
-   `/drone/navigation/diagnostics` (2 Hz) and `/drone/approved_trajectory`
-   contracts unchanged.
-3. **5-slice continuous probabilities:** Slice the per-decision `[-12°, +12°]`
-   turn cone (`±MAX_TURN_RATE * decision_s`) into five equal `4.8°` sectors
-   (`Sharp Left`, `Slight Left`, `Straight`, `Slight Right`, `Sharp Right`).
-   Compute exact slice probabilities from the actor's unclipped Gaussian mean
-   `μ` and learned `log_sigma` using `math.erf`, folding clipped tail mass
-   beyond `[-3, 3]` into the corresponding left/right edge slice so the 5
-   values always sum to `1.0`. Live ROS still steers along the deterministic
-   clipped mean; the fan visualizes the learned distribution around that peak.
-4. **Move/Wait support:** For `shared_move_wait_v1` / `shared_move_wait_v2`,
-   also extract discrete `Softmax` probabilities (`wait_prob`, `move_prob`) and
-   dim/tint the Unity fan amber when PPO chooses `Wait`.
-5. **Unity presentation:** Attach one collider-free component
-   (`Unity/Assets/Scripts/Warehouse/PpoFanVisualizer.cs`) to the `Drone` in
-   `TwoWarehouseDelivery.unity`:
-   - Five procedural ring-sector wedges (`HDRP/Unlit`, transparent vertex colors,
-     shadows off) from `1.7 m` inner radius (clear of the ~3.16 m loaded box)
-     to `1.9–3.7 m` outer radius scaled by slice probability.
-   - One `LineRenderer` needle along `chosen_turn_deg`.
-   - Sharp screen-projected `%` labels via `Camera.main.WorldToScreenPoint` +
-     `OnGUI` at each slice's outer tip, omitting slices `< 2%` to prevent
-     clutter.
-   - Map ROS angle `theta` directly to Unity horizontal vector
-     `(cos(theta), 0, sin(theta))` (matching `DroneRosFrames.FromRos`).
+`dashboard/observer.py` subscribes to ROS; `dashboard/metrics.py` owns validated
+thread-safe live state; `dashboard/server.py` streams snapshots at 10 Hz on `/ws`.
+Paths are relative to `ROS1/package/python/drone_sorting/`. The buildless web
+assets live in `ROS1/package/web/dashboard/`; `connection.js` already handles
+reconnect and snapshot revisions. Reuse these components and existing styling.
 
-## Ordered steps
+The five-sector payload, launch wiring, policy extraction and tests are retained.
+Unity fan removal and project cleanup are uncommitted: preserve their changes.
+No Unity assets, ONNX models, training runs, policy behavior, trajectory approval,
+loaded clearance, STOP/queue/reset rules or package mechanics should change.
+The page is an observer and must never create command publishers or services.
 
-1. **Launch argument and topic contract**
-   - Update `ROS1/package/launch/warehouse.launch` (`ppo_visual` default
-     `false`), `ROS1/package/python/drone_sorting/interfaces/ros_topics.py`
-     (`PPO_VISUAL = "/drone/ppo/visual"`), and
-     `Unity/Assets/Scripts/ROS/DroneRosTopics.cs` (`PpoVisual`).
-   - Document the display-only `/drone/ppo/visual` JSON schema (`session`,
-     `reset_sequence`, `stamp`, `active`, `heading_rad`, `chosen_turn_deg`,
-     `slice_probs`, optional `move_prob`/`wait_prob`) in
-     [data contracts](data-contracts.md).
-   - Extend `ROS1/tests/test_warehouse_launch.py` to check `ppo_visual`
-     default `false` and `ppo_visual:=true` without changing movement settings.
-   - *Done when:* Launch XML and contract tests pass with identical baseline
-     movement params.
-2. **PPO distribution extraction and 5-slice computation**
-   - Update `ROS1/package/python/drone_sorting/mapping/ppo_policy.py` and
-     `ppo_pilot_policy.py` with an optional distribution-inspection path that
-     exposes unclipped `μ`, `log_sigma`, and (for Pilot) `Softmax`
-     probabilities. **Constraint:** Use only existing ROS runtime dependencies
-     (`onnxruntime`, `numpy`, `google.protobuf`, and stdlib `math.erf`)—`onnx`
-     and `scipy` are absent from `ROS1/build/ppo-deps`. Keep existing
-     deterministic `__call__` unchanged when distribution metadata is not
-     requested.
-   - Update `PpoPlanner` (`ppo_planner.py`), `TrafficPpoPlanner`
-     (`ppo_traffic.py`), and `MoveWaitPlanner` (`ppo_move_wait.py`) to store the
-     latest visual payload (including pre-turn decision heading so the fan
-     centers on the decision frame alongside the chosen turn offset).
-   - Add unit tests in `ROS1/tests/test_ppo_planner.py`,
-     `test_ppo_traffic.py`, `test_ppo_pilot_policy.py`, and
-     `test_ppo_move_wait.py` covering symmetric/skewed means, saturated `±12°`
-     clipping tail-mass folding, probabilities summing to `1.0`, and Move/Wait
-     Softmax parity against PyTorch/reference math.
-   - *Done when:* All new and existing PPO mapper tests pass under Noetic.
-3. **Display-only ROS publication**
-   - Surface the latest PPO visual state through `PlanningCompletion`
-     (`ROS1/package/python/drone_sorting/control/planning_worker.py`) and
-     publish `/drone/ppo/visual` from `MotionController`
-     (`ROS1/package/python/drone_sorting/control/motion_controller.py`) only
-     when `self.ppo_visual` is `True` and `self.algorithm == 'ppo'`.
-   - Publish `active: false` on holds, confirmed stops, vertical legs,
-     resets, and terminal states; never publish or instantiate the extra topic
-     when `ppo_visual` is `False`.
-   - Add controller/worker tests verifying `ppo_visual=False` silence,
-     `active` gating across vertical legs/holds/resets, and zero impact on
-     `/drone/approved_trajectory`.
-   - *Done when:* Worker/controller tests pass and `run_typecheck.sh` reports
-     zero errors.
-4. **Unity 3D fan visualizer and scene wiring**
-   - Create `Unity/Assets/Scripts/Warehouse/PpoFanVisualizer.cs` (preserving
-     generated `.meta`) and attach it to the `Drone` GameObject in
-     `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`.
-   - Confirm zero `Collider` / `BoxCollider` components on the visualizer so
-     `LocalVoxelCapture.cs` and `LocalOccupancyPublisher.cs` ignore it.
-   - Implement session/reset gating, `0.5 s` staleness auto-hide, 5-wedge
-     procedural mesh (`1.7 m` to `1.9–3.7 m`), `LineRenderer` needle, Wait amber
-     tinting, and `WorldToScreenPoint` `+ OnGUI` percentage labels (`>= 2%`).
-   - *Done when:* Unity 6000.6.0f1 compiles cleanly with zero errors/warnings on
-     the new script and the serialized scene diff touches only the `Drone`
-     visualizer component.
-5. **Documentation and verification**
-   - Update [ARCHITECTURE](ARCHITECTURE.md#entry-points-and-ownership) and
-     [operations](operations.md) with `ppo_visual:=true` usage and limitations
-     (distribution around deterministic peak; no effect on movement).
-   - Run all planned checks below and confirm live coupled visual alignment in
-     `TwoWarehouseDelivery`.
+## 1. Complete the minimal display contract
 
-## Planned verification
+Inspect the existing publisher, dashboard identity rules and
+[data contracts](data-contracts.md#observation). Confirm left/right action signs
+in ROS and Unity without modifying either movement implementation.
 
-From the repository root in the configured Noetic environment (buffered
-unittest and typecheck):
+The current visual payload has `active` and Move/Wait probabilities but does not
+explicitly identify intentional Wait. Add a display-only `reason` string from the
+publisher's existing reason argument, including it in its change-detection key so
+Wait/Move transitions publish immediately even if distribution values are equal.
+Use `reason == 'ppo_wait'` for WAIT. Preserve `active` gating and publisher silence
+when disabled or a non-PPO planner is selected. Keep the existing five probabilities
+unchanged; do not alter inference or use cross-topic timing guesses for Wait.
 
-```bash
-bash ROS1/scripts/run_typecheck.sh
-source /opt/ros/noetic/setup.bash
-source ROS1/build/linux-camera-workspace/devel/setup.bash
-export PYTHONPATH="$PWD/ROS1/package/python:$PWD/ROS1/build/ROS-TCP-Endpoint/src:$PWD/ROS1/build/ppo-deps:$PYTHONPATH"
-/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_warehouse_launch.py'
-/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_ppo_*.py'
-/usr/bin/python3 -m unittest discover -b -s ROS1/tests -p 'test_planning_worker.py'
-```
+Document the additive field and the three-sector aggregation. Test publication
+on Wait/Move transitions, disabled/non-PPO silence and unchanged trajectory output.
 
-- Compile C# in Unity 6000.6.0f1 (`~/Unity/Hub/Editor/6000.6.0f1/Editor/Unity`)
-  and inspect compiler logs.
-- Coupled smoke test in `TwoWarehouseDelivery.unity`:
-  1. Launch `PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_visual:=true speed:=0.4`
-     and press Play: confirm fan hides during initial climb, appears during
-     level PPO steering ahead of the package, slices sum to 100%, needle aligns
-     with actual drone turns, and fan clears on arrival/reset.
-  2. Repeat with `ppo_visual:=false`: confirm no fan renders in Unity.
+Done when the consumer can distinguish current intentional Wait from inactive or
+moving states using one identity-scoped payload.
+
+## 2. Bridge telemetry into dashboard snapshots
+
+Extend `observer.py` and `FlightMetrics` with bounded latest-value PPO state,
+using existing validation helpers or a small focused decoder. Validate identity,
+finite timestamps, exact boolean `active`, reason, and active-state probability
+shape/ranges/sum. Reject malformed active payloads rather than silently normalizing
+them. Accept the existing inactive all-zero payload without displaying percentages.
+Validate optional Move/Wait fields when present.
+
+Bind PPO data to the authoritative telemetry session/reset; it must not change the
+current trial. Reject retired sessions, older resets and regressing timestamps;
+clear state on trial/service reset. Data received before a matching trial must not
+appear as current. Allow recovery on a later valid update.
+
+Expose an optional `ppo_visual` snapshot object with freshness/status information,
+retaining compatibility for existing pages and consumers when absent. Expire active
+data after 0.5 s without a valid update using monotonic receipt time; also respect
+existing live-source stale gates. ROS stamps are not UTC: never subtract them from
+wall time. Preserve inactive state without inventing an updates-delayed error just
+because the publisher sends inactive transitions only once.
+
+Done when observer/metrics tests cover validation, ordering, resets, inactive state,
+Wait, expiry, and recovery, with existing dashboard behavior preserved.
+
+## 3. Implement the dedicated web page
+
+Add `/ppo` routing, page assets and navigation alongside existing pages. A focused
+SVG renderer can own the fixed drone, arrows, percentages and concise status.
+Reuse the same-origin WebSocket client and existing bounded client limit; no new
+service, dependency, build system or polling feed is needed.
+
+Integrate navigation in both `index.html` and `workspace.html`. If using workspace
+routing, update `workspace.js` and `server.py` coherently. The history server on
+port 10003 must link/redirect users to the live `/ppo` page rather than imply saved
+probability playback. Preserve current history/analysis/diagnostics routing.
+
+Use the existing typography, colors and responsive layout. Keep labels and numbers
+legible on a presentation screen and narrow viewports; probability must not rely
+on color alone. Preserve keyboard focus and reduced-motion behavior. Use small
+optional transitions only; displayed values must stay current.
+
+Expire the displayed data locally after 0.5 s if the feed stalls, even if no new
+snapshot arrives. Disconnect, reset, terminal, inactive and WAIT must promptly
+clear old percentages. Reconnect starts from a fresh authoritative snapshot.
+
+Done when a real page-rendering test exercises grouping/rounding, one-sided and
+symmetric distributions, Wait/Move transitions, missing data, silent stalls,
+disconnection, reset and recovery. Keep existing render tests passing.
+
+## 4. Verify and document
+
+From the repository root, follow the configured Noetic setup in README and
+[setup](setup-and-troubleshooting.md). Planned checks:
+
+- Run affected buffered Python tests: `test_dashboard_observer.py`,
+  `test_dashboard_metrics.py`, `test_dashboard_server.py`, and the relevant
+  controller/worker tests covering the additive display field. Require actual
+  discovery and inspect skips (especially missing aiohttp).
+- Run `bash ROS1/scripts/run_typecheck.sh` after Python edits.
+- Run `node ROS1/tests/test_dashboard_render.mjs` and the new page's renderer
+  tests. HTTP/WebSocket tests must exercise `/ppo`, optional snapshot data,
+  reconnect and the retained client limit.
+- Inspect the page in a browser with deterministic fixtures at desktop and narrow
+  widths; fixtures must be clearly synthetic and separate from live mode.
+- Run a bounded coupled ROS–Unity smoke check with the page open. Confirm actual
+  left/right ordering, live probabilities and stale/reset behavior. Exercise
+  intentional Wait with a Move/Wait contract; synthetic fixtures alone do not
+  establish live Wait integration. Verify enabled and disabled/non-PPO behavior.
+  Record any unsupported contract coverage explicitly; do not claim physical
+  delivery or collision-free travel from a dashboard display.
+- Update README with launch/page access, operations with page behavior and limits,
+  architecture with component ownership, and data contracts with the additive
+  fields. Update HANDOFF after implementation and run
+  `python3 scripts/check_handoff.py`. Run `git diff --check` and inspect links.
+
+No retraining, deployment, commit, push or merge is part of this feature. If live
+verification is blocked, report the prerequisite and leave that coverage open;
+do not mark the feature fully verified from fixtures alone.
 
 ---
 

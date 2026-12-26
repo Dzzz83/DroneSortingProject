@@ -1,10 +1,12 @@
 # CPU PPO benchmark
 
-This independent benchmark is for the i9-13905H / 32 GB CachyOS machine with
-Intel integrated graphics. It starts from random weights, trains Stage 2 for
-10,000 steps, resumes to 20,000, then evaluates 20 seeded episodes each of
-Stages 1 and 2. It uses the curriculum's CNN, real 48-cell sensing, loaded
-geometry, Move/Wait and trainer settings, with PyTorch explicitly on CPU.
+This earlier four-phase benchmark was designed for the i9-13905H / 32 GB
+CachyOS machine with Intel integrated graphics (see the later two-trial v2
+arena-scaling benchmark below for the completed i9 run and selection). It starts
+from random weights, trains Stage 2 for 10,000 steps, resumes to 20,000, then
+evaluates 20 seeded episodes each of Stages 1 and 2. It uses the curriculum's
+CNN, real 48-cell sensing, loaded geometry, Move/Wait and trainer settings, with
+PyTorch explicitly on CPU.
 It measures throughput, not candidate quality or curriculum acceptance.
 The short evaluation's `passed: false` is expected: acceptance needs 100 episodes.
 
@@ -72,10 +74,11 @@ startup on the i9 remain unverified until this benchmark runs there.
 
 ## Minimal v2 arena benchmark on the i9
 
-Published on `feat/milestone2` in `db91583`. The user will pull this revision
-and run the benchmark through Codex on the i9. Results are still pending.
+Published on `feat/milestone2` in `db91583` and subsequently completed on the
+i9 (see [reported results](#reported-i9-result-and-current-selection) below and
+[i9 recovery control](i9-recovery-control.md) for the follow-on Experiment 0 run).
 
-This replaces repeating the old four-phase benchmark for the migration decision.
+This replaced repeating the old four-phase benchmark for the migration decision.
 Pull `feat/milestone2` into a clean isolated checkout. Keep the existing CPU
 Python 3.10.12 environment, Unity 6000.6.0f1 license and the documented
 libcrypt compatibility directory/`LD_LIBRARY_PATH` from that laptop's setup.
@@ -130,10 +133,11 @@ frozen candidate and evidence from the original laptop, an explicit environment
 migration record, strict restoration/action parity and the existing stage review
 boundary. Do not start Stage 3 as part of benchmarking or migration preparation.
 
-Local helper verification: four buffered benchmark controls passed. The required
-Noetic typecheck was attempted again but the container was stopped and Distrobox
-failed at `newuidmap`; no ROS production source changed for this helper. The
-actual i9 trials and throughput comparison have not run yet.
+Local helper verification before the i9 run passed four buffered benchmark
+controls. The Noetic typecheck attempt then failed at `newuidmap` because the
+container was stopped; no ROS production source changed for this helper. The
+i9 arena-scaling comparison later completed as recorded below (Experiment 0
+subsequently completed at 400,030 steps; see [i9 results](verification.md#i9-control-results)).
 
 ## Reported i9 result and current selection
 

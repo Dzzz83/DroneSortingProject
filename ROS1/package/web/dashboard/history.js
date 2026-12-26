@@ -1,5 +1,5 @@
 import {$, api, details, element, facts, guard, link, planners, plannerOptions, save, table} from './ui.js';
-import {renderAnalysis} from './analysis.js?v=wording-3';
+import {renderAnalysis} from './analysis.js?v=ppo-1';
 
 export async function historyPage() {
   $('content').innerHTML = `

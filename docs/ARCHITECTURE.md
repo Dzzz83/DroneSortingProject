@@ -23,7 +23,7 @@ Unity runtime scripts are under `Unity/Assets/Scripts/`.
 | Physical execution | Unity `ROS/DroneCommandSubscriber.cs` executes approved pieces; `DroneStatePublisher.cs` and `Warehouse/WarehouseCourse.cs` provide feedback and independent course observations. |
 | Package handling | Unity `Packages/PackageHandling.cs`, `DeliveryPackage.cs` and `ROS/PackageActionBridge.cs` own attachment/release acknowledgements. ROS `perception/` and `mission/` support visual pickup work; loaded navigation does not establish a complete pickup mission. |
 | PPO training and evaluation | `Unity/Assets/PPO/` owns training arenas, observations and rewards. `Training/ppo_avoidance/` owns trainer launch, curriculum gates, evaluation and export. `diagnostics/trace_ppo.py` records learning traces; `diagnostics/control.py` prepares isolated controls. Training and warehouse inference are distinct workflows. |
-| Optional observers and analysis | ROS `dashboard/`, `ROS1/package/web/dashboard/` and `ROS1/tools/dashboard_history.py` provide live and saved views; Unity `Warehouse/PpoFanVisualizer.cs` renders the opt-in `/drone/ppo/visual` steering fan. `ROS1/tools/run_speed_trial.py`, `run_benchmark.py` and `verify_warehouse.py` support trials and independent outcome checks. |
+| Optional observers and analysis | ROS `dashboard/`, `ROS1/package/web/dashboard/` and `ROS1/tools/dashboard_history.py` provide live and saved views; `control/motion_controller.py` optionally publishes display-only `/drone/ppo/visual` steering-distribution telemetry when `ppo_visual:=true` (observed by `dashboard/` and rendered on live `/ppo`; not rendered in Unity). `ROS1/tools/run_speed_trial.py`, `run_benchmark.py` and `verify_warehouse.py` support trials and independent outcome checks. |
 
 ## Data flow and essential contracts
 
@@ -38,7 +38,7 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
   Restart from confirmed physical feedback, not a cached intended position.
 - Unity independently checks actual movement and package/contact state. Fixture
   attachment and a ROS completion message do not prove autonomous pickup or delivery.
-- Dashboard geometry and `/drone/ppo/visual` (`PpoFanVisualizer.cs`) are presentation-only and must not enter navigation or collision geometry.
+- Dashboard geometry and `/drone/ppo/visual` telemetry are presentation-only and must not enter navigation, collision geometry, or movement authority.
 - PPO contracts and models must match. Training-only route fields, seeds and
   future traffic must not enter live policy inputs.
 

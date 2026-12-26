@@ -40,3 +40,43 @@ tbody tr:hover { background: var(--canvas); }
   .split { display: block; }
   .bar { grid-template-columns: 6rem 1fr 4rem; font-size: .875rem; }
 }
+.ppo-sheet { max-width: 860px; margin-top: 8px; padding: clamp(14px, 2vw, 20px); }
+.ppo-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
+.ppo-status-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ppo-status-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; background: #879c90; }
+.ppo-status-dot[data-mode="active"] { background: var(--dropoff); }
+.ppo-status-dot[data-mode="wait"] { background: #b5651d; }
+.ppo-status-dot[data-mode="delayed"] { background: var(--drone); }
+.ppo-status-text { margin: 0 !important; font-size: 1.2rem; font-weight: 650; }
+.ppo-badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid #84978b; border-radius: 5px; font-size: .875rem; font-weight: 600; color: var(--ink); background: var(--canvas); white-space: nowrap; }
+.ppo-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #627b6b; }
+.ppo-badge[data-state="live"] { color: var(--forest); background: #e2f4eb; border-color: var(--dropoff); }
+.ppo-badge[data-state="live"]::before { background: var(--dropoff); }
+.ppo-badge[data-state="lost"] { color: #754613; background: #fff3d9; border-color: #cfad74; }
+.ppo-badge[data-state="lost"]::before { background: var(--drone); }
+.ppo-stage { position: relative; background: var(--canvas); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+#ppo-svg { display: block; width: 100%; max-width: 580px; height: auto; margin: auto; }
+#ppo-svg text { font-family: inherit; }
+.ppo-dir-label { font-size: 18px; font-weight: 700; letter-spacing: .04em; fill: var(--muted); }
+.ppo-dir-pct { font-size: 34px; font-weight: 700; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.ppo-bar-track { fill: #e3ece5; stroke: #9fb2a5; stroke-width: 1; opacity: .35; }
+.ppo-stage[data-mode="active"] .ppo-bar-track { opacity: 1; }
+.ppo-bar-fill { fill: var(--trail); transition: width 120ms ease-out; }
+.ppo-arrow-base { fill: none; stroke: #8ca093; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.ppo-arrow-weight { fill: none; stroke: var(--trail); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: stroke-width 120ms ease-out, opacity 120ms ease-out; }
+.ppo-stage[data-mode="active"] .ppo-dir-label { fill: var(--ink); }
+.ppo-stage[data-mode="active"] .ppo-drone-halo { fill: #fff8ed; stroke: var(--drone); }
+.ppo-stage[data-mode="active"] .ppo-drone-arm, .ppo-stage[data-mode="active"] .ppo-drone-rotor { stroke: var(--drone); }
+.ppo-stage[data-mode="active"] .ppo-drone-core, .ppo-stage[data-mode="active"] .ppo-drone-nose { fill: var(--drone); }
+.ppo-drone-halo { fill: #f7faf7; stroke: #76897d; stroke-width: 1.75; }
+.ppo-drone-arm { fill: none; stroke: #5f7467; stroke-width: 3; stroke-linecap: round; }
+.ppo-drone-rotor { fill: #ffffff; stroke: #5f7467; stroke-width: 2.25; }
+.ppo-drone-core, .ppo-drone-nose { fill: #5f7467; }
+.ppo-wait-banner { position: absolute; left: 50%; top: 72%; transform: translate(-50%, -50%); padding: 8px 20px; border: 2px solid #cfad74; border-radius: 8px; background: #fff3d9; color: #754613; font-size: clamp(1.1rem, 2.8vw, 1.7rem); font-weight: 750; letter-spacing: .08em; pointer-events: none; }
+@media (max-width: 600px) {
+  .ppo-stage { padding: 8px 4px; }
+  .ppo-status-text { font-size: 1.1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ppo-arrow-weight, .ppo-bar-fill { transition: none; }
+}

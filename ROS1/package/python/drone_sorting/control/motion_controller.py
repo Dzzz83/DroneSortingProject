@@ -632,6 +632,7 @@ class MotionController:
             and self.ppo_visual_state is not None
             and reason in ('MOVING', 'waiting_for_queue', 'waiting_for_plan', 'ppo_wait')
         )
+        reason_text = str(reason or 'unknown')[:256]
         if active:
             assert self.ppo_visual_state is not None
             payload: Dict[str, Any] = dict(
@@ -639,6 +640,7 @@ class MotionController:
                 reset_sequence=self.map.reset_sequence,
                 stamp=float(stamp),
                 active=True,
+                reason=reason_text,
                 heading_rad=self.ppo_visual_state['heading_rad'],
                 chosen_turn_deg=self.ppo_visual_state['chosen_turn_deg'],
                 slice_probs=list(self.ppo_visual_state['slice_probs']),
@@ -652,6 +654,7 @@ class MotionController:
                 reset_sequence=self.map.reset_sequence,
                 stamp=float(stamp),
                 active=False,
+                reason=reason_text,
                 heading_rad=0.0,
                 chosen_turn_deg=0.0,
                 slice_probs=[0.0, 0.0, 0.0, 0.0, 0.0],
@@ -660,6 +663,7 @@ class MotionController:
             payload['session'],
             payload['reset_sequence'],
             payload['active'],
+            payload['reason'],
             payload['heading_rad'],
             payload['chosen_turn_deg'],
             tuple(payload['slice_probs']),

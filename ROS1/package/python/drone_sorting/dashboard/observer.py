@@ -17,6 +17,7 @@ class DashboardObserver:
             (topics.NAVIGATION_DIAGNOSTICS, lambda data: metrics.accept_inspection(decode_object(data))),
             (topics.NAVIGATION_STATUS, self.receive_navigation),
             (topics.COURSE_OBSERVATIONS, lambda data: metrics.accept_course(decode_object(data))),
+            (topics.PPO_VISUAL, lambda data: metrics.accept_ppo_visual(decode_object(data))),
         ):
             def receive(message, handler=callback):
                 try:

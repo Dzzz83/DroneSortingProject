@@ -188,20 +188,30 @@ slice nor the route is part of history exchange. No Unity listener is needed.
 
 With `algorithm:=ppo` and `ppo_visual:=true` (default `false`), the controller
 additionally publishes presentation-only `/drone/ppo/visual` (`std_msgs/String`
-JSON) for `Unity/Assets/Scripts/Warehouse/PpoFanVisualizer.cs`. This topic has
-no movement authority and never modifies trajectories, loaded sweeps, STOP/queue
-rules, or `/drone/navigation/diagnostics`; when `ppo_visual` is `false` or
+JSON) observed by `dashboard/observer.py` and `FlightMetrics` for the live `/ppo`
+dashboard page (Unity does not consume or render this topic). This topic has no
+movement authority and never modifies trajectories, loaded sweeps, STOP/queue rules, or
+`/drone/navigation/diagnostics`; when `ppo_visual` is `false` or
 `algorithm` is not `ppo`, the publisher is not created. Each JSON payload
 carries `session` (`string`), `reset_sequence` (`int`), `stamp` (ROS seconds
 `float`), `active` (`bool`; `true` during level PPO steering or intentional
 `ppo_wait`, `false` on holds, confirmed stops, vertical legs, resets, and
-terminal states), `heading_rad` (pre-turn ROS decision heading in radians),
+terminal states), `reason` (bounded display-only controller reason string;
+`ppo_wait` denotes intentional policy wait and is included in publish
+change detection), `heading_rad` (pre-turn ROS decision heading in radians),
 `chosen_turn_deg` (clockwise turn offset in degrees within `±12°` at 10 Hz),
 `slice_probs` (5 probabilities summing to `1.0` across `[-12°, +12°]` from
 left to right: `Sharp Left`, `Slight Left`, `Straight`, `Slight Right`,
 `Sharp Right`, with clipped tails beyond `[-3, 3]` folded into the edge
-slices), and optional `move_prob` / `wait_prob` (`[0, 1]` discrete `Softmax`
-probabilities for `shared_move_wait_v1` / `shared_move_wait_v2`).
+slices; grouped by the `/ppo` page into **LEFT** = `slice_probs[0] + slice_probs[1]`,
+**STRAIGHT** = `slice_probs[2]`, and **RIGHT** = `slice_probs[3] + slice_probs[4]`),
+and optional `move_prob` / `wait_prob` (`[0, 1]` discrete `Softmax`
+probabilities for `shared_move_wait_v1` / `shared_move_wait_v2`). These values
+describe the policy's learned action distribution around its deterministic
+steering output, not measured odds of executed motion or future route.
+Dashboard snapshots expire active PPO visual data after 0.5 s without a valid
+monotonic-clock update or when live physical telemetry is stale, while inactive
+transitions remain inactive without reporting false delays.
 
 `algorithm:=astar|heuristic|dstar_lite|ppo` is fixed for each ROS process. Invalid values fail
 before command publisher construction. The controller owns the shared envelope;

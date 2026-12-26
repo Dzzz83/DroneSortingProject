@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
-from drone_sorting.dashboard.telemetry import Telemetry, integer, number, text, vector
+from drone_sorting.dashboard.telemetry import Telemetry, decode_ppo_visual, integer, number, text, vector
 
 
 def planner_statistics(stats):
@@ -72,6 +72,8 @@ class FlightMetrics:
         self.last_hold = None
         self.diagnostic = None
         self.diagnostic_received = None
+        self.ppo_visual: Optional[Dict[str, Any]] = None
+        self.ppo_visual_received: Optional[float] = None
         self.recent_motion = deque(maxlen=12)
         self.producer_id = None
         self.collection_started_stamp = None
@@ -281,6 +283,52 @@ class FlightMetrics:
             self.diagnostic = diagnostic
             self.diagnostic_received = self.clock()
 
+    def accept_ppo_visual(self, payload: Dict[str, Any]) -> bool:
+        if not isinstance(payload, dict):
+            raise ValueError("Expected an object")
+        identity = (text(payload["session"]), integer(payload["reset_sequence"]))
+        with self.lock:
+            if identity != self.identity:
+                return False
+            decoded = decode_ppo_visual(payload)
+            if self.ppo_visual is not None and decoded["stamp"] < self.ppo_visual["stamp"]:
+                return False
+            self.ppo_visual = decoded
+            self.ppo_visual_received = self.clock()
+            return True
+
+    def _ppo_visual_snapshot(self, now: float, stale: bool) -> Optional[Dict[str, Any]]:
+        if self.ppo_visual is None or self.ppo_visual_received is None:
+            return None
+        age_s = max(0.0, now - self.ppo_visual_received)
+        was_active = self.ppo_visual["active"]
+        expired = was_active and age_s > 0.5
+        ppo_stale = stale or expired
+        effective_active = was_active and not ppo_stale
+        is_wait = effective_active and self.ppo_visual["reason"] == "ppo_wait"
+        if ppo_stale:
+            status = "delayed"
+        elif is_wait:
+            status = "wait"
+        elif effective_active:
+            status = "active"
+        else:
+            status = "inactive"
+        snapshot: Dict[str, Any] = dict(
+            active=effective_active,
+            wait=is_wait,
+            stale=ppo_stale,
+            status=status,
+            reason=self.ppo_visual["reason"],
+            age_s=age_s,
+            stamp=self.ppo_visual["stamp"],
+            slice_probs=list(self.ppo_visual["slice_probs"]) if effective_active and not is_wait else None,
+        )
+        if effective_active and "move_prob" in self.ppo_visual and "wait_prob" in self.ppo_visual:
+            snapshot["move_prob"] = self.ppo_visual["move_prob"]
+            snapshot["wait_prob"] = self.ppo_visual["wait_prob"]
+        return snapshot
+
     def snapshot(self):
         with self.lock:
             now = self.clock()
@@ -302,7 +350,9 @@ class FlightMetrics:
             destination = workflow.get("destination") if workflow else None
             inspection = self.latest_inspection() if not stale else None
             policy = inspection.get("ppo") if inspection else None
+            ppo_visual = self._ppo_visual_snapshot(now, stale)
             return dict(ppo_forward_m=policy["clearance_m"][0] if policy else None,
+                        ppo_visual=ppo_visual,
                         schema_version=1, service_id=self.service_id, trial=self.identity,
                         layout_id=self.sample.layout_id if self.sample else None,
                         layout_revision=self.sample.layout_revision if self.sample else None,

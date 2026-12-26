@@ -334,6 +334,8 @@ class CandidateControllerTests(unittest.TestCase):
                 msgs = [json.loads(c.args[0].data) for c in publishers[ros_topics.PPO_VISUAL].publish.call_args_list]
                 move_msg = next(m for m in msgs if m['active'] and m['move_prob'] > .5)
                 wait_msg = next(m for m in msgs if m['active'] and m['wait_prob'] > .5)
+                self.assertEqual(move_msg['reason'], 'MOVING')
+                self.assertEqual(wait_msg['reason'], 'ppo_wait')
                 self.assertAlmostEqual(move_msg['move_prob'], .85, places=6)
                 self.assertAlmostEqual(wait_msg['wait_prob'], .8, places=6)
                 self.assertAlmostEqual(sum(wait_msg['slice_probs']), 1., places=12)
@@ -341,6 +343,21 @@ class CandidateControllerTests(unittest.TestCase):
                 node.update(100.)
                 last_msg = json.loads(publishers[ros_topics.PPO_VISUAL].publish.call_args_list[-1].args[0].data)
                 self.assertFalse(last_msg['active'])
+                self.assertEqual(last_msg['reason'], 'occupancy_unavailable')
+                # Same-distribution Wait/Move transitions still publish immediately via reason key.
+                node._last_ppo_visual_stamp = 100.
+                node.terminal = None
+                node.route = ((4., 4., 3.), (5., 4., 3.))
+                node.ppo_visual_state = dict(heading_rad=0., chosen_turn_deg=3.,
+                                             slice_probs=[.1, .2, .4, .2, .1],
+                                             move_prob=.5, wait_prob=.5)
+                node._publish_ppo_visual(100.01, 'MOVING')
+                node._publish_ppo_visual(100.02, 'ppo_wait')
+                node._publish_ppo_visual(100.03, 'MOVING')
+                tail = [json.loads(c.args[0].data)
+                        for c in publishers[ros_topics.PPO_VISUAL].publish.call_args_list[-3:]]
+                self.assertEqual([m['reason'] for m in tail], ['MOVING', 'ppo_wait', 'MOVING'])
+                self.assertTrue(all(m['active'] for m in tail))
             finally:
                 node.close()
 
