@@ -8,6 +8,7 @@ import math
 from collections import deque
 from importlib import import_module
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 
@@ -91,6 +92,7 @@ class HistoryPlanner(MoveWaitPlanner):
     """Flies the policy's choice as short steering pieces and stopped waits."""
 
     evidence_age = 0.  # seconds, set by the worker before each call
+    policy: Any  # scores every action, unlike PpoPlanner's single turn
 
     def __init__(self, local_map, envelope, settings, policy=None):
         if not SPEEDS[0] - 1e-6 <= settings["speed"] <= SPEEDS[1] + 1e-6:
@@ -102,7 +104,7 @@ class HistoryPlanner(MoveWaitPlanner):
         PpoPlanner.__init__(self, local_map, envelope, settings, policy)
 
     @staticmethod
-    def load_policy(path):
+    def load_policy(path) -> Any:
         return Policy(path)
 
     def reset(self):
@@ -143,7 +145,7 @@ class HistoryPlanner(MoveWaitPlanner):
                 self.policy.tokens.clear()
             self.trip = destination
             self.heading = math.atan2(destination[1] - start[1], destination[0] - start[0])
-            self.last_decision, self.action = None, None
+            self.last_decision, self.action = None, 0  # chosen anew at the first decision
         current = self.map.current
         if current is None or current.velocity_indices is None:
             return PlanResult("HOLD", "candidate_sensing_unavailable")
