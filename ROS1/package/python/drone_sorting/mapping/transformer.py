@@ -101,7 +101,10 @@ class TransformerPlanner(MoveWaitPlanner):
         if not math.isclose(settings["decision_s"], .1):
             raise ValueError("Transformer requires 10 Hz decisions")
         self.recovery_enabled = False
+        self.next_hover_sample = 0.
         self.trip = None
+        self.turn_review = None
+        self.reversed_at_spot = False
         PpoPlanner.__init__(self, local_map, envelope, settings, policy)
 
     @staticmethod
@@ -122,7 +125,10 @@ class TransformerPlanner(MoveWaitPlanner):
         if movers.groups:
             static = free_travel(without_movers(clearance, current, self.map.settings, self.envelope),
                                  start, self.heading, TRAVEL_RANGE)
-        lag = max(0., self.evidence_age) + math.dist(start, physical) / self.speed
+        queued = self.queue_seconds
+        if queued is None:
+            queued = math.dist(start, physical) / self.speed
+        lag = max(0., self.evidence_age) + queued
         ahead = predictions(movers, static, start, self.heading, self.speed, lag)
         dx, dy = destination[0] - start[0], destination[1] - start[1]
         distance, bearing = math.hypot(dx, dy), wrap(self.heading - math.atan2(dy, dx))
@@ -131,7 +137,7 @@ class TransformerPlanner(MoveWaitPlanner):
         vector = np.concatenate((
             travel / TRAVEL_RANGE, ahead, self.memory.features(start, self.heading, distance),
             (math.sin(bearing), math.cos(bearing), min(distance / 10., 1.), dx / 25., dy / 100.,
-             math.cos(self.heading), math.sin(self.heading), (self.speed - 1.6) / .4, *centre[:2]))).astype(np.float32)
+             math.cos(self.heading), math.sin(self.heading), (max(SPEEDS[0], self.speed) - 1.6) / .4, *centre[:2]))).astype(np.float32)
         masks, velocities = picture(current, start[2], self.envelope)
         return dict(vector=vector, masks=masks, velocities=velocities)
 
@@ -139,11 +145,53 @@ class TransformerPlanner(MoveWaitPlanner):
         scores = self.policy(view)
         if self.spot is None or math.dist(physical, self.spot) > .15:
             self.spot, self.spot_time, self.spin = physical, now, 0.
-        if now - self.spot_time >= HOVER:
-            scores = np.where(self.futile(start), -np.inf, scores)
+            self.reversed_at_spot = False
+            self.next_hover_sample = now + HOVER
         action = int(scores.argmax())
-        self.spin = self.spin or ACTIONS[action][0]
+        if now - self.spot_time >= HOVER:
+            mask = self.futile(start)
+            preferred = action
+            filtered = int(np.where(mask, -np.inf, scores).argmax())
+            action = filtered
+            turn, moving = ACTIONS[preferred]
+            reverse = not moving and turn * self.spin < 0 and ACTIONS[filtered] == (0., False)
+            if reverse:
+                action = self.recover_turn(start, scores, mask, turn, preferred, filtered)
+
+            # Record the start of a sustained hover and occasional samples even
+            # when the network itself chose Wait. Do not log every policy tick.
+            if action != filtered or now >= self.next_hover_sample:
+                self.turn_review = dict(scores=scores.tolist(), mask=mask.tolist(),
+                                        preferred=preferred, filtered=filtered, selected=action,
+                                        spin=self.spin, reversed_at_spot=self.reversed_at_spot,
+                                        speed=self.speed, heading=self.heading,
+                                        grid_sequence=getattr(self.map, 'sequence', None))
+                self.next_hover_sample = now + 5.
+            if reverse and action == preferred:
+                self.reversed_at_spot = True
+                self.spin = turn
+        # Moving actions allow half steering, but stationary turns use only the sign.
+        steering = ACTIONS[action][0]
+        if not self.spin and steering:
+            self.spin = math.copysign(1., steering)
         return action
+
+    def recover_turn(self, start, scores, mask, turn, preferred, wait):
+        """Resolve a wait created by the spin filter, never a policy-requested wait."""
+        if not self.reversed_at_spot and not mask[ACTIONS.index((turn, True))]:
+            return preferred
+
+        # A blocked reversal rules out only that direction. Other steering
+        # steps may be clear, or an exit may take several turns to face.
+        moves = [i for i, (_, moving) in enumerate(ACTIONS) if moving and not mask[i]]
+        if moves:
+            return max(moves, key=lambda i: scores[i])
+        increment = -self.spin * MAX_TURN_RATE * self.period * HOLD
+        for step in range(1, round(2 * math.pi / abs(increment))):
+            end = self.ahead(start, self.heading + step * increment)
+            if self.clearance.sweep_free(start, end):
+                return ACTIONS.index((self.spin, False))
+        return wait
 
     def futile(self, start):
         """Choices that cannot end a hover: moves into something, and turning back the way it just turned.
@@ -159,6 +207,7 @@ class TransformerPlanner(MoveWaitPlanner):
         return (start[0] + self.segment * math.cos(heading), start[1] + self.segment * math.sin(heading), start[2])
 
     def plan(self, start, destination, now, evidence, *, physical=None):
+        self.turn_review = None
         physical = start if physical is None else physical
         if self.trip != destination:
             super().reset()
@@ -177,6 +226,11 @@ class TransformerPlanner(MoveWaitPlanner):
         if near and clearance.sweep_free(start, (destination[0], destination[1], start[2])):
             self.intentional_wait, self.last_move = False, 1
             return PlanResult("READY", "transformer_final_approach", (start, (destination[0], destination[1], start[2])))
+        # Intentional Wait remains a policy decision on each new observation.
+        # Only time spent attempting travel counts against the stall budget.
+        if self.intentional_wait and self.last_call is not None and self.anchor_time is not None:
+            self.anchor_time += max(0., now - self.last_call)
+        self.last_call = now
         if self.anchor is None or math.dist(physical, self.anchor) > .5:
             self.anchor, self.anchor_time = physical, now
         if now - self.anchor_time > STUCK:

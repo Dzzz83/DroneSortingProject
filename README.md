@@ -54,7 +54,9 @@ check the ROS IP is **127.0.0.1** and port is **10000**.
 ## Run
 
 From the repository root in a Linux terminal, run **one** command, then press
-**Play** in Unity.
+**Play** in Unity. The examples use dynamic movement. Each speed is a ceiling.
+Omit `speed` for the shared 2 m/s default. Rebuild the ROS image and compile
+Unity from the same checkout before using the new protocol.
 
 **A* — 2.0 m/s**
 
@@ -80,8 +82,8 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=t
 PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=traffic_v1 speed:=1.6 dashboard:=true ppo_visual:=true
 ```
 
-With `algorithm:=ppo`, the default contract is `traffic_v1` and the default
-speed is 1.6 m/s. Round 7 supports 0.6–2.0 m/s. Enable `ppo_visual:=true`
+With `algorithm:=ppo`, the default contract is `traffic_v1`. Round 7 was
+trained for 0.6–2.0 m/s. Enable `ppo_visual:=true`
 to see direction percentages. They show the policy's steering distribution.
 ROS checks clearance before authorizing movement.
 
@@ -92,7 +94,7 @@ PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_ware
 ```
 
 The transformer learned from an offline teacher and uses the last 12.8 seconds
-of observations. It supports 1.2–2.0 m/s and defaults to 1.4 m/s.
+of observations. Its training range is 1.2–2.0 m/s.
 Use `algorithm:=transformer` in place of `algorithm:=ppo ppo_contract:=history_v1`.
 The PPO direction display is unavailable for the transformer.
 
@@ -100,6 +102,103 @@ Open the [dashboard](http://127.0.0.1:10002) or
 [PPO Directions](http://127.0.0.1:10002/ppo). Stop Unity Play mode and press
 **Ctrl+C** in the terminal before starting another run. Ports 10000 and 10002
 must be free. The package stays attached on arrival.
+
+## Shared movement
+
+`warehouse.launch` defaults to `motion_profile:=dynamic` for all five planners.
+Use `motion_profile:=constant speed:=2.0` for a fixed comparison. Without an
+explicit speed, constant mode retains 1.6 m/s for Round 7, 1.4 for the
+transformer and 0.4 for the remaining configurations. The speed trial runner
+selects constant mode explicitly.
+
+ROS checks every loaded segment against current free space. In dynamic mode,
+it chooses up to the requested ceiling in open aisles and reduces speed for
+short sight lines, bends or slow responses. Visibility follows known turns.
+The full loaded envelope remains mandatory at every speed. A planner may
+supply `PlanResult.desired_speed` in m/s. Zero requests a hold. Changes
+take effect at piece boundaries without acceleration simulation. The speed
+limit applies to the entire vector, including diagonals.
+
+Both modes check movement and waiting against visible moving voxels. A
+predicted crossing can stop movement for replanning. A predicted collision
+while stationary triggers a search in 26 directions, including vertical
+and diagonal escapes. Dynamic mode compares full and half speed. Every
+escape needs full loaded clearance. Before sending each escape piece the
+controller checks the proposed queue against moving obstacles. If even
+the starting point intersects the predicted safety margin, it holds
+and reassesses rather than repeatedly restarting the same unsafe queue.
+It rechecks committed motion on new observations, then stops and returns
+to cruise altitude when clear.
+Every proposed normal endpoint must allow a safe hover through the same
+1.25 s horizon. This includes altitude recovery. The Transformer can reverse
+a stationary turn once per hover if filtering that turn would leave Wait
+first and the new heading has a clear exit. If reversal is blocked or
+already used, the planner proposes the best clear steering step or
+continues turning toward an observed exit.
+An explicit policy Wait remains valid. The controller still checks every
+proposed step against traffic and fresh loaded clearance.
+A safe wait has no per-blockage deadline. The 600 s mission limit still applies.
+
+Unity advertises `shared_motion_v1` in trajectory feedback. ROS requires it
+before sending `dynamic` or `emergency` segments. Each command expires within
+200 ms. ROS limits outstanding travel to 0.24 m and eight pieces, counting
+each bend at its own speed. ROS can send a shorter refill within the remaining
+budget. If the queue may drain before the next controller cycle it requests
+STOP. Elapsed time never grants extra movement. Changing between steering, axial and emergency
+chains requires an acknowledged empty STOP and a measured restart position.
+Inspect `/drone/navigation/status` for requested and executed actions,
+speed reason, commanded and actual speeds, and response timing.
+
+The 1.25 s threat horizon assumes constant observed velocities with a 5 cm
+allowance plus 10 cm per second of prediction uncertainty. Hidden movers,
+sudden direction changes and blocked exits can still cause collisions.
+`least_risk_escape` indicates residual predicted risk. `no_legal_escape`
+means the controller could not certify any exit. Learned planners receive
+queue timing and the latest commanded travel speed. Their normalized speed
+features stay within training bounds even when execution slows further.
+Warehouse performance under these changes remains under evaluation.
+
+## Shared visibility
+
+Unity defaults to `DRONE_VISIBILITY=occluded`. It reports a 360° local
+3D grid from the drone position at 0.25 m resolution. Obstacles hide cells
+behind them, including moving objects and their velocities. The grid excludes
+the drone and its attached load. The same filter runs before ROS publication
+and shared-grid PPO training observations. Existing policy checkpoints were
+trained before this change.
+
+For a regression comparison, start the Unity Editor or player with
+`DRONE_VISIBILITY=ideal` in its environment to expose the entire local grid.
+Restart Unity to switch modes. Rebuild the ROS image after updating this
+checkout so the receiver accepts unknown cells.
+
+ROS retains last-seen free space and stationary obstacles for planning.
+Cells observed moving expire to unknown after 0.6 s unseen, configurable via
+`mover_memory_s` in [navigation.yaml](ROS1/package/config/navigation.yaml).
+A stationary object never observed moving is indistinguishable from a static
+obstacle. Only fresh observed free space can authorize a loaded movement.
+
+In the December 2026 loaded A* smoke test, 327 consecutive default-grid
+captures had a median interval of 104 ms and a maximum of 118 ms.
+The 36-second test recorded no contact and ended before delivery.
+These measurements are a baseline for latency tests, not a guaranteed rate.
+
+## Paired speed benchmark
+
+On native Linux with the ros-noetic Distrobox, prepared Catkin workspace,
+PPO dependencies and Unity Editor, use a closed, isolated copy of Unity.
+Set `project` to its path and `out` to a fresh directory under `ROS1/build/`.
+
+```bash
+DRONE_VISIBILITY=occluded python3 ROS1/tools/run_benchmark.py "$out" --project "$project" --algorithms astar dstar_lite heuristic ppo transformer --speeds 2 --profiles constant dynamic --repetitions 3
+python3 ROS1/tools/analyze_benchmark.py "$out"
+```
+
+Use `--dry-run` to preview the matrix. The default profile for the trial
+tools alone remains constant. Review the manifest, trial logs and cleanup
+before using `--resume` with identical inputs. Existing attempt directories
+are never retried. Use a fresh directory if inputs change. Compare the
+profile groups in `summary.csv` and check failures in `attempts.csv`.
 
 ## Maintenance
 
@@ -116,9 +215,10 @@ and [training](Training/ppo_avoidance/requirements-pilot.txt) environments;
 setup covers running the five planners, not training or the history database.
 Native Linux installations can still use `ROS1/scripts/run_warehouse.sh`.
 
-Platform verification is recorded in [PLAN](docs/PLAN.md#windows-and-linux-setup).
+The original Linux setup check verified both dashboard pages and loopback
+ports. Fresh Windows and Linux installations remain unverified.
 
 ## Documentation
 
 [Architecture](docs/ARCHITECTURE.md) · [Handoff](docs/HANDOFF.md) ·
-[PPO direction plan](docs/PLAN.md) · [PPO recovery plan](docs/PLAN_A.md)
+[Movement plan](docs/PLAN.md) · [PPO recovery plan](docs/PLAN_A.md)

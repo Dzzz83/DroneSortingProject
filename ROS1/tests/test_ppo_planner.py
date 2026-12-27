@@ -405,7 +405,12 @@ class ControllerTests(unittest.TestCase):
         self.assertGreater(packet['end']['y'], packet['start']['y'])
         # Consuming a short route before the next decision must not reset its clock.
         node.route = ()
-        node.execution.status['simulation_time'] = 1.08
+        # Report the first queued leg completed, keeping the chain live.
+        first = json.loads(node.publisher.publish.call_args_list[0].args[0].data)
+        node.execution.receive_status(json.dumps(dict(
+            node.execution.status, simulation_time=1.08, stamp_ms=100115,
+            stopped=False, sequence=node.execution.stream.sequence, queued_segments=2,
+            position=first['end'])), 100.12, session='test')
         node.update(100.12)
         self.assertEqual(node.planner.decisions, 1)
         node.execution.status['simulation_time'] = 1.1

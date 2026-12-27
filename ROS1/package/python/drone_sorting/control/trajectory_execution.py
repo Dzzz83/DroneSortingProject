@@ -24,7 +24,17 @@ class TrajectoryReadiness:
     confirmed_stop_position: Optional[Tuple[float, float, float]] = None
 
 
+@dataclass(frozen=True)
+class QueuedPiece:
+    sequence: int
+    end: tuple
+    deadline: float
+    speed: float
+    sent: float
+
+
 class TrajectoryExecution:
+    EMERGENCY = "emergency"
     STATUS_TIMEOUT = 0.5
     STEERING = "steering"  # direction marker for a level chain
     STOP_RETRY_INTERVAL = 0.25
@@ -43,6 +53,9 @@ class TrajectoryExecution:
     def reset(self, course_run_number):
         self.stream.reset(course_run_number)
         self.direction = None
+        self.dynamic = False
+        self.response_s = 0.0
+        self.confirmed_time = 0.0
         self.status = None
         self.status_received_time = None
         self.needs_confirmed_stop = True
@@ -56,6 +69,7 @@ class TrajectoryExecution:
         self.pending_stop_command_number = None
         self.pending_stop_message = None
         self.last_stop_sent_time = None
+        self.stop_started = None
         self.first_movement_command_number = None
 
     def receive_status(self, payload, now, *, session=None):
@@ -64,15 +78,21 @@ class TrajectoryExecution:
             status = json.loads(payload)
             if not isinstance(status, dict):
                 return
-            if session is not None and (status.get('session') != session or
-                                        (status['stopped'] and status.get('queued_segments') != 0)):
+            if session is not None and status.get('session') != session:
                 return
-            if session is not None and self.status is not None and status["reset_sequence"] == self.status["reset_sequence"]:
+            count = status.get('queued_segments')
+            if type(count) is not int or not 0 <= count <= self.MAX_PIECES or (status['stopped'] and count):
+                return
+            if self.stream.reset_sequence is not None and status["reset_sequence"] != self.stream.reset_sequence:
+                return
+            if self.status is not None and status["reset_sequence"] == self.status["reset_sequence"]:
                 if status["stamp_ms"] < self.status["stamp_ms"] or status["sequence"] < self.status["sequence"]:
                     return
             for key in ("reset_sequence", "sequence"):
                 if type(status[key]) is not int or status[key] < 0:
                     return
+            if session is not None and status["sequence"] > self.stream.sequence:
+                return
             if type(status["stopped"]) is not bool:
                 return
             position = status["position"]
@@ -83,6 +103,13 @@ class TrajectoryExecution:
                 return
         except (ValueError, KeyError, TypeError, OverflowError):
             return
+        if status["reset_sequence"] == self.stream.reset_sequence:
+            previous = self.status["sequence"] if self.status else 0
+            for piece in self.steering_queue:
+                if previous < piece.sequence <= status["sequence"]:
+                    # Oldest newly acknowledged piece includes transport and scheduling.
+                    self.response_s = max(now - piece.sent, .8 * self.response_s)
+                    break
         self.status = status
         self.status_received_time = now
 
@@ -95,6 +122,7 @@ class TrajectoryExecution:
             if message is None:
                 return None
             self.pending_stop_command_number = self.stream.sequence
+            self.stop_started = now
             self.pending_stop_message = message
             self.last_stop_sent_time = None
             self.needs_confirmed_stop = True
@@ -129,6 +157,9 @@ class TrajectoryExecution:
         if self.pending_stop_command_number is not None:
             if status["stopped"] and status["sequence"] == self.pending_stop_command_number:
                 position = status["position"]
+                self.confirmed_time = now
+                if self.stop_started is not None:
+                    self.response_s = max(0., now - self.stop_started)
                 self._clear_stop_tracking()
                 self.direction = None
                 self.chain_finished = False
@@ -141,14 +172,35 @@ class TrajectoryExecution:
             return TrajectoryReadiness(stop_message=stop_message or retry)
         if self.steering_queue:
             self._retire_completed()
+            physical = tuple(status["position"][axis] for axis in "xyz")
+            if self.continuity_lost(now, physical):
+                return TrajectoryReadiness(stop_message=self.request_stop(course_run_number, now))
             # Even a lost restart must eventually trigger a fresh STOP.
-            if self.steering_queue and now >= self.steering_queue[0][2]:
+            if self.steering_queue and now >= self.steering_queue[0].deadline:
                 return TrajectoryReadiness(stop_message=self.request_stop(course_run_number, now))
         if (self.stream.in_motion and status["stopped"]
                 and self.first_movement_command_number is not None
                 and status["sequence"] >= self.first_movement_command_number):
             return TrajectoryReadiness(stop_message=self.request_stop(course_run_number, now))
         return TrajectoryReadiness(is_ready=True)
+
+    def continuity_lost(self, now, physical):
+        """Use elapsed time only to invalidate a chain, never to free capacity."""
+        if not self.steering_queue or self.chain_finished or self.status is None:
+            return False
+        remaining = sum(t for _, _, t in self.queued_legs(physical))
+        # A restart cannot drain before it is sent, even with an old STOP report.
+        reference = max(self.status["stamp_ms"] / 1000., self.steering_queue[0].sent)
+        # Reserve one 50 Hz controller cycle for STOP. Allow the current
+        # refill burst to connect a short corner before applying this guard.
+        elapsed = now - reference
+        return elapsed >= remaining or (elapsed >= .020 and elapsed + .020 >= remaining)
+
+    def refill_duration(self, now, physical, shared):
+        """Fit partial refills into the TTL, retaining the final wire-time check."""
+        allowance = self.response_time(now) if shared else self.CHAIN_ALLOWANCE
+        queued = sum(t for _, _, t in self.queued_legs(physical))
+        return max(0., self.stream.MAX_TTL - allowance - queued)
 
     def _retire_completed(self):
         """Keep accepted but unfinished corners and pieces still in transit.
@@ -161,14 +213,32 @@ class TrajectoryExecution:
             if type(count) is not int or not 0 <= count <= self.MAX_PIECES:
                 raise ValueError('invalid steering queue count')
             completed = self.status['sequence'] - count
-            self.steering_queue = [piece for piece in self.steering_queue if piece[0] > completed]
+            self.steering_queue = [piece for piece in self.steering_queue if piece.sequence > completed]
 
     def steering_path(self, physical, command):
         self._retire_completed()
-        points = [physical] + [end for _, end, _ in self.steering_queue]
+        points = [physical] + [piece.end for piece in self.steering_queue]
         if points[-1] != command:
             points.append(command)
         return points
+
+    def queued_legs(self, physical):
+        """Traversal times from measured progress, including unacknowledged pieces."""
+        self._retire_completed()
+        for piece in self.steering_queue:
+            yield physical, piece.end, math.dist(physical, piece.end) / piece.speed
+            physical = piece.end
+
+    def response_time(self, now):
+        if self.status is None:
+            raise ValueError("missing feedback")
+        feedback_age = now - self.status['stamp_ms'] / 1000.
+        response = self.response_s
+        if not self.stream.in_motion and self.status_received_time is not None:
+            # A delayed STOP acknowledgement must not permanently exhaust the
+            # 200 ms TTL. Fresh stationary reports allow the estimate to recover.
+            response = max(0., response - (self.status_received_time - self.confirmed_time))
+        return max(self.CHAIN_ALLOWANCE, response, feedback_age)
 
     def available_lead(self, physical, command):
         """Remaining distance inside the existing cap, including every queued bend."""
@@ -177,7 +247,8 @@ class TrajectoryExecution:
         return max(0., self.MAX_LEAD - outstanding)
 
     def prepare_movement(self, command_position, reported_position, approved_position,
-                         speed, now, approval: PathApproval, *, axial=False, steering=False, finish=False):
+                         speed, now, approval: PathApproval, *, axial=False, steering=False, finish=False,
+                         dynamic=False, emergency=False):
         """Build one message without extending its plan or observation deadline.
 
         Steering time includes all unfinished bends. Axial chains are straight.
@@ -190,6 +261,14 @@ class TrajectoryExecution:
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("trajectory speed must be finite and positive")
         direction = axial_direction(command_position, approved_position) if axial else None
+        if (dynamic or emergency) and (not self.status or self.status.get("shared_motion_v1") is not True):
+            raise ValueError("shared motion unavailable")
+        if self.stream.in_motion and self.dynamic != dynamic:
+            raise ValueError("profile change requires STOP")
+        if emergency:
+            if axial or steering or self.needs_confirmed_stop or self.direction not in (None, self.EMERGENCY):
+                raise ValueError("escape requires its own confirmed chain")
+            direction = self.EMERGENCY
         if axial and steering:
             raise ValueError("a segment is either axial or steering")
         if axial and (not direction or self.direction not in (None, direction)
@@ -204,27 +283,40 @@ class TrajectoryExecution:
             direction = self.STEERING
         allowance = self.TRANSPORT_ALLOWANCE
         queued_distance = math.dist(reported_position, command_position)
-        if axial or steering:
+        if axial or steering or emergency:
             if self.chain_finished:
                 raise ValueError("final piece requires a confirmed stop")
             path = self.steering_path(reported_position, command_position)
             queued_distance = sum(math.dist(a, b) for a, b in zip(path, path[1:]))
             allowance = self.CHAIN_ALLOWANCE
+            if dynamic or emergency:
+                allowance = self.response_time(now)
             if len(self.steering_queue) >= self.MAX_PIECES:
                 raise InsufficientTrajectoryTime("wait for an open queue slot")
         distance = queued_distance + math.dist(approved_position, command_position)
         if distance > self.MAX_LEAD + 1e-9:
             raise InsufficientTrajectoryTime("wait for confirmed motion before extending the queue")
         required_execution_time = distance / speed + allowance
+        if dynamic or emergency:
+            if not (axial or steering or emergency):
+                raise ValueError("shared motion requires a chain")
+            if self.steering_queue and self.steering_queue[-1].end != command_position:
+                raise ValueError("disconnected command tip")
+            queued_time = sum(duration for _, _, duration in self.queued_legs(reported_position))
+            if not self.steering_queue:
+                queued_time = queued_distance / speed
+            required_execution_time = queued_time + math.dist(approved_position, command_position) / speed + allowance
         message = self.stream.move(
             command_position, approved_position, approval.course_run_number, speed, now,
             {"stamp": approval.plan_time, "observation_stamp": approval.observation_time},
             minimum_ttl=required_execution_time, steering=steering, finish=finish,
+            dynamic=dynamic, emergency=emergency,
         )
-        if axial or steering:
+        if axial or steering or emergency:
             deadline = min(now + self.stream.MAX_TTL, approval.plan_time + self.stream.PLAN_AGE,
                            approval.observation_time + self.stream.OBSERVATION_AGE)
-            self.steering_queue.append((self.stream.sequence, approved_position, deadline))
+            self.steering_queue.append(QueuedPiece(self.stream.sequence, approved_position, deadline, speed, now))
+            self.dynamic = dynamic
             self.chain_finished = finish
         self.direction = direction
         if self.first_movement_command_number is None:

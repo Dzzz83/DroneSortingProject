@@ -1,4 +1,4 @@
-"""Run one constant-speed acceptance attempt with fresh ROS and Unity processes."""
+"""Run one loaded navigation attempt with fresh ROS and Unity processes."""
 import argparse
 from datetime import datetime, timezone
 import fcntl
@@ -20,6 +20,7 @@ root = Path.cwd()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('algorithm', choices=('astar', 'heuristic', 'dstar_lite', 'ppo', 'transformer'))
 parser.add_argument('output', type=Path)
+parser.add_argument('--profile', choices=('constant', 'dynamic'), default='constant')
 parser.add_argument('--speed', type=float, required=True)
 parser.add_argument('--project', type=Path, default=Path('Unity'))
 parser.add_argument('--diagnostics', action='store_true', help='Enable live planner inspection')
@@ -77,7 +78,7 @@ hashes = {os.path.relpath(path, root): hashlib.sha256(path.read_bytes()).hexdige
           for path in sources}
 (output / 'source-hashes.json').write_text(json.dumps(hashes, indent=2))
 (output / 'configuration.json').write_text(json.dumps(dict(
-    run_id=str(args.run_id or uuid.uuid4()), algorithm=algorithm, speed=args.speed, motion_profile="constant",
+    run_id=str(args.run_id or uuid.uuid4()), algorithm=algorithm, speed=args.speed, motion_profile=args.profile,
     experiment_id=str(args.experiment or uuid.uuid4()), developer=args.developer,
     started_at=datetime.now(timezone.utc).isoformat(), scenario='TwoWarehouseDelivery',
     load='fixture-attached', occupancy_side=os.environ.get('DRONE_OCCUPANCY_SIDE', '48'),
@@ -126,10 +127,10 @@ with (output / 'ros.log').open('w') as roslog:
             'source /opt/ros/noetic/setup.bash; source "$1/devel/setup.bash"; '
             'export ROS_MASTER_URI=http://127.0.0.1:11311 ROS_IP=127.0.0.1; unset ROS_HOSTNAME; '
             'if [ "$3" = ppo ] || [ "$3" = transformer ]; then export PYTHONPATH="$4:$PYTHONPATH"; fi; '
-            'export WAREHOUSE_TRIAL="$6"; echo $$ > "$2"; exec roslaunch drone_sorting warehouse.launch algorithm:="$3" speed:="$5" dashboard:=true diagnostics:="$7"',
+            'export WAREHOUSE_TRIAL="$6"; echo $$ > "$2"; exec roslaunch drone_sorting warehouse.launch motion_profile:="$8" algorithm:="$3" speed:="$5" dashboard:=true diagnostics:="$7"',
             'bash', str(root / 'ROS1/build/linux-camera-workspace'), str(ros_pid),
             algorithm, str(root / 'ROS1/build/ppo-deps'), str(args.speed), str(output),
-            str(args.diagnostics).lower()], stdout=roslog, stderr=subprocess.STDOUT)
+            str(args.diagnostics).lower(), args.profile], stdout=roslog, stderr=subprocess.STDOUT)
         for _ in range(40):
             if ros.poll() is not None:
                 raise RuntimeError('ROS launch exited before the endpoint was ready')
