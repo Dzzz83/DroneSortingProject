@@ -2,7 +2,8 @@
 
   python Training/ppo_avoidance/clearance.py --models r9=MODEL.onnx r10=MODEL.onnx --random 330 12 --mission 331 4
 
-The gap is the smallest horizontal distance between the loaded drone and that truck while the truck moves.
+The gap is the smallest horizontal distance between the loaded drone and that truck, while the truck moves and from its
+start to the end of the flight: the drone often passes closest just after it has parked.
 """
 import argparse
 import logging
@@ -13,6 +14,9 @@ import numpy as np
 
 import compare
 import fly_course
+
+
+SUPERVISOR = ("hazard_escape_stop", "escape_clear", "unsafe_escape_queue", "no_legal_escape")
 
 
 def corners(centre, half, yaw):
@@ -33,16 +37,19 @@ def fly(job):
     name, model, condition, kind, start, goal, variation = job
     logging.disable(logging.CRITICAL)
     fly_course.install_fake_ros()
-    course, gaps = fly_course.Course(fly_course.ROOT / "Training/results/course"), [math.inf]
+    course, gaps = fly_course.Course(fly_course.ROOT / "Training/results/course"), ([math.inf], [math.inf])
     traffic = course.traffic if variation is None else fly_course.varied_traffic(course, variation)
 
     class Watched(fly_course.Mover):
         def advance(self, drone, dt):
             super().advance(drone, dt)
-            if self.spec["turn_radius"] and self.velocity.any():
+            if self.spec["turn_radius"] and self.phase and math.dist(drone[:2], self.centre[:2]) < 15.:
                 body = corners(self.centre, self.half, self.yaw)
-                gaps.append(0. if self.touches(drone) else min(
-                    separation(corners(np.array(drone) + (lo + hi) / 2, (hi - lo) / 2, 0.), body) for lo, hi in self.PARTS))
+                gap = 0. if self.touches(drone) else min(
+                    separation(corners(np.array(drone) + (lo + hi) / 2, (hi - lo) / 2, 0.), body) for lo, hi in self.PARTS)
+                gaps[0].append(gap)
+                if self.velocity.any():
+                    gaps[1].append(gap)
     original, fly_course.Mover = fly_course.Mover, Watched
     try:
         speed, profile = condition.split(":")
@@ -50,7 +57,7 @@ def fly(job):
                            {**fly_course.planner_params("ppo", model), "~motion_profile": profile}, traffic=traffic)
     finally:
         fly_course.Mover = original
-    return name, condition, kind, min(gaps), r["reasons"]["hazard_escape_stop"], bool(r["arrived"])
+    return name, condition, kind, min(gaps[0]), min(gaps[1]), any(r["reasons"][x] for x in SUPERVISOR)
 
 
 def main():
@@ -71,9 +78,10 @@ def main():
         if not met:
             print(*key, "never met the truck")
             continue
-        gaps = sorted(r[3] for r in met)
-        print(*key, f"met {len(met)}, gap median {gaps[len(gaps) // 2]:.2f} m, least {gaps[0]:.2f} m, under 1 m "
-              f"{sum(g < 1. for g in gaps)}, trips with a supervisor stop {sum(r[4] > 0 for r in met)}")
+        whole, moving = (sorted(r[i] for r in met) for i in (3, 4))
+        print(*key, f"met {len(met)}, supervisor stepped in on {sum(r[5] for r in met)};", "; ".join(
+            f"{name}: median {g[len(g) // 2]:.2f} m, least {g[0]:.2f} m, under 1 m {sum(x < 1. for x in g)}"
+            for name, g in (("whole flight", whole), ("truck moving", moving))))
 
 
 if __name__ == "__main__":
