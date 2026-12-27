@@ -4,6 +4,7 @@ import math
 import threading
 import time
 import unittest
+from drone_sorting.control.trajectory_execution import QueuedPiece
 from unittest.mock import Mock, patch
 from std_msgs.msg import String
 from test_occupancy import snapshot, occluded_snapshot
@@ -56,8 +57,8 @@ class SharedControllerChecks:
         self.node.route = (self.node.command, self.node.goal)
         sequence = self.node.execution.stream.sequence
         self.node.execution.steering_queue = [
-            (sequence - 1, (4., 4.08, 3.), 100.2),
-            (sequence, self.node.command, 100.2)]
+            QueuedPiece(sequence - 1, (4., 4.08, 3.), 100.2, 2., 100.),
+            QueuedPiece(sequence, self.node.command, 100.2, 2., 100.)]
         self.node.execution.status.update(sequence=sequence, queued_segments=2, stopped=False,
                                           position=dict(x=4., y=4., z=3.))
         self.node.publisher.reset_mock()
@@ -214,11 +215,13 @@ class SharedControllerChecks:
         self.assertEqual(self.node.update(100.), 'MOVING')
         tip = self.node.command
         self.node.publisher.reset_mock()
-        for stamp in (100.02, 100.08, 100.12, 100.19):
+        for stamp in (100.02, 100.08, 100.099):
             self.assertEqual(self.node.update(stamp), 'waiting_for_queue')
             self.assertEqual(self.node.command, tip)
         self.node.publisher.publish.assert_not_called()
+        self.assertEqual(self.node.update(100.101), 'awaiting_confirmed_stop')
         self.assertEqual(self.node.update(100.21), 'awaiting_confirmed_stop')
+        self.node.publisher.publish.assert_called_once()
         self.assertTrue(json.loads(self.node.publisher.publish.call_args.args[0].data)['stop'])
 
     def test_repeated_and_old_feedback_do_not_wake_or_authorize_extension(self):
@@ -393,6 +396,21 @@ class SharedControllerChecks:
         self.assertEqual(self.node.update(100.21), 'awaiting_confirmed_stop')
         self.assertTrue(json.loads(self.node.publisher.publish.call_args[0][0].data)['stop'])
 
+    def test_split_leaves_a_representable_last_piece_and_exact_turn(self):
+        node = self.node
+        node.speed = 2.
+        node.geometry = node.map.boxes
+        node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        corner = (4.08000064, 4., 3.)
+        node.route = (node.command, corner, (corner[0], 5., 3.))
+        node.last_plan = 100.
+        self.assertEqual(node.update(100.), 'MOVING')
+        first, last, turn = [json.loads(call.args[0].data) for call in node.publisher.publish.call_args_list[:3]]
+        self.assertEqual(first['end'], last['start'])
+        self.assertEqual(last['end'], dict(zip('xyz', corner)))
+        self.assertEqual(last['end'], turn['start'])
+        self.assertGreater(last['end']['x'] - last['start']['x'], .00001)
+
     def test_tiny_remaining_corner_is_completed_before_changing_axis(self):
         self.node.geometry = self.node.map.boxes
         self.node.planner = Mock()
@@ -565,6 +583,99 @@ class GridControllerChecks(SharedControllerChecks):
 class OccupancyControllerTests(GridControllerChecks, unittest.TestCase):
     """Use A* for checks independent of planner selection."""
     algorithm = 'astar'
+
+    def test_approach_interrupts_queue_and_restarts_escape_from_ack(self):
+        node = self.node
+        node.dynamic = True
+        node.speed = 2.
+        node.execution.status.update(shared_motion_v1=True)
+        self.assertEqual(node.update(100.), 'MOVING')
+        grid = occluded_snapshot(2, 100.01, [(Ellipsis, 1, 0), ((10, 16, 12), 2, 2)])
+        node.receive_grid(String(json.dumps(grid)))
+        self.assertEqual(node.update(100.01), 'hazard_escape_stop')
+        stop = node.execution.pending_stop_command_number
+        self.assertEqual(node.update(100.02), 'awaiting_confirmed_stop')
+        status = dict(node.execution.status, sequence=stop, stamp_ms=100030,
+                      position=dict(x=4., y=4.02, z=3.))
+        node.execution.receive_status(json.dumps(status), 100.03, session='test')
+        self.assertEqual(node.update(100.03), 'awaiting_confirmed_stop')
+        node.publisher.reset_mock()
+        self.assertEqual(node.update(100.04), 'MOVING')
+        packet = json.loads(node.publisher.publish.call_args_list[0].args[0].data)
+        self.assertEqual(packet['start'], status['position'])
+        self.assertTrue(packet['restart'] and packet['emergency'])
+        # Re-evaluate a second snapshot before resuming from a new measured altitude.
+        first_grid = node.escape_grid
+        node.receive_grid(String(json.dumps(dict(grid, sequence=3, stamp=100.045))))
+        self.assertEqual(node.update(100.045), 'waiting_for_queue')
+        self.assertIsNot(node.escape_grid, first_grid)
+        node.receive_grid(String(json.dumps(snapshot(4, stamp=100.05))))
+        self.assertEqual(node.update(100.05), 'escape_clear')
+        self.assertIsNotNone(node.execution.pending_stop_command_number)
+        status.update(sequence=node.execution.pending_stop_command_number, stamp_ms=100060,
+                      position=dict(x=4., y=4.02, z=3.2))
+        node.execution.receive_status(json.dumps(status), 100.06, session='test')
+        node.update(100.06)
+        node.publisher.reset_mock()
+        self.assertEqual(node.update(100.07), 'MOVING')
+        packet = json.loads(node.publisher.publish.call_args_list[0].args[0].data)
+        self.assertTrue(packet['restart'])
+        self.assertNotIn('emergency', packet)
+        self.assertEqual(packet['start']['y'], packet['end']['y'])
+        self.assertLess(packet['end']['z'], packet['start']['z'])
+
+    def test_safe_hover_does_not_authorize_return_into_approaching_traffic(self):
+        from test_movement_safety import scene
+        node = self.node
+        node.speed = 2.
+        node.traffic, _ = scene([((10, 19, 12), (1., 0., 0.))])
+        node.traffic_grid = node.map.current
+        self.assertFalse(node.traffic.threatened(node.command, 0., (), 1.33))
+        self.assertEqual(node.update(100.), 'predicted_crossing')
+        packets = [json.loads(call.args[0].data) for call in node.publisher.publish.call_args_list]
+        self.assertTrue(packets[-1]['stop'])
+        self.assertTrue(all(p['end']['y'] < 4.16 for p in packets[:-1]))
+        node.receive_grid(String(json.dumps(snapshot(2, stamp=100.05))))
+        status = dict(node.execution.status, sequence=packets[-1]['sequence'], stamp_ms=100050)
+        node.execution.receive_status(json.dumps(status), 100.05, session='test')
+        node.update(100.05)
+        self.assertEqual(node.update(100.06), 'MOVING')
+
+    def test_immediate_escape_conflict_holds_until_new_evidence(self):
+        node = self.node
+        node.dynamic = True
+        node.execution.status.update(shared_motion_v1=True)
+        grid = occluded_snapshot(2, 100., [(Ellipsis, 1, 0), ((13, 16, 12), 2, 2)])
+        node.receive_grid(String(json.dumps(grid)))
+        for now in (100., 100.02):
+            self.assertEqual(node.update(now), 'no_legal_escape')
+        node.publisher.publish.assert_not_called()
+        node.receive_grid(String(json.dumps(snapshot(3, stamp=100.04))))
+        self.assertEqual(node.update(100.04), 'MOVING')
+
+    def test_unsafe_escape_piece_never_enters_the_queue(self):
+        node = self.node
+        node.dynamic = True
+        node.speed = 2.
+        node.execution.status.update(shared_motion_v1=True)
+        grid = occluded_snapshot(2, 100., [(Ellipsis, 1, 0), ((12, 16, 12), 2, 2)])
+        grid['velocities'][2]['x'] = 3.
+        node.receive_grid(String(json.dumps(grid)))
+        with patch('drone_sorting.control.motion_controller.Traffic.escape',
+                   return_value=((3., 4., 3.), 2., True)):
+            self.assertEqual(node.update(100.), 'unsafe_escape_proposal')
+        node.publisher.publish.assert_not_called()
+
+    def test_threat_overrides_wait_before_planner_selection(self):
+        self.node.dynamic = True
+        self.node.execution.status.update(shared_motion_v1=True)
+        grid = occluded_snapshot(2, 100., [(Ellipsis, 1, 0), ((10, 16, 12), 2, 2)])
+        self.node.receive_grid(String(json.dumps(grid)))
+        self.node.algorithm = 'ppo'
+        self.node.hold(100., 'ppo_wait')
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        self.assertTrue(self.node._escape_mode)
+        self.assertEqual(self.node.planning_calls, 0)
 
     def test_planning_totals_count_calls_including_hold_but_not_route_reuse(self):
         self.assertEqual(self.node.planning_calls, 0)

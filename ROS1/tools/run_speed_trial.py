@@ -126,7 +126,7 @@ with (output / 'ros.log').open('w') as roslog:
             'source /opt/ros/noetic/setup.bash; source "$1/devel/setup.bash"; '
             'export ROS_MASTER_URI=http://127.0.0.1:11311 ROS_IP=127.0.0.1; unset ROS_HOSTNAME; '
             'if [ "$3" = ppo ] || [ "$3" = transformer ]; then export PYTHONPATH="$4:$PYTHONPATH"; fi; '
-            'export WAREHOUSE_TRIAL="$6"; echo $$ > "$2"; exec roslaunch drone_sorting warehouse.launch algorithm:="$3" speed:="$5" dashboard:=true diagnostics:="$7"',
+            'export WAREHOUSE_TRIAL="$6"; echo $$ > "$2"; exec roslaunch drone_sorting warehouse.launch motion_profile:=constant algorithm:="$3" speed:="$5" dashboard:=true diagnostics:="$7"',
             'bash', str(root / 'ROS1/build/linux-camera-workspace'), str(ros_pid),
             algorithm, str(root / 'ROS1/build/ppo-deps'), str(args.speed), str(output),
             str(args.diagnostics).lower()], stdout=roslog, stderr=subprocess.STDOUT)

@@ -1,4 +1,320 @@
-# PPO recovery investigation
+# Navigation investigations
+
+## Transformer stationary turn — 2026-12-27
+
+In `ROS1/build/recovery-20261227/transformer-constant-pair2/ros.log`,
+planning call 1224 failed looking up `(0.5, False)`. The planner had
+remembered a moving steering magnitude as the stationary turn direction.
+Stationary turns support only ±1. Store the sign so the heading search
+and returned action use the same increment. Moving steering is unchanged.
+
+The mirrored regression in `test_transformer.py` reproduced both invalid
+lookups before the fix. The fixed planner returned action 7 using the
+last recorded pose and heading, grid 869 and controlled policy scores in
+`ROS1/build/steering-20261227/case.py`. The failed call did not log its
+scores. Review the isolated rerun separately for physical arrival.
+
+## Recovery replay — 2026-12-27
+
+Local probes in `ROS1/build/recovery-20261227/` use the previous
+[follow-up batch](#follow-up-flights--2026-12-27) at `/batch` and the tested
+ROS package on PYTHONPATH in the Noetic image.
+
+- `replay.py` reconstructs odd-decision trail positions and repeats a
+  stationary view at 2 m/s. Constant pair 1 grid 869 scored Wait 12.81
+  above both turns (10.98 and 10.40). This remains Wait. The original
+  live scores were unavailable. Inspect sampled `turn_review.preferred`
+  and `selected` in the new run before attributing a live stall to policy.
+- Constant pair 2 grid 905 and Wait grid 5480 preferred turn 5. The
+  opposite spin was masked and its moving counterpart blocked. The first
+  reversal gate returned Wait even when other headings were available.
+  With the fallback applied before as well as after reversal, pair 2
+  continued its spin four times then proposed straight travel. The Wait
+  replay proposed straight travel immediately. Neither replay establishes
+  physical progress or a complete route.
+- In `transformer-dynamic-wait`, each of 90 unsafe queue log entries
+  matched a distinct STOP within 1 ms. All had stopped, empty feedback
+  before the next command. The initial escape moved. The following 89
+  restarts showed under 1 mm net displacement each before stopping.
+  `escape.py` uses the adjacent navigation sample for response delay and
+  occupancy identity. For 88 restarts from command 170 onward, predicted
+  intersection began at zero time. The revised search withheld all 88.
+  Restart 165 had a clear first piece in replay. New observations or
+  additional queued motion can still require a STOP.
+- The controller now checks the entire proposed escape queue before
+  issuing each piece, retaining the independent check on committed
+  motion. Verify actual separation, stop frequency, altitude recovery
+  and resumption in the new crossings. A silent queue alone is insufficient.
+
+## Follow-up flights — 2026-12-27
+
+`ROS1/build/followup-20261227/progress.log` finished at 19:06:02 UTC+7.
+All 13 grid archives decoded through EOF. The observer reported no issues,
+command or grid sequence gaps, starvation or rejection. Unity recorded no
+contact or load loss during travel, peak speed 2 m/s and empty stopped
+queues at the end. Ten arrivals reached the goal. Three flights timed out.
+
+### Transformer still stalls
+
+Both dynamic pairs arrived (185.51 and 138.28 m) without a turn intervention.
+Neither demonstrates recovery. Both constant pairs timed out near ROS
+Y=80.2–80.3 m. Inspect `ros.log` planning calls and corresponding grids.
+
+- Pair 1 selected turn 7 then move 3 at the two interventions. After call
+  763 it waited 4,980 times at the end of the run near X=25.17. The final
+  heading was −174°. Capture scores even when the filter does not intervene
+  to distinguish a raw Wait from suppression of another action.
+- Pair 2 waited 4,922 times after call 810 near X=25.45. All 2,453 logged
+  interventions selected Wait. On grid 5625 all forward moves were masked,
+  and turn 5 scored 11.94 against Wait 3.90. Reproduce the first reversal
+  gate when a turn needs several increments before a forward step clears.
+
+### Controlled crossings
+
+The safe A* run arrived without emergency motion. Queued A* acknowledged
+STOP 75 with an empty queue, escaped on 76–392, stopped and resumed at 394,
+then arrived. The Wait fixture requested Wait until simulation time 7 s.
+Emergency motion began at command 6 after stopped status 5. ROS logged
+90 unsafe_escape_queue transitions. After emergency command 344, altitude
+recovery began at 346. The drone later stalled at (28.28, 47.28, 2.8) m
+with 4,535 consecutive waits. Grid 5480 left three moves unmasked yet
+selected Wait. Investigate the repeated STOPs separately from the final
+planner stall. Approximate minimum horizontal gaps to the first forklift
+were 3.93, 2.64 and 0.50 m respectively using rounded Unity TRIAL_SAMPLE
+positions and box extents. These samples cannot prove continuous clearance.
+
+### Round 7 traffic timing
+
+All six flights arrived without emergency commands or overshoot beyond
+Y=143.5. First forklift triggers were 7.08–7.20 s early, 9.58–9.64 s at
+baseline and 10.58–10.66 s late. Constant / dynamic distances were
+125.08 / 124.96 m early, 124.71 / 123.75 m baseline and 129.50 / 129.15 m
+late. Both late routes diverged east around Y=80 and reached X=46.1 at
+Y=110 versus 43.0 at baseline. Only late constant and baseline dynamic
+logged predicted crossing holds. The large prior detour did not recur
+in this small sample.
+
+## Follow-up probes — 2026-12-27
+
+Local probes in `ROS1/build/followup-20261227/` use the Noetic image,
+the reviewed retest mounted at `/batch` and the follow-up package on
+PYTHONPATH. Preserve the original traces.
+
+- `probe.py` reconstructed the [timeout](#transformer-timeouts) trails with
+  stationary history at 2 m/s. On constant grid 836 at 138° and dynamic
+  grid 1214 at −174°, masking the preferred reverse turn produced Wait.
+  With the changed planner, constant proposed action 0. Dynamic proposed
+  stationary turn 5 and then action 0 at −150°. These are proposals on
+  frozen grids. Check live `turn_review` fields for actual inputs.
+- `executed.py` matches reported Unity speeds to commands within 300 ms,
+  then to navigation targets within 45 ms and the referenced occupancy
+  grid. It excludes the fixed bend cap and unmatched samples. Replaying
+  the issued heading with delay inferred from the visibility cap tests
+  whether the exact 2 m/s probe distance was clear between probe sizes.
+  The full intended route and queue delay were not recorded. The last
+  column below estimates possible savings on matched samples only.
+
+| Dynamic route | Moving loss (s) | Matched visibility loss (s) | Full-speed probe clear (s) |
+| --- | --- | --- | --- |
+| A* 1 / 2 | 7.09 / 6.12 | 4.53 / 3.43 | 0.33 / 0.31 |
+| D* Lite 1 / 2 | 7.38 / 8.06 | 4.27 / 4.51 | 0.36 / 0.33 |
+| Heuristic 1 / 2 | 6.75 / 9.13 | 4.13 / 6.12 | 0.26 / 0.44 |
+
+Most matched slow segments lacked full-speed visibility. The focused speed
+tests cover delay, blocked corners and restoration on clear straights.
+Keep existing limits. Before tuning, capture the planned bend sequence and
+actual latency at authorization. Compare [stationary time and distance](#warehouse-retest--2026-12-27)
+separately, especially the heuristic's extra 13.36 m in pair 2.
+
+## Warehouse retest — 2026-12-27
+
+The two pairs in `ROS1/build/movement-repair-20261227/` finished at 17:29 UTC+7.
+The [original batch](#shared-movement-trials--2026-12-27) ran once per profile.
+Pair 1 ran dynamic first, pair 2 constant first. All used occluded sensing,
+a 2 m/s ceiling and the same ROS start (34, 50, 3) m. First motion varied
+by about 0.13 s. Forklift triggers differed with the route. For example, the
+second forklift started at 32.52 s for original dynamic PPO and 28.18 and
+27.92 s on retest. Treat the differences as observations across these runs.
+
+Each arrival shows **distance (m) / travel (s) / stationary (s) / speed loss (s)**.
+Use Unity trajectory simulation time from the sample before first progress
+to first attainment of final applied distance. Sum intervals with unchanged
+distance for stationary time. Speed loss is moving time minus distance / 2.
+Exclude setup and final verification. Timeout distances are partial.
+
+| Flight | Original | Pair 1 | Pair 2 |
+| --- | --- | --- | --- |
+| astar-constant | 114.11 / 60.59 / 3.48 / 0.05 | 115.2 / 61.16 / 3.52 / 0.04 | 114.14 / 60.78 / 3.68 / 0.03 |
+| astar-dynamic | 115.11 / 79.14 / 0.55 / 21.04 | 114.73 / 66.21 / 1.75 / 7.09 | 114.54 / 65.32 / 1.93 / 6.12 |
+| dstar_lite-constant | 115.65 / 61.23 / 3.38 / 0.02 | 115.28 / 61.25 / 3.57 / 0.04 | 115.08 / 61.2 / 3.65 / 0.01 |
+| dstar_lite-dynamic | 115.43 / 79.3 / 0.17 / 21.41 | 114.95 / 66.41 / 1.55 / 7.38 | 114.81 / 66.62 / 1.16 / 8.06 |
+| heuristic-constant | 118.97 / 59.55 / 0.05 / 0.02 | 118.7 / 59.44 / 0.07 / 0.02 | 119.3 / 59.75 / 0.07 / 0.03 |
+| heuristic-dynamic | 148.02 / 88.13 / 0.07 / 14.06 | 122.56 / 68.09 / 0.07 / 6.75 | 132.66 / 75.49 / 0.03 / 9.13 |
+| ppo-constant | 125.41 / 62.81 / 0.08 / 0.02 | 124.42 / 62.3 / 0.07 / 0.02 | 124.31 / 62.27 / 0.1 / 0.01 |
+| ppo-dynamic | 276.77 / 142.52 / 1.64 / 2.49 | 124.6 / 62.49 / 0.08 / 0.11 | 124.16 / 62.2 / 0.08 / 0.04 |
+| transformer-constant | timeout at 46.82 m | timeout at 67.11 m | 119.82 / 63.87 / 3.92 / 0.03 |
+| transformer-dynamic | 137.48 / 107.02 / 31.45 / 6.83 | 151.17 / 88.87 / 3.69 / 9.59 | timeout at 97.13 m |
+
+### Physical checks and performance
+
+- All 18 arrivals stopped at ROS (34, 143.5, 2.8) m with empty queues.
+  Both timeouts also stopped with empty queues. Unity physical and course
+  traces recorded no contact or load loss from movement onward. This checks
+  loaded travel only. Maximum reported speed was 2 m/s.
+- Across loaded grids, minimum sampled distance from the combined load and
+  drone bounding box to an observed occupied voxel was about 0.251 m
+  (dynamic Transformer 1). For voxels with valid nonzero velocity it was
+  0.466 m (constant Transformer 1). These use positions interpolated at grid
+  stamps and cannot establish continuous clearance from unseen geometry.
+- No observed starvation, invalid chain or other execution rejection in
+  either pair. Seven planner proposal expiries occurred across dynamic A*
+  and D* Lite. Moving status samples had occupancy ages up to 145 ms.
+  Required traces were present, with no observed command or grid sequence
+  gaps. Observer logs reported no overflow, but final observer-issues.json
+  files were absent. ROS disconnect errors and course-invalid messages
+  followed the recorded outcomes.
+- Dynamic A* and D* Lite cut moving speed loss from about 21 s to 6–8 s,
+  mostly associated with visibility in preceding navigation samples.
+  Predicted crossing holds clustered around 18–21 s in both profiles.
+  Constant heuristic was fastest in both pairs. Its dynamic variant still
+  varied by 10.1 m between runs.
+- Round 7 PPO stayed within 124.16–124.60 m across all four flights.
+  Neither the original dynamic overshoot to Y=193.04 nor the nine escape
+  stops recurred. No retest issued emergency movement, so live escape
+  recovery remains untested.
+
+### Transformer timeouts
+
+Both failures ended about 64 m short. In the frozen ROS package,
+`mapping/transformer.py` allows one spin reversal at a spot. Intentional waits
+suspend the progress timer. The live ROS planning logs show the reversal
+fired, followed by continued waits through navigation timeout.
+
+- Constant 1 stopped near (25.67, 80.24) after 66.13 s of travel.
+  After call 960 there were 4,965 consecutive transformer_wait calls.
+  Call 973 selected action 7 over filtered Wait. Heading settled at 138°.
+- Dynamic 2 stopped near (25.27, 80.17) after 105.38 s of travel.
+  After call 1079 there were 4,594 consecutive transformer_wait calls.
+  Call 1092 selected action 5 over filtered Wait. Heading settled at −174°.
+  Earlier reversals occurred at calls 483 and 986.
+
+Using the frozen package and models in the Noetic image, sample the last
+grid before every 100th planning request starting 80 calls after the last
+non-wait. No sampled stationary threat appeared over 1.33 s. Both heading
+checks in `futile` passed for three of five moving choices on all 49 constant
+samples and zero on all 46 dynamic samples. The first sampled grid in each
+case allowed a 1 m sweep toward ROS +X. A local exit does not prove a route.
+
+Reconstructing odd-decision trail positions and repeating the final sampled
+view for 65 policy evaluations at 2 m/s reproduced filtered Wait in both.
+Constant preferred a masked turn (13.58) over Wait (4.95) and the best
+clear move (3.05). Dynamic preferred a masked turn (10.04) over Wait (8.01).
+Changing the replay input to 1.4 m/s changed both choices. Exact live
+scores after reversal and grid receipt order remain unknown. Next capture
+the post-reversal scores, mask, speed and grid sequence, then test renewed
+turn selection when a clear exit exists while preserving safe traffic waits.
+
+## Shared movement repairs — 2026-12-27
+
+Before retesting, replayed the [original flights](#shared-movement-trials--2026-12-27).
+Local probes in `ROS1/build/movement-repair-20261227/` use the original batch
+as /batch and the repaired ROS package on PYTHONPATH.
+
+- A* report 776 left 44 ms, so adding 777 left about 36 ms available
+  after transport. The old full 40 ms refill did not fit. The last 777
+  report showed 11 ms remaining at a stamp already 14 ms old. Unity starved,
+  rejected continuations 778–779 and accepted STOP 780 before restart 781.
+  Allow partial refills and reserve a controller cycle for STOP if continuity
+  becomes uncertain. The cause of the feedback gap remains unknown.
+  Transformer 1171 collapsed at float32. Check Unity distance before consuming
+  a sequence and split earlier on the same leg to preserve tiny corners.
+- `repair.py` samples every tenth command with a 210 ms latency assumption
+  and reconstructs bends from the subsequent commanded path. Extra padding
+  limited 69 samples per grid planner. After removing it, probing the route
+  instead of the initial heading increased cruise samples from 234 to 240
+  for A* and 236 to 249 for D* Lite. Relative hysteresis held one A* sample
+  and zero D* Lite samples versus 20 and 19 with the old settings.
+  These are sensitivity checks. Future commands can differ from the route
+  available at the time.
+- `returns.py` checks individual recorded pieces against preceding captures
+  with 80 ms delay. In both PPO clusters, safe escape tips were followed by
+  normal tips with predicted hits beyond the old 250 ms hold. For example,
+  near X=35.4 and X=22.1, predictions were about 0.52 and 0.77 s.
+  Some vertical corrections remained clear. Use the full 1.25 s horizon
+  for normal tips and include response delay on escape release. This replay
+  does not reconstruct all queued timing or establish live recovery.
+- `review.py` reconstructs the stalled Transformer trail. One permitted
+  change of spin on a clear heading yielded seven stationary turns then
+  Move on the fixed grid. Log scores and mask on intervention. Preserve
+  explicit Wait and reject a reversal toward a blocked exit.
+
+306 affected Noetic tests passed, Pyright clean. Isolated Unity
+`visibility-check/motion02.log` recorded WAREHOUSE_CONSTANT_MOTION_VALIDATED,
+including collapsed and representable tiny legs and interrupted mixed speeds.
+See the [warehouse retest](#warehouse-retest--2026-12-27) for live comparisons.
+
+## Shared movement trials — 2026-12-27
+
+Evidence in ignored `ROS1/build/movement-20261227/` includes the frozen ROS
+package, one occluded warehouse flight per algorithm and mode at a 2 m/s
+ceiling, and local probes `timing.py`, `replay.py` and `trail.py`. Each run
+has Unity `physical.jsonl`, ROS `events.jsonl`, `ros.log` and `grids.jsonl.gz`.
+Run the timing probe there with Python 3. Grid and policy probes need Noetic
+NumPy and ONNX Runtime with the frozen package's Python directory first on
+PYTHONPATH. Grid probes use the last capture before the planning request,
+which may differ from the last received grid. Nine arrivals, no observed
+contact or load loss. One pair cannot establish repeatability.
+
+### Travel time
+
+Compare Unity elapsed time between first and last movement against distance
+divided by 2 m/s. Attribute moving time above this minimum approximately by
+the preceding navigation status. Sampled reasons can lag the executed piece.
+
+- Dynamic A* and D* Lite spent about 22 extra seconds each on their own
+  paths. About 14 s each coincided with the clearance cap. In
+  `movement_safety.normal_speed`, a failed extra 15 cm horizontal padding
+  check caps speed at 1 m/s even on straight legs. The visibility probe also
+  extends beyond the waypoint along the incoming heading. Check upcoming
+  route segments at bends before retuning. Preserve the full loaded sweep.
+- Dynamic heuristic added 29 m (about 14.5 s at full speed) and lost
+  another 14 s to reduced speed, mainly visibility and hysteresis.
+- Dynamic Round 7 added 151.36 m, accounting for 75.68 of the 79.71 extra
+  seconds. It spent about 136 s at 2 m/s. Nine escape stops clustered at
+  51.7–52.9 and 59.1–60.6 simulation seconds near ROS Y=126.7. The
+  supervisor repeatedly released control and re-entered escape. Check
+  whether the next normal proposal returns to the predicted hazard.
+  The later detour was normal steering. Near X=20 the drone continued to
+  Y=193.04 before returning toward the goal (34, 143.5). At 81–90 s several
+  sampled grids allowed 4 m toward the goal while PPO kept heading away.
+  This does not prove a complete shortcut. Compare matched starts and
+  mover phases to isolate what led PPO into that aisle.
+
+### Two distinct queue failures
+
+- Dynamic A* had an 80 ms gap between feedback receipts while the TTL
+  budget prevented refill. Unity drained 777 before applying 778, then
+  rejected continuations without a restart. STOP 780 recovered. Replay
+  delayed feedback against the refill budget. The source of the gap is unknown.
+- Dynamic Transformer command 1171 was only 0.64 micrometres long.
+  Its endpoints become identical in float32. ROS allows lengths above
+  1e-9 m while Unity rejects lengths below 1e-6 m. Command 1172 then
+  reported invalid_chain. STOP 1173 recovered. Test representable endpoint
+  progress before serialization, preserving exact joins and corners.
+
+### Fixed Transformer wait
+
+After call 365 the planner returned 5,325 consecutive waits until mission
+timeout. In 53 sampled grids all five immediate 0.25 m headings were clear
+and no stationary collision was predicted. The first turn after moving set
+negative spin. After one second `TransformerPlanner.futile` suppressed
+opposite turn-in-place actions. A stationary replay using reconstructed
+odd-decision trail positions and the grid near call 401 scored opposite
+turn 4.97, plain Wait 0.97 and best Move 0.83. The mask left Wait first.
+With blank trail or a 1.4 m/s input, Move won. This reproduces a mechanism,
+not the exact live logits. The stall clock excludes intentional waits.
+Log raw and masked scores on recurrence and test reconsidering a clear
+alternative without imposing a deadline on safe traffic waits.
 
 ## Experiment 0 — raw learning traces, 2026-12-23
 

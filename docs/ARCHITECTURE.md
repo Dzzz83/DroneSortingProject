@@ -63,8 +63,12 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
 - Loaded movement: `control/motion_controller.py`, `trajectory_execution.py`
   and Unity `ROS/DroneCommandSubscriber.cs`. Full swept-volume clearance includes
   queued bends and the load's exposed-face margin. Unknown space blocks travel.
-  Preserve command expiry, bounded lead/queue, constant-chain capability and
-  matching empty-queue STOP before measured restart or vertical transitions.
+  `control/movement_safety.py` selects normal speed and predicts threats to
+  queued motion and waits from current voxel velocities. Unity advertises
+  `shared_motion_v1` for variable speed and a separate emergency 3D chain.
+  Normal steering stays horizontal. Preserve expiry, per-piece timing,
+  bounded lead and matching empty-queue STOP before restarting from measured
+  pose or switching chain type. See [shared movement](../README.md#shared-movement).
 - Package/camera: `Packages/PackageHandling.cs`, `DeliveryPackage.cs`,
   `ROS/PackageActionBridge.cs` and ROS `perception/`. RGB, optical-axis metric
   depth, calibration and capture pose must match; invalid depth remains NaN.
@@ -103,7 +107,7 @@ The native dashboard binds to loopback. Compose explicitly sets
 validates dependencies, the PPO model and configuration without starting a mission.
 
 - [README](../README.md): supported setup, launch, operating limits and checks.
-- [PLAN](PLAN.md): shared sensing and PPO direction page; [PLAN_A](PLAN_A.md): recovery work and gates.
+- [PLAN](PLAN.md): shared dynamic speed and emergency avoidance; [PLAN_A](PLAN_A.md): recovery work and gates.
 - `ROS1/tests/`, `Unity/Assets/Editor/` and `Training/ppo_avoidance/`: protocol,
   mapping, planner, physical verification and training checks.
 - [Published i9 evidence](../artifacts/ppo/i9-control-0-20261223/README.md):

@@ -112,7 +112,10 @@ class TrafficPpoPlanner(PpoPlanner):
             static = free_travel(without_movers(clearance, current, self.map.settings, self.envelope),
                                  start, self.heading, TRAVEL_RANGE)
         # The snapshot is this old by the time the drone reaches `start`, the tip of its queue.
-        lag = max(0., self.evidence_age) + math.dist(start, physical) / self.speed
+        queued = self.queue_seconds
+        if queued is None:
+            queued = math.dist(start, physical) / self.speed
+        lag = max(0., self.evidence_age) + queued
         ahead = predictions(movers, static, start, self.heading, self.speed, lag)
         self.last_inputs = travel, trail
         base = observation(travel, bearing, distance, self.speed, self.last_turn, SPEEDS, TRAVEL_RANGE)

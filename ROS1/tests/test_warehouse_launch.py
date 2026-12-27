@@ -31,9 +31,11 @@ class WarehouseLaunchTests(unittest.TestCase):
 
     def test_algorithm_argument_selects_one_controller_with_shared_speed(self):
         for algorithm in ('astar', 'heuristic', 'dstar_lite', 'ppo', 'transformer'):
+            defaults = self.resolve(['algorithm:=' + algorithm])
+            self.assertEqual(defaults.params['/motion_controller/speed'].value, 2.)
             result = self.resolve(['algorithm:=' + algorithm, 'speed:=1.8'])
             self.assertEqual(result.params['/motion_controller/algorithm'].value, algorithm)
-            self.assertEqual(result.params['/motion_controller/motion_profile'].value, 'constant')
+            self.assertEqual(result.params['/motion_controller/motion_profile'].value, 'dynamic')
             if algorithm == 'ppo':
                 model = Path(result.params['/motion_controller/ppo/model'].value)
                 self.assertTrue(model.is_file())
@@ -41,7 +43,7 @@ class WarehouseLaunchTests(unittest.TestCase):
             self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])
 
     def test_ppo_defaults_to_traffic_model_and_supported_speed(self):
-        result = self.resolve(['algorithm:=ppo'])
+        result = self.resolve(['algorithm:=ppo', 'motion_profile:=constant'])
         self.assertEqual(result.params['/motion_controller/ppo_contract'].value, 'traffic_v1')
         self.assertEqual(result.params['/motion_controller/speed'].value, 1.6)
         model = Path(result.params['/motion_controller/ppo/model'].value)
@@ -49,7 +51,7 @@ class WarehouseLaunchTests(unittest.TestCase):
         self.assertTrue(model.is_file())
 
     def test_transformer_uses_both_networks_and_supported_speed(self):
-        result = self.resolve(['algorithm:=transformer'])
+        result = self.resolve(['algorithm:=transformer', 'motion_profile:=constant'])
         self.assertEqual(result.params['/motion_controller/speed'].value, 1.4)
         model = result.params['/motion_controller/transformer/model'].value
         for part in ('_step.onnx', '_head.onnx'):

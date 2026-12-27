@@ -11,10 +11,21 @@ no net arrival gain on six selected trips. Keep local goals experimental.
 Use the 1 m handoff as a comparison point and check whether PPO follows
 the next leg after clearing a corner.
 
-The design decision remains open. Compare direct-goal recovery with PPO
-trained for successive local targets before drawing conclusions about
-either approach. Keep the critic correction separate so its effect can
-be measured independently.
+## Agreed direction after [shared movement](PLAN.md)
+
+Keep PPO horizontal. A dedicated selector knows the destination and gives
+PPO one directly visible target with a clear loaded sweep. Start with
+free cells 1.5–4 m away and a 1 m intermediate handoff. Preserve the final
+arrival tolerance. Score progress, clearance, exploration, revisits and
+steering. In recovery, favor unexplored alternatives and allow detours.
+
+Keep the target stable through safe waits. Reconsider it on handoff, lost
+reachability, persistent blockage, failed progress or a clear final approach.
+Signal target changes to PPO, reset goal progress and retain motion history.
+Keep the shared speed default until learned speed selection is evaluated.
+
+Compare against direct-goal recovery with matched parent, budget and starts.
+Measure the opt-in critic correction separately.
 
 ## Proposed evaluation for the next training design
 
