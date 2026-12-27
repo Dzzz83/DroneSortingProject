@@ -1,7 +1,8 @@
 # PPO Round 9: the traffic and map of 2026-12-27
 
-**Result:** offline, Round 9 beats Rounds 7 and 8 on the current course. It has not been flown live and is not
-installed; `ROS1/package/models/ppo_traffic.onnx` is still Round 7, which the paired benchmark needs unchanged.
+**Result:** Round 9 beats Rounds 7 and 8 offline on the current course and flew the live mission 5 times out of 5 at
+2.0 m/s. It is not installed; `ROS1/package/models/ppo_traffic.onnx` is still Round 7, which the paired benchmark needs
+unchanged.
 
 ## What changed
 
@@ -19,7 +20,8 @@ With the traffic rules of the team's live Round 7 flights, four offline constant
 therefore come from today's traffic: with it, two of the same four starts left the map. In one traced flight the
 worker's new timing alone was enough to cause that.
 
-A flight that leaves the exported map counts as not arrived. Live, one such flight came back, after 143 s.
+A flight that leaves the exported map counts as not arrived. Live, both known flights of that kind came back, after 143 s
+and 195 s (below). So Round 7's and 8's low arrival counts partly mean very long detours, not flights that never arrive.
 
 ## Training
 
@@ -44,13 +46,35 @@ Seeds 310 and 311, flown once, not used for any choice. Arrived, then hit:
 
 Totals of 152: Round 7 12 arrived, 19 hit; Round 8 42 and 12; Round 9 105 and 12.
 
+## Live flights (2026-12-28)
+
+`live_trial.sh`'s steps with a separate image, `drone-sorting-ros:round9` (this branch's ROS code and both models),
+`ppo_model:=.../ppo_traffic_round9.onnx`, occluded sensing, Unity without a window. No flight had a contact or lost its load.
+
+| Flight | Result | Seconds | Metres | Closest to second truck |
+|---|---|---|---|---|
+| Round 9 dynamic 1 | arrived | 80.6 | 159 | 1.0 m |
+| Round 9 dynamic 2 | arrived | 112.6 | 222 | 0.8 m |
+| Round 9 dynamic 3 | arrived | 84.4 | 166 | 1.1 m |
+| Round 9 constant 1 | arrived | 80.4 | 159 | 0.7 m |
+| Round 9 constant 2 | arrived | 84.6 | 168 | 0.8 m |
+| Round 7 dynamic (control) | arrived | 194.5 | 381 | 1.0 m |
+
+- The simulator predicted 71-85 s and 140-167 m for Round 9; four of five flights fit. Dynamic 2 first took the aisle
+  at X=20 and came back.
+- Round 7 took that same aisle and went on to Y=200 before returning. The simulator had stopped such flights there.
+- In all five Round 9 flights the safety supervisor stopped the drone beside the second truck near (43.5, 115) and
+  moved it away for about half a second. The policy alone would have come closer than the supervisor allows.
+- Distances come from replaying the truck against the recorded path; its start times match Unity's log.
+
 ## Limits
 
 - Slow flight is not solved. At 1.2 m/s the second truck hits it on 11 of 30 random trips, and the 1.4 m/s mission
   fails 8 of 8, stuck near (45, 115) where that truck passes.
 - It trained on this same map, so these numbers say little about another warehouse.
 - Mission trips differ only by up to 0.4 m in start position, so eight of them are close to one flight.
-- The simulator leaves out Unity rendering and ROS timing. Fly the live scene before using the model.
+- Live flights cover only the mission at 2.0 m/s, five from one start. Slower speeds were not flown live.
+- Its route is long: 159-222 m, against 114-115 m for A* in DEBUG.md's earlier traffic.
 
 ## Reproduce
 
