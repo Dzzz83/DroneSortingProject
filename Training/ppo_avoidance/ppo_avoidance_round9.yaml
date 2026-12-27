@@ -1,7 +1,7 @@
 # Round 9: the warehouse's traffic of 2026-12-27 (TrafficScenario) - early arrivals, a fixed first pace corrected
 # once, starts set off by a detour near the lane. Same network and inputs as Rounds 7 and 8.
 # Half the arenas fly the real course (MissionLayout; run CourseVoxelDump.Run in Unity first).
-#   PPO_MISSION_ARENAS=18 CUDA_VISIBLE_DEVICES=-1 bash Training/ppo_avoidance/headless.sh train avoid_ppo_09 Training/ppo_avoidance/ppo_avoidance_round9.yaml \
+#   PPO_MISSION_ARENAS=18 CUDA_VISIBLE_DEVICES=-1 bash Training/ppo_avoidance/headless.sh train avoid_ppo_09c Training/ppo_avoidance/ppo_avoidance_round9.yaml \
 #     --initialize-from avoid_ppo_08_5M --torch-device cpu
 behaviors:
   TrafficAvoidance:

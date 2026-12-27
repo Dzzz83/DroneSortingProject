@@ -67,7 +67,8 @@ namespace DroneSorting.PPO
         {
             var box = new GameObject("Mission box").AddComponent<BoxCollider>();
             box.transform.position = ToArena(new Vector3(r.center.x, (map.bottom + map.top) * 0.5f, r.center.y));
-            box.size = new Vector3(r.width, map.top - map.bottom, r.height);
+            // These edges and the rounded safety box both lie on cell edges, and PhysX may call touching faces an overlap.
+            box.size = new Vector3(r.width - 0.02f, map.top - map.bottom - 0.02f, r.height - 0.02f);
         }
 
         /// <summary>Half the trips start in Warehouse A, the rest in the yard, where recovering has to be learned.</summary>

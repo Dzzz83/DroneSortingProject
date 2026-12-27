@@ -26,6 +26,7 @@ namespace DroneSorting.PPO
         public float blockedPenalty = 0.02f;
         public float contactPenalty = 4f;
         public float startHeadingNoise = 90f;
+        private const int PinnedLimit = 250; // 5 s, which costs about as much as a contact
         private const int RestartSteps = 4; // 80 ms: STOP, acknowledgement, restart
 
         private readonly TrafficSensing sensing = new TrafficSensing();
@@ -34,7 +35,7 @@ namespace DroneSorting.PPO
         private readonly float[] remembered = new float[TrailMemory.Size];
         private Vector3 heading = Vector3.forward;
         private float speed, previousRemaining, lastTurn, stale, lag;
-        private int blockedSteps, restart;
+        private int blockedSteps, restart, pinned;
         private bool hasDecided; // hold still until the first decision, for repeatable evaluation
 
         public override void OnEpisodeBegin()
@@ -51,7 +52,7 @@ namespace DroneSorting.PPO
             lag = stale + Random.Range(-0.05f, 0.05f);
             previousRemaining = course.RemainingDistance(start);
             lastTurn = 0f;
-            blockedSteps = restart = 0;
+            blockedSteps = restart = pinned = 0;
             memory.Clear();
             hasDecided = false;
         }
@@ -89,7 +90,9 @@ namespace DroneSorting.PPO
             Vector3 from = transform.position, next = from + heading * speed * dt;
             course.Vehicles.Advance(from, dt);
             // ROS approves the sweep from where the drone is, so an intruder pins it in place.
-            bool refused = course.Vehicles.Blocked(from) || course.Vehicles.Blocked(next) || SafetyBox.Blocked(next);
+            bool intruder = course.Vehicles.Blocked(from);
+            pinned = intruder ? pinned + 1 : 0;
+            bool refused = intruder || course.Vehicles.Blocked(next) || SafetyBox.Blocked(next);
             if (refused) restart = RestartSteps;
             bool moved = !refused && restart-- <= 0;
             if (moved) transform.position = next;
@@ -112,6 +115,15 @@ namespace DroneSorting.PPO
                 float remaining = course.RemainingDistance(next);
                 AddReward(progressRewardScale * (previousRemaining - remaining));
                 previousRemaining = remaining;
+            }
+
+            // A vehicle that parks inside the margin never leaves, and minutes of refusals would drown every other reward.
+            if (pinned >= PinnedLimit)
+            {
+                Academy.Instance.StatsRecorder.Add("Avoidance/PinnedTrips", 1f, StatAggregationMethod.Sum);
+                course.RecordOutcome(AvoidanceOutcome.Timeout, blockedSteps);
+                EndEpisode();
+                return;
             }
 
             Vector3 toGoal = course.GoalPosition - next;
