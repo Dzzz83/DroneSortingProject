@@ -120982,7 +120982,7 @@ MonoBehaviour:
   turnRadius: 0
   prediction:
     leadSeconds: 8
-    advanceSeconds: 1.5
+    advanceSeconds: 0.5
     approach:
     - {x: 30, y: 80.5}
     - {x: 49.3, y: 80.5}
@@ -185659,6 +185659,7 @@ MonoBehaviour:
   exitDistance: 4
   prediction:
     leadSeconds: 7.5
+    advanceSeconds: 0.5
     approach:
     - {x: 41.5, y: 120}
     - {x: 39.5, y: 126}
@@ -471482,11 +471483,14 @@ MonoBehaviour:
   course: {fileID: 2042285843}
   views: {fileID: 586854899}
   travel: {x: 12.5, y: 0, z: -4}
-  forkliftSpeed: 2
+  forkliftSpeed: 2.7
+  recheckSeconds: 3
   turnRadius: 4
   prediction:
-    leadSeconds: 10
-    advanceSeconds: 1.5
+    leadSeconds: 5.5
+    initialSpeed: 2
+    fallbackSeconds: 10
+    advanceSeconds: 0.5
     fallbackRadius: 6
     approach:
     - {x: 49.3, y: 90}

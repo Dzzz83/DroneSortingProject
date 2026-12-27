@@ -134,10 +134,13 @@ public static class ExtendedYardSetup
             second.course = course; second.views = views;
             second.mode = DynamicForklift.TrafficMode.Approach;
             second.travel = SecondTravel;
-            second.forkliftSpeed = 2f;
+            second.forkliftSpeed = 2.7f;
+            second.recheckSeconds = 3f;
             second.turnRadius = 4f;
-            second.prediction.leadSeconds = 10f;
-            second.prediction.advanceSeconds = 1.5f;
+            second.prediction.leadSeconds = 5.5f;
+            second.prediction.initialSpeed = 2f;
+            second.prediction.fallbackSeconds = 10f;
+            second.prediction.advanceSeconds = .5f;
             second.prediction.fallbackRadius = 6f;
             second.prediction.approach = new[] {
                 new Vector2(49.3f, 90), new Vector2(46.3f, 96.5f), new Vector2(48, 96.5f),
@@ -190,7 +193,7 @@ public static class ExtendedYardSetup
             "separate velocity providers and visual proxies");
         Require(first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && first.stopAtEnd &&
             second.travel == SecondTravel && second.stopAtEnd && Near(first.forkliftSpeed,2.5f) &&
-            Near(second.forkliftSpeed,2f) && Near(second.turnRadius,4f) &&
+            Near(second.forkliftSpeed,2.7f) && Near(second.turnRadius,4f) &&
             Vector3.Distance(second.collisionBox.bounds.center, SecondStart) < .03f &&
             second.collisionBox.enabled && !second.collisionBox.isTrigger && !second.gameObject.isStatic,
             "longitudinal movement settings and start");

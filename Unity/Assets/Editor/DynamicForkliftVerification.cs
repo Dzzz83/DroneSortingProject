@@ -29,7 +29,7 @@ public static class DynamicForkliftVerification
         Require(traffic.gameObject == traffic.collisionBox.gameObject &&
             !traffic.transform.IsChildOf(traffic.visual), "velocity provider belongs to collision object");
         Require(traffic.travel == new Vector3(4f, 0f, 0f) && traffic.forkliftSpeed == 2.5f &&
-            traffic.stopAtEnd && traffic.prediction.advanceSeconds == 1.5f, "saved crossing settings");
+            traffic.stopAtEnd && traffic.prediction.advanceSeconds == .5f, "saved crossing settings");
         Require(!traffic.collisionBox.isTrigger && !traffic.gameObject.isStatic,
             "moving solid collider is not static");
         string original = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
@@ -200,7 +200,8 @@ public static class DynamicForkliftVerification
         var stepB = Callback(second, "FixedUpdate");
         var stepW = Callback(walker, "FixedUpdate");
         var home = walker.transform.position;
-        Require(second.prediction.leadSeconds == 10f && second.prediction.advanceSeconds == 1.5f && second.forkliftSpeed == 2f &&
+        Require(second.prediction.leadSeconds == 5.5f && second.prediction.advanceSeconds == .5f &&
+            second.recheckSeconds == 3f && second.forkliftSpeed == 2.7f &&
             first.prediction.fallbackRadius == 0f, "Forklift2 timing and isolated fallback");
         drone.position = new Vector3(48, 3, 116);
         stepB();
@@ -218,7 +219,7 @@ public static class DynamicForkliftVerification
         Require(float.IsPositiveInfinity(second.EstimatedArrival) && second.Velocity.z < 0f &&
             Mathf.Abs(second.Velocity.magnitude - second.Length / 10f) < .01f, "Forklift2 lateral fallback speed");
         second.ResetTraffic();
-        checks.Add("Forklift2 proximity fallback and ten-second timing");
+        checks.Add("Forklift2 proximity fallback retains ten-second pace");
         drone.position = new Vector3(36, 3, walker.flag.position.z + .2f);
         stepW();
         drone.position += Vector3.left * .03f;
@@ -248,11 +249,11 @@ public static class DynamicForkliftVerification
                 drone.position += Vector3.forward * Time.fixedDeltaTime;
                 stepA();
             }
-            Require(Mathf.Abs(first.EstimatedArrival - 9.5f) < .04f &&
+            Require(Mathf.Abs(first.EstimatedArrival - 8.5f) < .04f &&
                 first.Velocity.x * (x - 43f) > 0f, "bidirectional launch");
             drone.position = new Vector3(86f - x, 3, 80);
             Step(stepA, Mathf.RoundToInt(8f / Time.fixedDeltaTime) - 1);
-            Require(Mathf.Abs(first.collisionBox.bounds.center.x - x) < .1f, "crosses 1.5 seconds early");
+            Require(Mathf.Abs(first.collisionBox.bounds.center.x - x) < .1f, "crosses 0.5 seconds early");
             Step(stepA, Mathf.CeilToInt(12f / Time.fixedDeltaTime));
             float endX = x < 43f ? 29f : 47f;
             Require(Mathf.Abs(first.collisionBox.bounds.center.x - endX) < .01f &&
@@ -260,17 +261,22 @@ public static class DynamicForkliftVerification
         }
         checks.Add("early forward and reverse passes park until reset");
         second.ResetTraffic();
-        drone.position = new Vector3(41.5f, 3, 107);
+        drone.position = new Vector3(40f, 3, 112);
         stepB();
         for (int i = 0; i < 150 && second.Velocity == Vector3.zero; ++i)
         {
             drone.position += Vector3.forward * Time.fixedDeltaTime;
             stepB();
         }
-        Require(Mathf.Abs(second.EstimatedArrival - 11.5f) < .04f, "early turning launch");
-        Step(stepB, Mathf.RoundToInt(10f / Time.fixedDeltaTime) - 1);
-        Require(Mathf.Abs(second.collisionBox.bounds.center.x - 41.5f) < .1f,
-            "turning forklift crosses 1.5 seconds early");
+        Require(Mathf.Abs(second.EstimatedArrival - 6f) < .04f, "early turning launch");
+        Require(Mathf.Abs(second.Velocity.magnitude - 2f) < .001f, "fixed turning launch speed");
+        for (int i = 1; i < Mathf.RoundToInt(5.5f / Time.fixedDeltaTime); ++i)
+        {
+            drone.position += Vector3.forward * Time.fixedDeltaTime;
+            stepB();
+        }
+        Require(Mathf.Abs(second.collisionBox.bounds.center.x - 40f) < .1f,
+            "turning forklift crosses 0.5 seconds early");
         checks.Add("early turning pass");
         // Preserve the original forklift forced-contact control with simultaneous arrivals.
         first.prediction.advanceSeconds = second.prediction.advanceSeconds = 0f;
@@ -304,12 +310,16 @@ public static class DynamicForkliftVerification
             }
             string result = $"Fixed replay {speed} m/s first={a} second={b} flag={w}";
             Debug.Log(result);
-            Require(a && b && !w && walker.transform.position.x < 29f, result);
+            // A replay without avoidance may touch the flag at this shorter lead.
+            Require(a && b && walker.transform.position.x < home.x, result);
             foreach (var prediction in new[] {first.prediction, second.prediction, walker.prediction})
             {
                 // At 3 m/s the first crossing is already less than eight seconds away.
                 // Two position samples are needed to measure approach velocity.
                 float expected = prediction.leadSeconds;
+                if (prediction == walker.prediction)
+                    expected = (home.x + walker.flag.position.x - walker.transform.position.x
+                        - prediction.CrossingX) / walker.walkingSpeed + .5f;
                 if (prediction == first.prediction)
                 {
                     float distance = Vector3.Distance(path[0], path[1]) + first.collisionBox.bounds.center.z - path[1].z;

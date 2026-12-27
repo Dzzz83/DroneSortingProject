@@ -17,6 +17,8 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
     [Min(0)] public float reverseRange;
     bool reversing;
     float driveSpeed;
+    [Min(.1f)] public float recheckSeconds = 4f;
+    CrossingPrediction recheck;
     public CrossingPrediction prediction = new CrossingPrediction();
     [Min(0f)] public float holdSeconds = 5f;
     // Longitudinal traffic can park at the far end until course reset.
@@ -59,6 +61,7 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
 
     public void ResetTraffic()
     {
+        recheck = null;
         reversing = false;
         approached = false;
         phase = 0; progress = hold = angularSpeed = 0f;
@@ -74,6 +77,27 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
         Physics.SyncTransforms();
     }
 
+    bool SampleApproach(CrossingPrediction estimate, float dt) =>
+        estimate.Due(views.drone, dt, boxStart, boxStart.x + travel.x, boxStart.z - turnRadius,
+            forkliftSpeed, turnRadius, collisionBox.bounds.extents.x,
+            turnRadius == 0f && travel.x > 0f ? reverseRange : 0f);
+
+    void AdjustSpeed(float dt)
+    {
+        if (!SampleApproach(recheck, dt) || recheck.Eta > recheckSeconds) return;
+        var estimate = recheck;
+        recheck = null;
+        // Stay on the committed path, including the remaining part of the turn.
+        float direction = reversing ? -1f : Mathf.Sign(travel.x);
+        float straight = direction * (estimate.CrossingX - (boxStart.x + turnRadius));
+        float remaining = Arc + straight - progress;
+        float seconds = estimate.Eta - prediction.advanceSeconds;
+        if (straight < 0f || remaining <= 0f || seconds <= 0f) return;
+        float previousSpeed = driveSpeed;
+        driveSpeed = Mathf.Clamp(remaining / seconds, .1f, forkliftSpeed);
+        Debug.Log($"FORKLIFT_RECHECK eta={estimate.Eta:F2} x={estimate.CrossingX:F2} speed={previousSpeed:F2}->{driveSpeed:F2} obstacle={name}", this);
+    }
+
     void FixedUpdate()
     {
         Velocity = Vector3.zero;
@@ -86,10 +110,7 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
         if (phase == 0)
         {
             Transform drone = views.drone;
-            float z = boxStart.z - turnRadius;
-            bool due = prediction.Due(drone, dt, boxStart, boxStart.x + travel.x, z,
-                forkliftSpeed, turnRadius, collisionBox.bounds.extents.x,
-                turnRadius == 0f && travel.x > 0f ? reverseRange : 0f);
+            bool due = SampleApproach(prediction, dt);
             if (mode == TrafficMode.AfterPass)
             {
                 if (!drone || !drone.gameObject.activeInHierarchy || prediction.Speed == 0f)
@@ -101,9 +122,12 @@ public sealed class DynamicForklift : MonoBehaviour, IObstacleVelocity
             reversing = mode == TrafficMode.Approach && reverseRange > 0f && turnRadius == 0f &&
                         travel.x > 0f && prediction.CrossingX < boxStart.x;
             driveSpeed = mode == TrafficMode.Approach ? prediction.LaunchSpeed : forkliftSpeed;
+            if (mode == TrafficMode.Approach && EstimatedArrival > recheckSeconds)
+                recheck = prediction.ContinueTracking();
             phase = 1;
             Debug.Log($"FORKLIFT_START t={Time.time:F2} eta={EstimatedArrival:F2} x={prediction.CrossingX:F2} obstacle={name}", this);
         }
+        else if (phase == 1 && recheck != null) AdjustSpeed(dt);
         float old = progress;
         if (phase == 1)
         {

@@ -76,7 +76,7 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
         if (!crossing)
         {
             crossing = prediction.Due(drone, dt, flag.position, endX + flag.position.x - start.x,
-                                      flag.position.z, walkingSpeed);
+                                      flag.position.z, walkingSpeed, fixedSpeed: true);
             if (!crossing)
             {
                 // A detour can point outside the predicted crossing even near the door.

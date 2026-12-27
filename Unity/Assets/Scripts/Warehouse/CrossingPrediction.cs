@@ -8,7 +8,11 @@ public sealed class CrossingPrediction
     [Min(.1f)] public float leadSeconds = 6f;
     [Tooltip("Start this many seconds before the normal approach window, keeping the nominal crossing pace.")]
     [Min(0f)] public float advanceSeconds;
+    [Tooltip("Fixed starting speed for predicted crossings. Zero calculates speed at launch.")]
+    [Min(0f)] public float initialSpeed;
     [Min(0f)] public float fallbackRadius;
+    [Tooltip("Travel time for proximity-only launches. Zero uses leadSeconds.")]
+    [Min(0f)] public float fallbackSeconds;
     public float LaunchSpeed { get; private set; }
     public Vector2[] approach = System.Array.Empty<Vector2>();
     public float Eta { get; private set; } = float.PositiveInfinity;
@@ -20,6 +24,10 @@ public sealed class CrossingPrediction
     Vector2 previous, velocity;
     float elapsed;
 
+    // Continue sampling with the same velocity history while preserving the launch
+    // estimate for replay diagnostics. The approach points are read-only during a run.
+    public CrossingPrediction ContinueTracking() => (CrossingPrediction)MemberwiseClone();
+
     public void Reset()
     {
         tracked = null;
@@ -30,7 +38,7 @@ public sealed class CrossingPrediction
     }
 
     public bool Due(Transform drone, float dt, Vector3 start, float endX, float z,
-                    float speed, float radius = 0f, float halfWidth = 0f, float reverseRange = 0f)
+                    float speed, float radius = 0f, float halfWidth = 0f, float reverseRange = 0f, bool fixedSpeed = false)
     {
         Eta = float.PositiveInfinity;
         if (!drone || !drone.gameObject.activeInHierarchy) { Reset(); return false; }
@@ -91,14 +99,19 @@ public sealed class CrossingPrediction
             Vector2 gap = new Vector2(CrossingX, z) - p;
             if (gap.sqrMagnitude > fallbackRadius * fallbackRadius ||
                 Vector2.Dot(gap, step) <= 0f) return false;
-            LaunchSpeed = Mathf.Clamp((radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX)) / leadSeconds, .1f, speed);
+            float duration = fallbackSeconds > 0f ? fallbackSeconds : leadSeconds;
+            LaunchSpeed = Mathf.Clamp((radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX)) / duration, .1f, speed);
             return true;
         }
         Eta = distance / Speed;
         float path = radius * Mathf.PI * .5f + Mathf.Abs(CrossingX - beginX);
-        if (Eta > leadSeconds + advanceSeconds) return false;
+        // A fixed-speed walker waits until the remaining travel time matches the approach.
+        float travelSeconds = fixedSpeed ? path / speed : leadSeconds;
+        if (Eta > travelSeconds + advanceSeconds) return false;
         // Commit once. A late prediction must never cause an unbounded sprint.
-        LaunchSpeed = Mathf.Clamp(path / Mathf.Max(.01f, Eta - advanceSeconds), .1f, speed);
+        if (fixedSpeed) LaunchSpeed = speed;
+        else if (initialSpeed > 0f) LaunchSpeed = Mathf.Min(initialSpeed, speed);
+        else LaunchSpeed = Mathf.Clamp(path / Mathf.Max(.01f, Eta - advanceSeconds), .1f, speed);
         return true;
     }
 }
