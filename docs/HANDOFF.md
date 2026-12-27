@@ -1,18 +1,13 @@
-# Handoff — milestone3
+# Handoff — exp/PPO
 
 ## Current state
 
-Stay on `milestone3`. The code baseline is `d37b80f`, also at
-`origin/milestone3` when this handoff was written. [PR #22](https://github.com/Dzzz83/DroneSortingProject/pull/22)
-is merged. Only `main` and `milestone3` remain locally and on GitHub.
-The user will provide the next task. No merge, training run or deployment
-is pending.
-
-**Preserve the detached worktree** at
-`/home/dzzz83/.codex/worktrees/two-warehouse-ros-fixes/DroneSortingProject`.
-It remains at `f52945c` after deletion of the merged `fix/unity_scene` branch.
-It contains modified and untracked files. Do not remove it or mix its
-changes into the active checkout.
+Stay on `exp/PPO`, fast-forwarded to `origin/milestone3` at `512982f`.
+Use [ARCHITECTURE](ARCHITECTURE.md) for the project map. The original
+seven local documentation edits are backed up in stash `a945a7f`.
+Preserve the reconciled notes. The user will provide the next task.
+If the detached `two-warehouse-ros-fixes` worktree is present on another
+installation, preserve its local changes separately.
 
 ## Navigation
 
@@ -26,7 +21,12 @@ rejected. [PPO Directions](PLAN.md) is display-only and unavailable for
 the transformer.
 
 The [PPO recovery plan](PLAN_A.md) is separate. Preserve shared Move/Wait,
-existing training runs and source snapshots. Stages 3–6 remain blocked
+existing training runs and source snapshots. The [control review](DEBUG.md)
+supports testing the critic correction next. Experiment A has not started
+and requires explicit training authorization. Do not repeat Experiment 0,
+resume preserved runs or open holdouts. Follow the
+[comparison instructions](PLAN_A.md#recovery-control-entry-points)
+if authorized. Stages 3–6 remain blocked
 pending recovery review.
 
 ## Evidence and limits

@@ -6,11 +6,9 @@ that question if needed. Stop early when the evidence is sufficient.
 **Stages 3–6 remain blocked until the recovery review passes.** A passing
 success rate alone cannot unlock them.
 
-The user authorized implementing/verifying/publishing the one-arena CPU
-control workflow for launch on the i9. The later treatment queue remains
-subject to the control review. This document alone authorizes no stage
-transition or deployment. Keep Round 7 deployed and
-preserve the existing runs and source snapshots.
+The [Experiment 0 review](DEBUG.md) supports testing the isolated critic
+correction next. Experiment A requires separate training authorization.
+Keep Round 7 deployed and preserve existing runs and source snapshots.
 
 ## PPO checkpoint tracker
 
@@ -20,7 +18,7 @@ preserve the existing runs and source snapshots.
 | 2. Training and inference pilot | Verified | `1dc6547` |
 | 3. Shared sensing and grid selection | Verified | `fae4a0c` |
 | 4. Dynamic scenarios and Move/Wait | Verified | `fb0495f` |
-| [5. Curriculum training and loop recovery](#ppo-5) | v2 Stage 2 failed at 400,069; review required | — |
+| [5. Curriculum training and loop recovery](#ppo-5) | v2 and Experiment 0 failed Stage 2 at 95/93 each, review required | — |
 | [6. Comparison and deployment](#ppo-6) | Not started | — |
 
 ## Goal and constraints
@@ -75,7 +73,7 @@ least two net rotations. Count rescues and regressions separately.
   advantages or establish which update caused the bias.
 - [x] [Learning traces](../README.md#setup-and-commands) are available
   in an isolated runner. CPU fixtures and Unity contact/reset controls
-  passed without learning. Live update logging and overhead remain unverified.
+  passed without learning. The control verified live logging and measured overhead.
 
 ### Preflight
 
@@ -118,20 +116,13 @@ The experiments and extra review checks below are proposed additions.
 5. [ ] **Validate the controls.** Run [affected checks](#verification-procedures).
    Verify reset, reward sums, mirrored fixtures, terminal and truncated
    segments, shuffled row IDs, no extra random draws and exact restoration.
-   Extend static evaluation logging to include per-decision
-   positions, route distance, branch, displacement and rejected ticks.
-   Match counts and outcomes against existing reports. Recheck configured
-   Noetic access. The latest logger check was blocked
-   by container permissions. Stop on failed parity or missing evidence.
+   Static evaluation logging and report joins passed for Experiment 0.
+   Recheck configured Noetic access after the earlier container permission
+   failure. Stop on failed parity or missing evidence.
 
-The implementation for the first i9 run is described in
-[i9 recovery control](#recovery-control-entry-points). Local checks validate the traced
-CPU fork and separate critic key path without learning. The i9 must verify
-its transferred evidence/environment, run the prescribed preflight and inspect
-the first real rollout/update before continuing. Experiment 0 subsequently
-completed with measured live trace cost and retained the Stage 2 review stop;
-see [i9 results](../artifacts/ppo/i9-control-0-20261223/README.md). No other treatment or
-Stage 3 was launched. The configured Noetic retry remains unverified.
+See the [control evidence](../artifacts/ppo/i9-control-0-20261223/README.md)
+and [offline critic checks](DEBUG.md#offline-critic-treatment-checks--2026-12-27).
+Live treatment checks remain pending.
 
 ### Training budget
 
@@ -163,7 +154,7 @@ guarantee every experiment or all six stages.
   Experiment 0 completed on the i9 at 400,030; first live update and 5k checks
   passed. Full training measured 97.72 / 99.21 steps/s; Stage 2 scored 95/93
   and remains below gate. See [completed control evidence](../artifacts/ppo/i9-control-0-20261223/README.md).
-  Further treatments still require control review.
+  Further treatments require authorization.
 - [ ] Before each launch allow for a complete comparison, evaluation,
   checkpoint and shutdown. Protect confirmation time. Defer lower-priority
   tests if they no longer fit. Stop safely on memory or disk pressure.
@@ -172,8 +163,7 @@ guarantee every experiment or all six stages.
 
 ### Isolated experiments
 
-**One proposed fix per run.** Start with the control. Run the highest
-priority supported hypothesis next. Each treatment compares against its
+**One proposed fix per run.** The control is complete. Each treatment compares against its
 unchanged control, never against a chain of previous changes. Record the
 exact treatment before launch. All numbers below are proposed starting
 settings, subject to fixture checks before freezing.
@@ -181,7 +171,7 @@ settings, subject to fixture checks before freezing.
 | Order | Single change | Question and evidence |
 | --- | --- | --- |
 | 0. Control | Use the traced v2 settings unchanged from the verified 200,019 Stage 1 parent. | Can the new runner reproduce the baseline behavior? Quantify drift from 400,069 before interpreting treatment effects. |
-| A. Critic | If preflight supports it, give the old value estimate a distinct buffer key in an isolated trainer copy. | Does restoring the old value for clipping improve critic predictions and recovery? Compare clipping frequency, prediction errors and policy changes on blocked samples. |
+| A. Critic | Use the verified separate old-value key in the staged trainer. | Does restoring the old value for clipping improve critic predictions and recovery? Compare clipping frequency, prediction errors and policy changes on blocked samples. |
 | B. Recovery practice | In `AvoidanceLayout`, condition half of Stage 2 non-rehearsal starts on one traversable detour around a direct obstruction. Preserve the ordinary evaluation generator. | Does experience with successful detours reduce repeat visits and standstills? Check coverage by speed, obstacle side and number of obstructions. |
 | C. Loop timing | In `MoveWaitEpisode`, test a 5 s loop window instead of 10 s, using the same window for turn, displacement, return and route progress. Keep the cost rate and other thresholds fixed. | Replay first. Skip if it misses slow circles or increases charges on productive detours without earlier detection. Verify no charge while waiting or rejected. |
 | D. Credit assignment | In the experiment YAML change only GAE lambda from 0.95 to 0.98. | Does a longer weighting of rewards within each segment help? Check advantage variance and stability. This cannot directly carry credit beyond a 64-decision segment. |
@@ -213,12 +203,13 @@ the privileged route field to resolve the progress disagreement.
   against that control, with both static gates retained. To test
   initialization specifically vary only initial weights with the same
   layout stream. Report a single training seed as preliminary evidence.
-- [ ] Inspect trace segments from first rejection, prolonged standstill,
+- [x] [Inspect control traces](DEBUG.md#what-the-actor-reinforced) from first rejection,
+  prolonged standstill,
   loop onset and successful escape. Compare sampled actions, reward terms,
   critic estimates, bootstrap, advantages and probability changes after
   each minibatch. Separate stochastic training from deterministic gates.
   Report changes attributable to the batch without assigning them to a
-  single sample.
+  single sample. Repeat for any authorized treatment.
 - [ ] Prefer a single effective change. Only test a combination in a new
   run after each component independently helped. Retain each individual
   comparison. If none helps, return to the traces and revise the hypothesis.
@@ -407,7 +398,7 @@ records final step 400,030, Stage 1 100/100 on both seeds and Stage 2 95/93,
 with zero contacts. This fails the per-seed Stage 2 gate. No critic treatment,
 holdout evaluation, Stage 3 or deployment is authorized by these results.
 
-For an authorized future comparison, inspect `Training/ppo_avoidance/control.py`
+For an authorized future comparison, inspect `Training/ppo_avoidance/diagnostics/control.py`
 and `diagnostics/` before execution. Use a fresh staged project/output, the
 verified 200,019-step parent, one CPU arena, layout/sampling seeds 21/22,
 20% rehearsal and targets 300,019/400,019. Preserve exact model, optimizer,
@@ -419,5 +410,15 @@ readiness evidence and the campaign ledger before any explicitly authorized run.
 Keep all treatment outputs under the same campaign parent; preserve its 24-hour
 cap, the initial 3-hour control cap and 2 GiB free-disk stop. Validate first live
 rollout/update and 5k traces; finish pending evaluations before more learning.
-Do not patch installed ML-Agents or modify existing manifests. The isolated
-`critic_old_value_key` treatment requires control review before launch.
+Do not patch installed ML-Agents or modify existing manifests.
+
+For Experiment A, use `control.py prepare --treatment critic_old_value_key`
+in a fresh staging area under `ROS1/build/recovery-campaign/`. Check
+transfer, environment, parent parity and remaining budget first. The ledger
+recorded 5,270.01 of 86,400 seconds before external manual time. Preserve
+v2 rewards and verify that the first update clips against rollout estimates
+with separate return targets. Evaluate both stages on 101/102 after each
+chunk. Compare paired rescues and regressions, critic errors and repeated
+returns against `control-0-cpu-load-02/`. Its raw traces are local and
+excluded from the pre-run LFS bundle. Stop for
+[recovery review](#recovery-review-before-stage-3).
