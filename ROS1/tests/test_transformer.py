@@ -3,13 +3,14 @@ import math
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from drone_sorting.control.planning_worker import PlanningEngine
 from drone_sorting.mapping.local_planner import VehicleEnvelope
 from drone_sorting.mapping.occupancy import EvidenceGrid, GridSettings
-from drone_sorting.mapping.ppo_history import ACTIONS, CONTEXT, VECTOR, HistoryPlanner, Policy, picture, unpack
+from drone_sorting.mapping.transformer import ACTIONS, CONTEXT, VECTOR, TransformerPlanner, Policy, picture, unpack
 from drone_sorting.mapping.ppo_policy import VALIDATED_ENVELOPE
 
 ENVELOPE = VehicleEnvelope(**VALIDATED_ENVELOPE)
@@ -27,9 +28,40 @@ def yard(wall=False):
                         np.array([(0., 0., 0.), (0., 0., 0.), (0., -1.5, 0.)], np.float32), np.array([True, False, True]))
 
 
-class HistoryTests(unittest.TestCase):
+class TransformerConfigurationTests(unittest.TestCase):
+    def controller(self, **overrides):
+        from drone_sorting.control.motion_controller import MotionController
+        from planning_fixtures import InlinePlanningWorker
+
+        params = {'~algorithm': 'transformer', '~ppo_visual': True,
+                  '~transformer': dict(model=MODEL, decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)}
+        params.update(overrides)
+        with patch('rospy.get_param', side_effect=params.get), patch('rospy.Publisher'), \
+                patch('rospy.Subscriber'), patch('rospy.loginfo'), \
+                patch('drone_sorting.control.motion_controller.PlanningWorker', InlinePlanningWorker):
+            return MotionController()
+
+    def test_transformer_ignores_ppo_settings_and_direction_display(self):
+        node = self.controller(**{'~ppo': {}, '~ppo_contract': 'invalid'})
+        self.assertEqual(node.speed, 1.4)
+        self.assertEqual(node.tuning['model'], MODEL)
+        self.assertNotIn('contract', node.tuning)
+        self.assertIsNone(node.ppo_visual_publisher)
+        self.assertEqual(node.planning_worker.compute.algorithm, 'transformer')
+
+    def test_transformer_rejects_round_seven_low_speed(self):
+        with self.assertRaisesRegex(ValueError, '1.2 to 2.0'):
+            self.controller(**{'~speed': .8})
+
+    def test_old_contract_points_to_new_algorithm(self):
+        with self.assertRaisesRegex(ValueError, 'algorithm:=transformer'):
+            self.controller(**{'~algorithm': 'ppo', '~ppo_contract': 'history_v1',
+                               '~ppo': dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)})
+
+
+class TransformerTests(unittest.TestCase):
     def setUp(self):
-        self.engine = PlanningEngine('ppo', dict(model=MODEL, contract='history_v1', decision_s=.1, segment_m=.25,
+        self.engine = PlanningEngine('transformer', dict(model=MODEL, decision_s=.1, segment_m=.25,
                                                  goal_radius_m=1., stall_s=30.), 1.4, 4000)
         self.map = SimpleNamespace(current=yard(), settings=GridSettings(), stamp=1000., session='s', reset_sequence=0,
                                    loaded=True, boxes=())
@@ -42,7 +74,7 @@ class HistoryTests(unittest.TestCase):
     def test_snapshot_age_comes_from_the_ros_clock(self):
         """Unity's simulation time and ROS time differ, so the planner cannot work the age out itself."""
         self.assertIn(self.call(3.).result.state, ('READY', 'HOLD'))
-        self.assertIsInstance(self.engine.planner, HistoryPlanner)
+        self.assertIsInstance(self.engine.planner, TransformerPlanner)
         self.assertAlmostEqual(self.engine.planner.evidence_age, .15)
 
     def test_memory_survives_stops_but_not_a_new_trip(self):

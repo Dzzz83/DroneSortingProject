@@ -10,7 +10,7 @@ import subprocess
 import sys
 import uuid
 
-ALGORITHMS = ('astar', 'dstar_lite', 'heuristic', 'ppo')
+ALGORITHMS = ('astar', 'dstar_lite', 'heuristic', 'ppo', 'transformer')
 
 
 def schedule(experiment, algorithms, speeds, repetitions):
@@ -32,7 +32,9 @@ def conditions(project):
              project / 'ProjectSettings/DynamicsManager.asset',
              project / 'ProjectSettings/ProjectVersion.txt',
              project / 'Packages/manifest.json',
-             Path('ROS1/package/models/ppo_traffic.onnx')]
+             Path('ROS1/package/models/ppo_traffic.onnx'),
+             Path('ROS1/package/models/ppo_history_step.onnx'),
+             Path('ROS1/package/models/ppo_history_head.onnx')]
     for folder, pattern in [(assets / 'Scripts', '*.cs'), (assets / 'Editor', '*.cs'),
                             (assets / 'Prefabs', '*.prefab'), (Path('ROS1/package'), '*.py'),
                             (Path('ROS1/package/launch'), '*.launch'),
@@ -125,6 +127,8 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.repetitions < 1 or args.timeout < 1 or not args.developer.strip():
         parser.error('Provide positive repetitions and timeout and a nonempty developer label')
+    if 'transformer' in args.algorithms and min(args.speeds) < 1.2:
+        parser.error('Transformer requires at least 1.2 m/s')
     if 'ppo' in args.algorithms and min(args.speeds) < .6:
         parser.error('traffic_v1 requires at least 0.6 m/s')
     if not all(0 < speed <= 2 for speed in args.speeds):

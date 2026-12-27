@@ -1,14 +1,14 @@
 """The student that copies teacher.py, for recording and flying offline.
 
-The planner and its inputs are the ones ROS flies, drone_sorting.mapping.ppo_history, so training sees exactly what a
+The planner and its inputs are the ones ROS flies, drone_sorting.mapping.transformer, so training sees exactly what a
 live flight does. This adds only a place for train_student.py's recorder to watch each step and overrule it.
 """
 from drone_sorting.control import planning_worker
-from drone_sorting.mapping.ppo_history import (  # noqa: F401
-    ACTIONS, CONTEXT, HOLD, VECTOR, HistoryPlanner, Policy, unpack)
+from drone_sorting.mapping.transformer import (  # noqa: F401
+    ACTIONS, CONTEXT, HOLD, VECTOR, TransformerPlanner, Policy, unpack)
 
 
-class StudentPlanner(HistoryPlanner):
+class StudentPlanner(TransformerPlanner):
     recorder = None  # set by train_student.py while it records
 
     @staticmethod
@@ -24,8 +24,8 @@ class StudentPlanner(HistoryPlanner):
 
 def install():
     """Let the controller's next flight in this process be flown by the student."""
-    planning_worker.HistoryPlanner = StudentPlanner
+    planning_worker.TransformerPlanner = StudentPlanner
 
 
 def uninstall():
-    planning_worker.HistoryPlanner = HistoryPlanner
+    planning_worker.TransformerPlanner = TransformerPlanner

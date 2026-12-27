@@ -166,7 +166,7 @@ class FlightMetrics:
             if avoidance_mode not in (None, "depth", "heuristic", "none", "occupancy"):
                 raise ValueError("Invalid avoidance mode")
             algorithm = payload.get("algorithm")
-            if algorithm not in ("astar", "dstar_lite", "heuristic", "ppo"):
+            if algorithm not in ("astar", "dstar_lite", "heuristic", "ppo", "transformer"):
                 algorithm = None
             durations = {}
             for field in ("elapsed_wall_s", "navigation_elapsed_wall_s"):

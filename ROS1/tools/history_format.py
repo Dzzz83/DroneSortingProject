@@ -59,7 +59,7 @@ def validate_configuration(config, record):
     require(datetime.fromisoformat(config['started_at']).tzinfo, 'started_at')
     for key in ('scene_sha256', 'model_sha256'):
         require(re.fullmatch('[0-9a-f]{64}', config[key]), key)
-    require(config['algorithm'] in ('astar', 'dstar_lite', 'heuristic', 'ppo'), 'algorithm')
+    require(config['algorithm'] in ('astar', 'dstar_lite', 'heuristic', 'ppo', 'transformer'), 'algorithm')
     require(config['run_id'] == record['run_id'] and config['algorithm'] == record['algorithm']
             and number(record['requested_speed_m_s']) and config['speed'] == record['requested_speed_m_s'],
             'configuration mismatch')

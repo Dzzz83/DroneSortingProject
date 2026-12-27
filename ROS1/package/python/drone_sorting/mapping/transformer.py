@@ -56,9 +56,9 @@ class Policy:
 
     def __init__(self, path):
         try:
-            onnxruntime = import_module("onnxruntime")  # Optional outside PPO.
+            onnxruntime = import_module("onnxruntime")  # Optional outside learned planners.
         except (ImportError, OSError) as error:
-            raise ValueError('PPO needs onnxruntime: pip3 install onnxruntime==1.9.0 "protobuf<4"') from error
+            raise ValueError('Transformer needs onnxruntime: pip3 install onnxruntime==1.9.0 "protobuf<4"') from error
         options = onnxruntime.SessionOptions()
         options.intra_op_num_threads = options.inter_op_num_threads = 1
         try:  # native errors are not ValueErrors; the controller needs one to report a hold
@@ -66,7 +66,7 @@ class Policy:
                                                                  providers=["CPUExecutionProvider"])
                                     for part in ("step", "head"))
         except Exception as error:
-            raise ValueError(f"Cannot load PPO model {path}: {error}") from error
+            raise ValueError(f"Cannot load transformer model {path}: {error}") from error
         self.context, self.width = self.head.get_inputs()[0].shape[1:]
         self.tokens = deque(maxlen=self.context)
 
@@ -74,9 +74,9 @@ class Policy:
         try:
             scores = self.scores(view)
         except Exception as error:
-            raise ValueError(f"PPO inference failed: {error}") from error
+            raise ValueError(f"Transformer inference failed: {error}") from error
         if scores.shape != (len(ACTIONS),) or not np.isfinite(scores).all():
-            raise ValueError("Invalid PPO action scores")
+            raise ValueError("Invalid transformer action scores")
         return scores
 
     def scores(self, view):
@@ -89,7 +89,7 @@ class Policy:
         return self.head.run(None, {"tokens": tokens, "seen": seen})[0][0]
 
 
-class HistoryPlanner(MoveWaitPlanner):
+class TransformerPlanner(MoveWaitPlanner):
     """Flies the policy's choice as short steering pieces and stopped waits."""
 
     evidence_age = 0.  # seconds, set by the worker before each call
@@ -97,9 +97,9 @@ class HistoryPlanner(MoveWaitPlanner):
 
     def __init__(self, local_map, envelope, settings, policy=None):
         if not SPEEDS[0] - 1e-6 <= settings["speed"] <= SPEEDS[1] + 1e-6:
-            raise ValueError("history_v1 was trained for %.1f-%.1f m/s" % SPEEDS)
+            raise ValueError("Transformer was trained for %.1f-%.1f m/s" % SPEEDS)
         if not math.isclose(settings["decision_s"], .1):
-            raise ValueError("history_v1 requires 10 Hz decisions")
+            raise ValueError("Transformer requires 10 Hz decisions")
         self.recovery_enabled = False
         self.trip = None
         PpoPlanner.__init__(self, local_map, envelope, settings, policy)
@@ -176,11 +176,11 @@ class HistoryPlanner(MoveWaitPlanner):
         near = math.dist(start[:2], destination[:2]) <= self.goal_radius
         if near and clearance.sweep_free(start, (destination[0], destination[1], start[2])):
             self.intentional_wait, self.last_move = False, 1
-            return PlanResult("READY", "ppo_final_approach", (start, (destination[0], destination[1], start[2])))
+            return PlanResult("READY", "transformer_final_approach", (start, (destination[0], destination[1], start[2])))
         if self.anchor is None or math.dist(physical, self.anchor) > .5:
             self.anchor, self.anchor_time = physical, now
         if now - self.anchor_time > STUCK:
-            return PlanResult("FAILED", "ppo_no_progress")
+            return PlanResult("FAILED", "transformer_no_progress")
         if self.decision_due(now):
             if self.decisions % HOLD == 0:
                 self.action = self.choose(self.view(clearance, start, physical, destination),
@@ -192,5 +192,5 @@ class HistoryPlanner(MoveWaitPlanner):
             self.last_decision = now
             self.decisions += 1
         if self.intentional_wait:
-            return PlanResult("HOLD", "ppo_wait")
-        return PlanResult("READY", "ppo_step", (start, self.ahead(start, self.heading)))
+            return PlanResult("HOLD", "transformer_wait")
+        return PlanResult("READY", "transformer_step", (start, self.ahead(start, self.heading)))

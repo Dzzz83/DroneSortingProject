@@ -11,7 +11,7 @@ from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.local_planner import LocalPlanner, PlanResult
 from drone_sorting.mapping.occupancy import apply_motion_hazard
-from drone_sorting.mapping.ppo_history import HistoryPlanner
+from drone_sorting.mapping.transformer import TransformerPlanner
 from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
 from drone_sorting.mapping.ppo_traffic import TrafficPpoPlanner
@@ -78,6 +78,10 @@ class PlanningEngine:
         if self.planner is None or self.assembly != assembly:
             if self.algorithm == 'heuristic':
                 self.planner = HeuristicPlanner(local_map, request.envelope, self.tuning)
+            elif self.algorithm == 'transformer':
+                started = time.perf_counter()
+                self.planner = TransformerPlanner(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
+                startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'ppo':
                 started = time.perf_counter()
                 contract = str(self.tuning.get('contract', 'traffic_v1'))
@@ -85,7 +89,6 @@ class PlanningEngine:
                     'shared_move_wait_v1': MoveWaitPlanner,
                     'shared_move_wait_v2': MoveWaitPlanner,
                     'traffic_v1': TrafficPpoPlanner,
-                    'history_v1': HistoryPlanner,
                 }
                 if contract not in planner_types:
                     raise ValueError('Unknown PPO contract')
@@ -146,7 +149,7 @@ class PlanningEngine:
         started = time.perf_counter()
         if isinstance(planner, MoveWaitPlanner) and request.paused:
             planner.pause()
-        if isinstance(planner, (TrafficPpoPlanner, HistoryPlanner)):
+        if isinstance(planner, (TrafficPpoPlanner, TransformerPlanner)):
             planner.evidence_age = request.requested_time - local_map.stamp
         if isinstance(planner, PpoPlanner):
             result = planner.plan(request.anchor, request.goal, request.plan_time, evidence, physical=request.physical)

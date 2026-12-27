@@ -18,7 +18,7 @@ Unity runtime scripts are under `Unity/Assets/Scripts/`.
 | --- | --- |
 | Launch and transport | `setup.sh` / `setup.ps1` prepare the shared `compose.yaml` runtime using `ROS1/docker/Dockerfile` and `ROS1/requirements/runtime.txt`. Native Linux retains `ROS1/scripts/run_warehouse.sh`. Both launch `ROS1/package/launch/warehouse.launch`; `ROS1/package/nodes/unity_endpoint.py` connects ROS and host Unity. |
 | Local sensing and mapping | Unity `Sensors/LocalOccupancyPublisher.cs` and `LocalVoxelCapture.cs` capture occupancy and instantaneous obstacle velocity. ROS `mapping/occupancy.py` validates input and retains map evidence; `mapping/occupancy_projection.py` supplies shared policy channels. |
-| Route proposals | `mapping/local_planner.py`, `dstar_lite.py`, `heuristic_planner.py`, `ppo_planner.py`, `ppo_traffic.py` (default PPO), `ppo_history.py` (opt-in `history_v1` imitation transformer, 1.2–2.0 m/s, no direction telemetry) and `ppo_move_wait.py` implement planner modes. `control/planning_worker.py` owns planner state and bounded background requests; it cannot publish movement. |
+| Route proposals | `mapping/local_planner.py`, `dstar_lite.py`, `heuristic_planner.py`, `ppo_planner.py`, `ppo_traffic.py` (default PPO), `transformer.py` (imitation learning) and `ppo_move_wait.py` implement planner modes. `control/planning_worker.py` owns planner state and bounded background requests; it cannot publish movement. |
 | Movement authority | `control/motion_controller.py` alone publishes approved trajectories. `trajectory_execution.py`, `approved_trajectory.py` and `path_approval.py` manage execution state and approval checks. |
 | Physical execution | Unity `ROS/DroneCommandSubscriber.cs` executes approved pieces; `DroneStatePublisher.cs` and `Warehouse/WarehouseCourse.cs` provide feedback and independent course observations. |
 | Package handling | Unity `Packages/PackageHandling.cs`, `DeliveryPackage.cs` and `ROS/PackageActionBridge.cs` own attachment/release acknowledgements. ROS `perception/` and `mission/` support visual pickup work; loaded navigation does not establish a complete pickup mission. |
@@ -64,6 +64,12 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
   `ppo_traffic.onnx` model consumes 61 values and selects a steering turn.
   Traffic predictions use observed obstacle velocities. Round 7 has no
   explicit Wait action.
+- `algorithm:=transformer` selects `mapping/transformer.py` with its own
+  `~transformer` settings. The `transformer_model` prefix resolves to
+  `ppo_history_step.onnx` and `ppo_history_head.onnx`. It shares the
+  Move/Wait timing and clearance code and uses its own 64-step observation
+  history. The offline recorder in `Training/ppo_avoidance/student.py`
+  extends the same planner. Only PPO publishes direction telemetry.
 - Shared Move/Wait policies use `mapping/ppo_pilot_policy.py`, `ppo_move_wait.py`
   and `ppo_recovery.py`, paired with `Unity/Assets/PPO/`. Shared grids use five
   float32 CHW channels (occupancy, loaded restriction, ROS X/Y velocity, validity),

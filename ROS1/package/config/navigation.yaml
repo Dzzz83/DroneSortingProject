@@ -14,3 +14,9 @@ ppo:
   segment_m: 0.25          # Straight piece issued along the chosen heading (Unity limit).
   goal_radius_m: 1.0       # Inside this horizontal distance, fly straight to the goal.
   stall_s: 30.0            # Fail after this long without leaving a 0.5 m circle.
+transformer:
+  model: ""                # Prefix for the _step.onnx and _head.onnx networks.
+  decision_s: 0.1
+  segment_m: 0.25
+  goal_radius_m: 1.0
+  stall_s: 30.0

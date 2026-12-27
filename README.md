@@ -1,7 +1,7 @@
 # Drone Sorting Project
 
 A ROS–Unity warehouse simulation. A drone carries an attached package and avoids
-obstacles using A*, heuristic, D* Lite or PPO. ROS controls navigation; Unity
+obstacles using A*, heuristic, D* Lite, PPO or a transformer. ROS controls navigation. Unity
 simulates movement and package handling. Autonomous pickup and drop-off are not part of this workflow.
 
 ## Setup and commands
@@ -41,10 +41,10 @@ bash setup.sh
 
 For a custom Editor location, pass `-UnityEditor "C:\path\to\Unity.exe"` on
 Windows or set `UNITY_EDITOR=/path/to/Unity` on Linux. Setup downloads the
-required LFS assets, builds ROS and checks dependencies, maps and the PPO model.
+required LFS assets, builds ROS and checks dependencies, maps and the PPO and transformer models.
 This Docker setup does not install host Python or ROS. The existing Linux
 launcher commands below require a separate native Noetic or Distrobox
-`ros-noetic` workspace and local PPO dependencies in `ROS1/build/ppo-deps`.
+`ros-noetic` workspace and local inference dependencies in `ROS1/build/ppo-deps`.
 
 In Unity Hub, add the repository's `Unity` folder and open it with **6000.6.0f1**.
 Wait for package restoration and asset import, then open
@@ -85,6 +85,17 @@ speed is 1.6 m/s. Round 7 supports 0.6–2.0 m/s. Enable `ppo_visual:=true`
 to see direction percentages. They show the policy's steering distribution.
 ROS checks clearance before authorizing movement.
 
+**Transformer — 1.4 m/s**
+
+```bash
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=transformer speed:=1.4 dashboard:=true
+```
+
+The transformer learned from an offline teacher and uses the last 12.8 seconds
+of observations. It supports 1.2–2.0 m/s and defaults to 1.4 m/s.
+Use `algorithm:=transformer` in place of `algorithm:=ppo ppo_contract:=history_v1`.
+The PPO direction display is unavailable for the transformer.
+
 Open the [dashboard](http://127.0.0.1:10002) or
 [PPO Directions](http://127.0.0.1:10002/ppo). Stop Unity Play mode and press
 **Ctrl+C** in the terminal before starting another run. Ports 10000 and 10002
@@ -102,7 +113,7 @@ docker compose run --rm -T ros bash /repo/ROS1/docker/check_runtime.sh
 Runtime pins: [runtime.txt](ROS1/requirements/runtime.txt). Optional package
 detection and PPO training use separate [detector](ROS1/requirements/detector.txt)
 and [training](Training/ppo_avoidance/requirements-pilot.txt) environments;
-setup covers running the four planners, not training or the history database.
+setup covers running the five planners, not training or the history database.
 Native Linux installations can still use `ROS1/scripts/run_warehouse.sh`.
 
 Platform verification is recorded in [PLAN](docs/PLAN.md#windows-and-linux-setup).

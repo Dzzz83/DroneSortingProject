@@ -337,7 +337,7 @@ def fly(course, start, goal, algorithm, speed, params, limit=300., verbose=False
         student.install()
         if student.StudentPlanner.recorder is not None:
             student.StudentPlanner.recorder.attach(course, movers)
-        algorithm = "ppo"
+        algorithm = "transformer"
     else:
         for name in ("teacher", "student"):
             if name in sys.modules:
@@ -393,8 +393,11 @@ def fly(course, start, goal, algorithm, speed, params, limit=300., verbose=False
 
 
 def planner_params(algorithm, model):
-    if algorithm in ("teacher", "student"):
-        return {"~ppo_contract": "shared_move_wait_v1" if algorithm == "teacher" else "history_v1",
+    if algorithm in ("student", "transformer"):
+        path = "student" if algorithm == "student" else ROOT / "ROS1/package/models/ppo_history"
+        return {"~transformer": dict(model=str(model or path), decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)}
+    if algorithm == "teacher":
+        return {"~ppo_contract": "shared_move_wait_v1",
                 "~ppo": dict(model=str(model or algorithm), decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)}
     if algorithm != "ppo":
         return {}
@@ -470,7 +473,7 @@ def sweep(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("algorithm", nargs="+", choices=("ppo", "astar", "heuristic", "dstar_lite", "teacher", "student"))
+    parser.add_argument("algorithm", nargs="+", choices=("transformer", "ppo", "astar", "heuristic", "dstar_lite", "teacher", "student"))
     parser.add_argument("--model")
     parser.add_argument("--speed", type=float)
     parser.add_argument("--start", type=float, nargs=3, default=[34., 50., 3.])
@@ -483,12 +486,13 @@ def main():
     parser.add_argument("--scene-traffic", action="store_true", help="keep the scene's exact traffic timing on every trip")
     parser.add_argument("--workers", type=int, default=20)
     args = parser.parse_args()
+    transformer = any(a in ("student", "transformer") for a in args.algorithm)
     if args.speed is None:
-        args.speed = 1.4 if "student" in args.algorithm else (1.6 if "ppo" in args.algorithm else .4)
+        args.speed = 1.4 if transformer else (1.6 if "ppo" in args.algorithm else .4)
     if "ppo" in args.algorithm and not .6 <= args.speed <= 2.:
         parser.error("traffic_v1 requires 0.6 to 2.0 m/s")
-    if "student" in args.algorithm and not 1.2 <= args.speed <= 2.:
-        parser.error("history_v1 requires 1.2 to 2.0 m/s")
+    if transformer and not 1.2 <= args.speed <= 2.:
+        parser.error("transformer requires 1.2 to 2.0 m/s")
     if args.trips:
         return sweep(args)
     for algorithm in args.algorithm:

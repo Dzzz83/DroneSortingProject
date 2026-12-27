@@ -30,14 +30,14 @@ class WarehouseLaunchTests(unittest.TestCase):
             self.assertEqual(observed.params[key].value, value.value)
 
     def test_algorithm_argument_selects_one_controller_with_shared_speed(self):
-        for algorithm in ('astar', 'heuristic', 'dstar_lite', 'ppo'):
-            result = self.resolve(['algorithm:=' + algorithm, 'speed:=0.8'])
+        for algorithm in ('astar', 'heuristic', 'dstar_lite', 'ppo', 'transformer'):
+            result = self.resolve(['algorithm:=' + algorithm, 'speed:=1.8'])
             self.assertEqual(result.params['/motion_controller/algorithm'].value, algorithm)
             self.assertEqual(result.params['/motion_controller/motion_profile'].value, 'constant')
             if algorithm == 'ppo':
                 model = Path(result.params['/motion_controller/ppo/model'].value)
                 self.assertTrue(model.is_file())
-            self.assertEqual(result.params['/motion_controller/speed'].value, .8)
+            self.assertEqual(result.params['/motion_controller/speed'].value, 1.8)
             self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])
 
     def test_ppo_defaults_to_traffic_model_and_supported_speed(self):
@@ -48,10 +48,10 @@ class WarehouseLaunchTests(unittest.TestCase):
         self.assertEqual(model.name, 'ppo_traffic.onnx')
         self.assertTrue(model.is_file())
 
-    def test_history_uses_both_networks_and_supported_speed(self):
-        result = self.resolve(['algorithm:=ppo', 'ppo_contract:=history_v1'])
+    def test_transformer_uses_both_networks_and_supported_speed(self):
+        result = self.resolve(['algorithm:=transformer'])
         self.assertEqual(result.params['/motion_controller/speed'].value, 1.4)
-        model = result.params['/motion_controller/ppo/model'].value
+        model = result.params['/motion_controller/transformer/model'].value
         for part in ('_step.onnx', '_head.onnx'):
             self.assertTrue(Path(model + part).is_file(), model + part)
 

@@ -4,7 +4,7 @@ import {CourseMap} from './map.js?v=course-atlas-4';
 const byId = id => document.getElementById(id);
 const put = (id, value) => { byId(id).textContent = value; };
 const value = (number, digits = 1) => Number.isFinite(number) ? number.toFixed(digits) : '—';
-const algorithms = {astar: 'A*', dstar_lite: 'D* Lite', heuristic: 'Heuristic', ppo: 'PPO'};
+const algorithms = {astar: 'A*', dstar_lite: 'D* Lite', heuristic: 'Heuristic', ppo: 'PPO', transformer: 'Transformer'};
 let latest, map, lastMessage, lastResult;
 let connected = false;
 const renderDurations = [];

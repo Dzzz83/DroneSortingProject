@@ -27,9 +27,11 @@ from drone_sorting.control.planning_worker import PlanningEngine, PlanningReques
 class MotionController:
 
     def __init__(self):
-        self.algorithm = rospy.get_param('~algorithm', 'astar')
-        if self.algorithm not in ('astar', 'heuristic', 'dstar_lite', 'ppo'):
-            raise ValueError('algorithm must be astar, heuristic, dstar_lite or ppo')
+        algorithm = rospy.get_param('~algorithm', 'astar')
+        supported = ('astar', 'heuristic', 'dstar_lite', 'ppo', 'transformer')
+        if not isinstance(algorithm, str) or algorithm not in supported:
+            raise ValueError('algorithm must be astar, heuristic, dstar_lite, ppo or transformer')
+        self.algorithm = algorithm
         self.tuning = {}
         default_speed = 0.4
         self.dstar_max_expansions = 4000
@@ -54,26 +56,30 @@ class MotionController:
                     or self.tuning['max_expansions'] <= 0):
                 raise ValueError('Invalid D* Lite tuning: max_expansions must be a positive integer')
             self.dstar_max_expansions = int(self.tuning['max_expansions'])
-        if self.algorithm == 'ppo':
+        if self.algorithm in ('ppo', 'transformer'):
             defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
-            self.tuning = rospy.get_param('~ppo', defaults)
-            contract = rospy.get_param('~ppo_contract', 'traffic_v1')
-            supported = ('shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1', 'history_v1')
-            if not isinstance(contract, str) or contract not in supported:
-                raise ValueError('Invalid PPO contract')
+            self.tuning = rospy.get_param('~' + self.algorithm, defaults)
             if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
-                raise ValueError('Invalid PPO tuning keys')
+                raise ValueError('Invalid %s tuning keys' % self.algorithm)
             if not isinstance(self.tuning['model'], str) or not self.tuning['model']:
-                raise ValueError('PPO needs a model path (ppo/model)')
+                raise ValueError('Missing model path: %s/model' % self.algorithm)
             for key in ('decision_s', 'segment_m', 'goal_radius_m', 'stall_s'):
                 value = self.tuning[key]
                 if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
-                    raise ValueError('Invalid PPO tuning: ' + key)
-            # The policy was trained at 10 Hz decisions; pieces stay inside Unity's .25 m limit.
+                    raise ValueError('Invalid %s tuning: %s' % (self.algorithm, key))
             if not .05 <= self.tuning['decision_s'] <= .3 or self.tuning['segment_m'] > .25:
-                raise ValueError('PPO decision period or segment length out of range')
-            self.tuning['contract'] = contract
-            default_speed = {'traffic_v1': 1.6, 'history_v1': 1.4}.get(contract, 0.4)
+                raise ValueError('Decision period or segment length out of range')
+            if self.algorithm == 'transformer':
+                default_speed = 1.4
+            else:
+                contract = rospy.get_param('~ppo_contract', 'traffic_v1')
+                if contract == 'history_v1':
+                    raise ValueError('Use algorithm:=transformer instead of ppo_contract:=history_v1')
+                if contract not in ('shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
+                    raise ValueError('Invalid PPO contract')
+                self.tuning['contract'] = contract
+                if contract == 'traffic_v1':
+                    default_speed = 1.6
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.tight_envelope = None
@@ -98,18 +104,20 @@ class MotionController:
             or (not 0 < self.speed <= 2.0)
         ):
             raise ValueError('Invalid navigation goal or speed')
+        if self.algorithm == 'transformer' and self.speed < 1.2:
+            raise ValueError('Transformer requires 1.2 to 2.0 m/s')
         self.motion_profile = rospy.get_param('~motion_profile', 'constant')
         if self.motion_profile != 'constant':
             raise ValueError('Warehouse navigation requires constant motion')
         self.loaded_trial = read_bool('loaded_navigation', True)
-        self.ppo_visual = read_bool('ppo_visual', False) and self.tuning.get('contract') != 'history_v1'
+        self.ppo_visual = read_bool('ppo_visual', False) and self.algorithm == 'ppo'
         self.pending = None
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.planning_worker = PlanningWorker(
             PlanningEngine(
                 self.algorithm, self.tuning, self.speed, self.dstar_max_expansions,
-                ppo_visual=self.ppo_visual and self.algorithm == 'ppo'),
+                ppo_visual=self.ppo_visual),
             self.wake)
         self.plan_request = None
         self.plan_completion = None
@@ -146,7 +154,7 @@ class MotionController:
         self.publisher = rospy.Publisher(ros_topics.APPROVED_TRAJECTORY, String, queue_size=8, tcp_nodelay=True)
         self.ppo_visual_publisher = (
             rospy.Publisher(ros_topics.PPO_VISUAL, String, queue_size=1)
-            if self.ppo_visual and self.algorithm == 'ppo'
+            if self.ppo_visual
             else None
         )
         self.ppo_visual_state: Optional[dict] = None
@@ -232,7 +240,7 @@ class MotionController:
 
     def hold(self, now, reason):
         # Blocked sides are active recovery time in the existing heuristic.
-        self.cancel_planning(pause=reason not in ('heuristic_sides_blocked', 'ppo_wait'))
+        self.cancel_planning(pause=reason not in ('heuristic_sides_blocked', 'ppo_wait', 'transformer_wait'))
         self.route = ()
         self._escape_mode = False
         self.send(self.execution.request_stop(self.map.reset_sequence, now))
@@ -397,7 +405,7 @@ class MotionController:
             return 'waiting_for_queue'
         plan_time = now
         decision_due = False
-        if self.algorithm == 'ppo':
+        if self.algorithm in ('ppo', 'transformer'):
             plan_time = feedback.get('simulation_time', math.nan)
             if (type(plan_time) not in (float, int) or not math.isfinite(plan_time)
                     or plan_time < 0 or plan_time < self.last_plan):
@@ -406,7 +414,7 @@ class MotionController:
                 decision_due = self.planner.decision_due(plan_time)
                 if (isinstance(self.planner, MoveWaitPlanner) and self.planner.intentional_wait
                         and not decision_due and self.plan_request is None):
-                    return self.hold(now, 'ppo_wait')
+                    return self.hold(now, self.algorithm + '_wait')
                 if self.route and self.route[-1] == goal:
                     # Round 7 keeps its established final connector. The candidate
                     # continues to decide, including Wait, through final approach.
@@ -416,7 +424,7 @@ class MotionController:
             self.ppo_visual_state = None
             self.route = (self.command, goal)
         else:
-            reactive = self.algorithm in ('heuristic', 'ppo')
+            reactive = self.algorithm in ('heuristic', 'ppo', 'transformer')
             hazard = None
             in_hazard = False
             margin_grazed = False
@@ -607,7 +615,7 @@ class MotionController:
                         request_ros_time=completion.request.requested_time,
                         worker_start_wall=completion.started_wall,
                         worker_end_wall=completion.started_wall + completion.seconds)
-            if self.algorithm == 'ppo' and completion.planner is not None:
+            if self.algorithm in ('ppo', 'transformer') and completion.planner is not None:
                 call.update(simulation_time=completion.request.plan_time,
                             physical=completion.request.physical,
                             decision=completion.planner.decisions, heading_rad=completion.planner.heading)

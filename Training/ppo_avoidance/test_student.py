@@ -16,7 +16,7 @@ logging.disable(logging.CRITICAL)
 if "rospy" not in sys.modules:
     fly_course.install_fake_ros()
 import student  # noqa: E402  needs the stand-in ROS
-from drone_sorting.mapping import ppo_history  # noqa: E402
+from drone_sorting.mapping import transformer  # noqa: E402
 import train_student  # noqa: E402
 
 COURSE = fly_course.Course(fly_course.ROOT / "Training/results/course")
@@ -104,17 +104,17 @@ class StudentTests(unittest.TestCase):
     def test_picture_shows_what_is_there(self):
         """The packed picture keeps the walls, and a passing truck's cells carry its velocity."""
         from drone_sorting.mapping.occupancy_projection import project_loaded_grid
-        kept, original = [], ppo_history.picture
+        kept, original = [], transformer.picture
 
         def picture(evidence, altitude, envelope):
             packed = original(evidence, altitude, envelope)
             kept.append((student.unpack(*packed), project_loaded_grid(evidence, altitude, envelope)))
             return packed
-        ppo_history.picture = picture
+        transformer.picture = picture
         try:
             fly(train_student.Recorder(1, True), seconds=80.)  # the teacher goes round truck 1 and launches truck 2
         finally:
-            ppo_history.picture = original
+            transformer.picture = original
         moving = 0
         for small, full in kept:
             np.testing.assert_array_equal(small[0], full[0])
