@@ -5,8 +5,7 @@ namespace DroneSorting.PPO.EditorTools
 {
     /// <summary>
     /// Plays the training scene without the editor window, for mlagents-learn or evaluate.py.
-    /// Training/ppo_avoidance/headless.sh starts both sides. RunDemo plays the warehouse demo
-    /// instead and logs each leg.
+    /// Training/ppo_avoidance/headless.py starts both sides.
     /// </summary>
     [InitializeOnLoad]
     public static class HeadlessTraining
@@ -34,12 +33,6 @@ namespace DroneSorting.PPO.EditorTools
         }
 
         public static void Run() => Begin("Assets/PPO/AvoidanceTraining.unity");
-        public static void RunDemo()
-        {
-            SessionState.SetBool(WarehouseAvoidanceDemo.PrefKey, true);
-            SessionState.SetBool(WarehouseAvoidanceDemo.DirectPrefKey, true);
-            Begin("Assets/Scenes/TwoWarehouseDelivery.unity");
-        }
 
         private static void Begin(string scene)
         {

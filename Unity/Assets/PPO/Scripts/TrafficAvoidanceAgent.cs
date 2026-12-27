@@ -6,7 +6,7 @@ using UnityEngine;
 namespace DroneSorting.PPO
 {
     /// <summary>
-    /// Round 7 ("traffic_v1"): round 6's steering agent at 0.6-2.0 m/s among moving obstacles.
+    /// Round 7 ("traffic_v1"): steering agent at 0.6-2.0 m/s among moving obstacles.
     /// One continuous action, a turn rate; speed is fixed per episode. Follows the ROS rules: no
     /// motion while anything is inside the safety box, a short restart after every stop, and a
     /// mover can hit a stopped drone, which ends the episode.

@@ -1,4 +1,4 @@
-"""Round 6 observation encoding and deterministic CPU inference.
+"""PPO observation encoding and deterministic CPU inference.
 
 Unity bearings and turns are clockwise about +Y; ROS headings are
 counter-clockwise about +Z. This module has no navigation or movement authority.
@@ -10,18 +10,14 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-# Must match SafetyBox.cs, TrailMemory.cs and DroneAvoidanceAgent.cs (round 6).
+# Must match SafetyBox.cs, TrailMemory.cs and TrafficAvoidanceAgent.cs.
 DIRECTIONS = 16
 TRAVEL_RANGE = 2.0
 TRAVEL_STEP = .125
-# The live loaded box. The shipped round 6 policy trained with a smaller one (1.55 x 1.40 m, .47 m
-# above) and was then checked offline and live with this box; new training uses this box.
 VALIDATED_ENVELOPE = dict(half_x=1.58, half_y=1.58, below=1.50, above=.772)
 MAX_TURN_RATE = math.radians(120.)
-TRAINED_SPEEDS = (.3, .6)
+TRAINED_SPEEDS = (.6, 2.)
 GOAL_SCALE = 20.
-BASE_INPUTS = DIRECTIONS + 5          # round 5 models stop here
-INPUTS = BASE_INPUTS + DIRECTIONS + 2  # plus TrailMemory
 # Five 4.8 deg sectors across [-12, +12] deg correspond to [-3, -1.8, -0.6, 0.6, 1.8, 3]
 # in the actor's unclipped Gaussian space; tails beyond [-3, 3] fold into edge slices.
 _SLICE_BOUNDARIES = (-1.8, -0.6, 0.6, 1.8)
@@ -265,7 +261,7 @@ def free_travel(clearance, position, heading, travel_range=TRAVEL_RANGE):
 
 
 def observation(travel, bearing_ros, goal_distance, speed, last_turn, speeds=TRAINED_SPEEDS, travel_range=TRAVEL_RANGE):
-    """Build the vector exactly as DroneAvoidanceAgent.CollectObservations."""
+    """Build the shared steering features before inserting traffic predictions."""
     bearing_unity = -bearing_ros
     low, high = speeds
     return np.asarray([
@@ -277,7 +273,7 @@ def observation(travel, bearing_ros, goal_distance, speed, last_turn, speeds=TRA
 class OnnxPolicy:
     """Deterministic action from an ML-Agents ONNX export."""
 
-    def __init__(self, path, sizes=(BASE_INPUTS, INPUTS), inspect_distribution=False):
+    def __init__(self, path, sizes, inspect_distribution=False):
         try:
             onnxruntime = import_module('onnxruntime')  # Optional outside PPO.
         except (ImportError, OSError) as error:

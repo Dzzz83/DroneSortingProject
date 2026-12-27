@@ -35,11 +35,11 @@ from drone_sorting.control.path_approval import PathApproval  # noqa: E402
 from drone_sorting.control.trajectory_execution import TrajectoryExecution  # noqa: E402
 from drone_sorting.mapping.local_planner import VehicleEnvelope  # noqa: E402
 from drone_sorting.mapping.occupancy import OccupancyMap  # noqa: E402
-from drone_sorting.mapping import ppo_planner, ppo_policy  # noqa: E402
+from drone_sorting.mapping import ppo_planner, ppo_policy, ppo_traffic  # noqa: E402
 from drone_sorting.mapping.clearance import ObservedClearance  # noqa: E402
-from drone_sorting.mapping.ppo_planner import PpoPlanner, free_travel, observation  # noqa: E402
+from drone_sorting.mapping.ppo_policy import free_travel, observation  # noqa: E402
 
-SETTINGS = dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30., speed=.4)
+SETTINGS = dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30., speed=1.6)
 
 
 def grid(occupied=(), origin=(0, 0, 0)):
@@ -98,7 +98,7 @@ class TravelSensorTests(unittest.TestCase):
 
     def test_bearing_sign_follows_unity_clockwise_convention(self):
         # Goal to the ROS left (counter-clockwise) is a negative Unity bearing.
-        values = observation(np.full(16, 2.), math.radians(30), 5., .45, 0.)
+        values = observation(np.full(16, 2.), math.radians(30), 5., 1.3, 0.)
         self.assertEqual(len(values), 21)
         np.testing.assert_allclose(values[:16], 1.)
         self.assertLess(values[16], 0.)
@@ -133,44 +133,44 @@ class OnnxPolicyTests(unittest.TestCase):
         # ValueError: the controller holds and reports it instead of dying.
         with patch.dict('sys.modules', onnxruntime=None):
             with self.assertRaisesRegex(ValueError, 'pip3 install onnxruntime'):
-                ppo_planner.OnnxPolicy('model.onnx')
+                ppo_traffic.TrafficPpoPlanner.load_policy('model.onnx')
 
 
     def test_unreadable_model_reports_load_failure(self):
         with patch.object(ppo_policy, 'import_module') as runtime:
             runtime.return_value.InferenceSession.side_effect = RuntimeError('missing file')
             with self.assertRaisesRegex(ValueError, 'Cannot load PPO model'):
-                ppo_planner.OnnxPolicy('missing.onnx')
+                ppo_traffic.TrafficPpoPlanner.load_policy('missing.onnx')
 
     def test_rejects_missing_turn_output_and_nonfinite_turn(self):
         with patch.object(ppo_policy, 'import_module') as runtime:
             session = runtime.return_value.InferenceSession.return_value
-            session.get_inputs.return_value = [types.SimpleNamespace(name='obs_0', shape=[1, 39])]
+            session.get_inputs.return_value = [types.SimpleNamespace(name='obs_0', shape=[1, ppo_traffic.INPUTS])]
             session.get_outputs.return_value = []
             with self.assertRaisesRegex(ValueError, 'deterministic continuous'):
-                ppo_planner.OnnxPolicy('model.onnx')
+                ppo_traffic.TrafficPpoPlanner.load_policy('model.onnx')
             session.get_outputs.return_value = [
                 types.SimpleNamespace(name='deterministic_continuous_actions', shape=[1, 1])]
             session.run.return_value = [np.array([[np.nan]])]
-            policy = ppo_planner.OnnxPolicy('model.onnx')
+            policy = ppo_traffic.TrafficPpoPlanner.load_policy('model.onnx')
             with self.assertRaisesRegex(ValueError, 'Invalid PPO turn'):
-                policy(np.zeros(39))
+                policy(np.zeros(ppo_traffic.INPUTS))
 
     def test_rejects_invalid_output_shapes_and_infinite_actions(self):
         with patch.object(ppo_policy, 'import_module') as runtime:
             session = runtime.return_value.InferenceSession.return_value
-            session.get_inputs.return_value = [types.SimpleNamespace(name='obs_0', shape=[1, 39])]
+            session.get_inputs.return_value = [types.SimpleNamespace(name='obs_0', shape=[1, ppo_traffic.INPUTS])]
             session.get_outputs.return_value = [
                 types.SimpleNamespace(name='deterministic_continuous_actions', shape=[1, 1])]
-            policy = ppo_planner.OnnxPolicy('model.onnx')
+            policy = ppo_traffic.TrafficPpoPlanner.load_policy('model.onnx')
             for action in (np.array([.5]), np.array([[.5, .2]]), np.array([[np.inf]])):
                 with self.subTest(action=action):
                     session.run.return_value = [action]
                     with self.assertRaisesRegex(ValueError, 'Invalid PPO turn'):
-                        policy(np.zeros(39))
+                        policy(np.zeros(ppo_traffic.INPUTS))
             session.run.side_effect = RuntimeError('runtime failure')
             with self.assertRaisesRegex(ValueError, 'PPO inference failed'):
-                policy(np.zeros(39))
+                policy(np.zeros(ppo_traffic.INPUTS))
 
     def test_slice_probabilities_symmetry_skew_and_tail_folding(self):
         sym = ppo_policy.slice_probabilities(0., math.log(.8))
@@ -197,11 +197,11 @@ class OnnxPolicyTests(unittest.TestCase):
         sharp = ppo_policy.slice_probabilities(.9, -60.)
         self.assertEqual(sharp, (0., 0., 0., 1., 0.))
 
-    def test_real_round6_model_distribution_matches_deterministic_output(self):
+    def test_real_traffic_model_distribution_matches_deterministic_output(self):
         from pathlib import Path
-        model_path = Path(__file__).resolve().parents[1] / 'package/models/ppo_avoidance.onnx'
-        plain = ppo_planner.OnnxPolicy(str(model_path))
-        inspected = ppo_planner.OnnxPolicy(str(model_path), inspect_distribution=True)
+        model_path = Path(__file__).resolve().parents[1] / 'package/models/ppo_traffic.onnx'
+        plain = ppo_traffic.TrafficPpoPlanner.load_policy(str(model_path))
+        inspected = ppo_traffic.TrafficPpoPlanner.load_policy(str(model_path), inspect_distribution=True)
         vec = np.linspace(-.5, .5, plain.size, dtype=np.float32)
         turn = plain(vec)
         dist_turn, mu, log_sigma = inspected.predict_distribution(vec)
@@ -218,7 +218,7 @@ class PlannerTests(unittest.TestCase):
 
     def planner(self, turn, local=None):
         local = local or grid()
-        return PpoPlanner(local, VehicleEnvelope(.35, .35, .35, .35), SETTINGS,
+        return ppo_traffic.TrafficPpoPlanner(local, VehicleEnvelope(.35, .35, .35, .35), SETTINGS,
                           policy=lambda values: turn)
 
     def test_positive_action_turns_right_in_ros(self):
@@ -255,7 +255,7 @@ class PlannerTests(unittest.TestCase):
     def test_above_training_speed_has_identical_policy_input(self):
         def features(speed):
             return observation(np.ones(16), 0., 2., speed, 0.)
-        np.testing.assert_array_equal(features(.6), features(2.))
+        np.testing.assert_array_equal(features(2.), features(2.5))
 
     def test_final_metre_is_a_straight_approach(self):
         result = self.planner(1.).plan((5.3, 4., 3.), (6., 4.5, 3.), 100., None)
@@ -297,7 +297,7 @@ class PlannerTests(unittest.TestCase):
 
     def test_refuses_a_box_larger_than_validated(self):
         with self.assertRaises(ValueError):
-            PpoPlanner(grid(), box(half_x=1.7), SETTINGS, policy=lambda values: 0.)
+            ppo_traffic.TrafficPpoPlanner(grid(), box(half_x=1.7), SETTINGS, policy=lambda values: 0.)
 
     def test_holds_when_start_is_not_free(self):
         local = grid([(8, 16, 12)])
@@ -312,7 +312,7 @@ class PlannerTests(unittest.TestCase):
             def predict_distribution(self, values):
                 return .5, 1.5, math.log(.6)
 
-        planner = PpoPlanner(grid(), box(), {**SETTINGS, 'visual': True}, policy=DistStub())
+        planner = ppo_traffic.TrafficPpoPlanner(grid(), box(), {**SETTINGS, 'visual': True}, policy=DistStub())
         planner.plan((2., 4., 3.), (6., 4., 3.), 100., None)
         self.assertIsNotNone(planner.last_visual)
         self.assertAlmostEqual(planner.last_visual['heading_rad'], 0.)
@@ -382,7 +382,7 @@ class ControllerTests(unittest.TestCase):
         patches = [patch('drone_sorting.control.motion_controller.PlanningWorker', InlinePlanningWorker), patch('rospy.get_param', side_effect=lambda name, default=None: params.get(name, default)),
                    patch('rospy.Publisher'), patch('rospy.Subscriber'), patch('rospy.loginfo'),
                    patch('rospy.get_time', return_value=100.0),
-                   patch.object(ppo_planner, 'OnnxPolicy', return_value=lambda values: 0.)]
+                   patch.object(ppo_traffic, 'OnnxPolicy', return_value=lambda values: 0.)]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -447,7 +447,7 @@ class ControllerTests(unittest.TestCase):
                  patch('rospy.Publisher', side_effect=make_pub), \
                  patch('rospy.Subscriber'), patch('rospy.loginfo'), \
                  patch('rospy.get_time', return_value=100.0), \
-                 patch.object(ppo_planner, 'OnnxPolicy', return_value=StubPolicy()):
+                 patch.object(ppo_traffic, 'OnnxPolicy', return_value=StubPolicy()):
                 node = MotionController()
                 try:
                     node.execution.stream.clock = lambda: 100.0

@@ -1,6 +1,6 @@
 """Round 7 PPO steering ("traffic_v1"): 0.6-2.0 m/s among moving obstacles.
 
-Adds what round 6 cannot see: a longer look ahead, and where moving obstacles will be if they
+Predicts where moving obstacles will be if they
 keep their published velocity. Training computes the same values in TrafficSensing.cs.
 """
 import math
@@ -9,11 +9,11 @@ import numpy as np
 
 from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.ppo_policy import (
-    DIRECTIONS, TRAVEL_STEP, OnnxPolicy, free_travel, observation,
+    DIRECTIONS, TRAINED_SPEEDS, TRAVEL_STEP, OnnxPolicy, free_travel, observation,
 )
 
 TRAVEL_RANGE = 3.
-SPEEDS = (.6, 2.)
+SPEEDS = TRAINED_SPEEDS
 HOLD_SECONDS, HOLD_STEP = 3., .1
 SIZE = 2 * DIRECTIONS + 6
 INPUTS = SIZE + 5 + DIRECTIONS + 2
@@ -86,7 +86,7 @@ def predictions(movers, static_travel, position, heading, speed, lag):
 
 
 class TrafficPpoPlanner(PpoPlanner):
-    """Round 6's steering with traffic inputs. Movement approval is unchanged."""
+    """Steering with traffic inputs. Movement approval is unchanged."""
 
     evidence_age = 0.
 

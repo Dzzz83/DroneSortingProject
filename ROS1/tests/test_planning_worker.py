@@ -122,7 +122,7 @@ class PlanningEngineTests(unittest.TestCase):
         grid = OccupancyMap()
         grid.ingest(snapshot(), 100.)
         anchor, target = (4., 4., 3.), (8., 4., 3.)
-        settings = dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30., contract='round6')
+        settings = dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30., contract='traffic_v1')
         identity = (('test', 0), (grid.loaded, grid.boxes), target)
         request = PlanningRequest(1, identity, anchor, target, target, anchor, 100., 100., 50., copy(grid),
                                   VehicleEnvelope(.35, .35, .35, .35), 0, False)
@@ -134,7 +134,7 @@ class PlanningEngineTests(unittest.TestCase):
             def predict_distribution(self, values):
                 return .25, .75, -.4
 
-        with patch('drone_sorting.mapping.ppo_planner.OnnxPolicy', return_value=StubPolicy()):
+        with patch('drone_sorting.mapping.ppo_traffic.OnnxPolicy', return_value=StubPolicy()):
             disabled = PlanningEngine('ppo', settings, .6, 4000, ppo_visual=False)(request)
             self.assertIsNone(disabled.ppo_visual)
             enabled = PlanningEngine('ppo', settings, .6, 4000, ppo_visual=True)(request)

@@ -9,30 +9,14 @@ const workspaceHtml = readFileSync(new URL('../package/web/dashboard/workspace.h
 const workspaceJs = readFileSync(new URL('../package/web/dashboard/workspace.js', import.meta.url), 'utf8');
 const indexHtml = readFileSync(new URL('../package/web/dashboard/index.html', import.meta.url), 'utf8');
 
-class FakeElement {
-  constructor(id) {
-    this.id = id;
-    this.textContent = '';
-    this.hidden = false;
-    this.dataset = {};
-    this.style = {};
-    this.attributes = {};
-    this._innerHTML = '';
-  }
-  set innerHTML(html) {
-    this._innerHTML = html;
-  }
-  get innerHTML() {
-    return this._innerHTML;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-}
-
 const elements = new Map();
 function getEl(id) {
-  if (!elements.has(id)) elements.set(id, new FakeElement(id));
+  if (!elements.has(id)) {
+    elements.set(id, {
+      textContent: '', innerHTML: '', hidden: false, dataset: {}, style: {}, attributes: {},
+      setAttribute(name, value) { this.attributes[name] = String(value); },
+    });
+  }
   return elements.get(id);
 }
 
@@ -72,11 +56,9 @@ assert.equal(context.groupSliceProbs([Number.NaN, 0, 0.5, 0.5, 0]), null);
 
 const equalRounded = Array.from(context.roundPercentages([1 / 3, 1 / 3, 1 / 3]));
 assert.deepEqual(equalRounded, [33, 34, 33]);
-assert.equal(equalRounded.reduce((a, b) => a + b, 0), 100);
 
 const smallTie = Array.from(context.roundPercentages([0.004, 0.992, 0.004]));
 assert.deepEqual(smallTie, [1, 99, 0]);
-assert.equal(smallTie.reduce((a, b) => a + b, 0), 100);
 
 const text = id => getEl(id).textContent;
 const pcts = () => [text('ppo-pct-left'), text('ppo-pct-straight'), text('ppo-pct-right')];
@@ -165,45 +147,22 @@ receive({...base, workflow: {...base.workflow, algorithm: 'astar'}});
 assert.match(text('ppo-stage-title'), /A\*/);
 assert.deepEqual(pcts(), ['—', '—', '—']);
 
+function receiveMove(slice_probs) {
+  receive({...base, ppo_visual: {active: true, wait: false, stale: false, reason: 'MOVING', slice_probs}});
+}
+
 // 3. One-sided and symmetric live distributions + unrounded emphasis.
-receive({
-  ...base,
-  ppo_visual: {
-    active: true,
-    wait: false,
-    stale: false,
-    reason: 'MOVING',
-    slice_probs: [0.65, 0.35, 0.0, 0.0, 0.0],
-  },
-});
+receiveMove([0.65, 0.35, 0.0, 0.0, 0.0]);
 assert.deepEqual(pcts(), ['100%', '0%', '0%']);
 assert.equal(getEl('ppo-wait-banner').hidden, true);
 assert.ok(Number(getEl('ppo-arrow-left').style.strokeWidth) > Number(getEl('ppo-arrow-right').style.strokeWidth));
 assert.ok(Number(getEl('ppo-bar-left').attributes.width) > 90);
 assert.equal(getEl('ppo-bar-right').attributes.width, '0.00');
 
-receive({
-  ...base,
-  ppo_visual: {
-    active: true,
-    wait: false,
-    stale: false,
-    reason: 'MOVING',
-    slice_probs: [0.0, 0.0, 0.0, 0.25, 0.75],
-  },
-});
+receiveMove([0.0, 0.0, 0.0, 0.25, 0.75]);
 assert.deepEqual(pcts(), ['0%', '0%', '100%']);
 
-receive({
-  ...base,
-  ppo_visual: {
-    active: true,
-    wait: false,
-    stale: false,
-    reason: 'MOVING',
-    slice_probs: [0.1, 0.234, 0.334, 0.2, 0.132],
-  },
-});
+receiveMove([0.1, 0.234, 0.334, 0.2, 0.132]);
 assert.deepEqual(pcts(), ['33%', '34%', '33%']);
 
 // 4. Wait <-> Move transitions.
@@ -224,16 +183,7 @@ assert.equal(text('ppo-wait-banner'), 'WAIT');
 assert.deepEqual(pcts(), ['—', '—', '—']);
 assert.equal(getEl('ppo-bar-left').attributes.width, '0');
 
-receive({
-  ...base,
-  ppo_visual: {
-    active: true,
-    wait: false,
-    stale: false,
-    reason: 'MOVING',
-    slice_probs: [0.1, 0.1, 0.6, 0.1, 0.1],
-  },
-});
+receiveMove([0.1, 0.1, 0.6, 0.1, 0.1]);
 assert.equal(getEl('ppo-wait-banner').hidden, true);
 assert.deepEqual(pcts(), ['20%', '60%', '20%']);
 
@@ -253,10 +203,7 @@ assert.equal(text('ppo-stage-title'), 'Paused · intentional wait');
 assert.equal(getEl('ppo-wait-banner').hidden, true);
 assert.deepEqual(pcts(), ['—', '—', '—']);
 
-receive({
-  ...base,
-  ppo_visual: {active: true, wait: false, stale: false, reason: 'MOVING', slice_probs: [0.2, 0.2, 0.2, 0.2, 0.2]},
-});
+receiveMove([0.2, 0.2, 0.2, 0.2, 0.2]);
 assert.deepEqual(pcts(), ['40%', '20%', '40%']);
 
 // 6. Silent feed stall (> 0.5 s without snapshot) expires locally.
@@ -269,10 +216,7 @@ assert.equal(getEl('ppo-wait-banner').hidden, true);
 // Recovery on fresh snapshot.
 now = 600;
 connection('Connected', true);
-receive({
-  ...base,
-  ppo_visual: {active: true, wait: false, stale: false, reason: 'MOVING', slice_probs: [0.15, 0.15, 0.4, 0.15, 0.15]},
-});
+receiveMove([0.15, 0.15, 0.4, 0.15, 0.15]);
 assert.equal(text('ppo-connection'), 'Connected');
 assert.deepEqual(pcts(), ['30%', '40%', '30%']);
 

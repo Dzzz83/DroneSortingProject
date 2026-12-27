@@ -1,7 +1,7 @@
 """Strict CPU adapter for checkpoint pilot exports; has no movement authority.
 
 Pilot tensors are CHW: occupancy, loaded restriction, signed ROS X/Y velocity,
-validity. Branch 0 waits and branch 1 moves. Round 6 uses its existing adapter.
+validity. Branch 0 waits and branch 1 moves.
 """
 from importlib import import_module
 from pathlib import Path

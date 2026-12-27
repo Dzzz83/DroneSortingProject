@@ -31,6 +31,8 @@ parser.add_argument('--run-id', type=uuid.UUID)
 args = parser.parse_args()
 if args.timeout <= 0:
     parser.error('timeout must be positive')
+if args.algorithm == 'ppo' and args.speed < .6:
+    parser.error('traffic_v1 requires at least 0.6 m/s')
 if not 0 < args.speed <= 2:
     parser.error('speed must be in (0, 2] m/s')
 if not args.developer.strip():
@@ -59,7 +61,7 @@ for name in paths:
         target.write_bytes(source.read_bytes())
 (output / 'worktree.patch').write_bytes(subprocess.check_output(['git', 'diff', '--binary']))
 scene = project / 'Assets/Scenes/TwoWarehouseDelivery.unity'
-model = root / 'ROS1/package/models/ppo_avoidance.onnx'
+model = root / 'ROS1/package/models/ppo_traffic.onnx'
 sources = (
     list((root / 'ROS1/package/python').rglob('*.py'))
     + list((project / 'Assets/Scripts').rglob('*.cs'))

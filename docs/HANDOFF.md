@@ -1,56 +1,49 @@
-# Handoff — PPO Directions (`feat/arrows`)
+# Handoff — milestone3
 
-## Current task and state
+## Current state
 
-The dedicated live **PPO Directions** page at `/ppo` is implemented. The user
-reports that the corrected arrow layout works as intended. The requested documentation cleanup now leaves only HANDOFF, ARCHITECTURE,
-PLAN and PLAN_A under `docs/`. Setup and trial guidance live in README.
-No further feature task is assigned; await user direction.
+Stay on `milestone3` at `cbc3e89`. The Round 6 removal and documentation
+changes are **uncommitted**. Preserve the working tree, including the user's
+[Round 7 launch command](../README.md#run). No merge, commit or push was
+performed. The user requested a diagnosis of two failing tests and a
+documentation update. Await direction before changing tests or merging.
 
-Branch: `feat/arrows`, HEAD `76d1e09` (`update the arrows`). The documentation cleanup is uncommitted; pre-existing README and
-documentation edits were present when it began. This commit includes the previous
-Unity fan/material removal, project cleanup and web feature implementation.
-Do not describe those changes as uncommitted or switch branches.
+Round 7 (`traffic_v1`) is the current PPO default. The Round 6 runtime,
+weights, training configuration and standalone Unity demo are removed.
+Preserve Round 7, shared Move/Wait support, existing training runs and source
+snapshots. Keep the [recovery review gates](PLAN_A.md) and
+[ROS–Unity contracts](ARCHITECTURE.md#data-flow-and-essential-contracts).
 
-## Supported behavior
+## Verification and open tests
 
-Launch with `algorithm:=ppo dashboard:=true ppo_visual:=true`, then open
-`http://127.0.0.1:10002/ppo`. `ppo_visual` defaults to false; the user's missing
-percentages were resolved by enabling it, without a telemetry repair.
+Unity compilation, ROS typecheck, 82 affected Noetic tests and PPO dashboard
+checks passed. The full ROS suite passed 497 of 499 tests. Both failures
+reproduced on unmodified `cbc3e89`. No coupled mission verified Round 7
+against Forklift 2 after the cleanup.
 
-The drone faces upward. LEFT points horizontally from its left side, RIGHT
-horizontally from its right side, and STRAIGHT upward from above it. The
-former diagonal fan/cone and explanatory page footer are removed. Labels and
-percentages sit beside their arrows. Probabilities aggregate the retained five
-sectors into three and round to 100%; they describe the policy distribution,
-not measured execution odds. Intentional Wait shows **WAIT** with percentages
-suppressed; inactive/stale data shows `—`.
+Both failures are inherited by `HeuristicControllerTests` in
+[test_occupancy_controller.py](../ROS1/tests/test_occupancy_controller.py).
+The [controller](../ROS1/package/python/drone_sorting/control/motion_controller.py)
+replans clear heuristic routes at age ≥ 0.25 s. The diagonal/reversal test
+leaves the plan timestamp unset. The route-retention test supplies a
+one-second-old plan. Replanning replaces the injected route and mock planner.
+Both tests passed at 240 ms and failed at 250 ms in memory. If asked to fix
+them, use fresh heuristic routes and test the threshold separately. Preserve
+A* and D* Lite coverage.
 
-Read [the feature plan](PLAN.md#ppo-web-direction-plan),
-[setup](../README.md#setup-and-commands), [architecture](ARCHITECTURE.md), and
-[essential contracts](ARCHITECTURE.md#contract-implementation-references) as needed. The ROS display-only
-`reason` field feeds trial-scoped validated dashboard state and the existing
-10 Hz WebSocket. No movement authority belongs to the page.
+## Pending integration
 
-## Verification and limits
+[PR #22](https://github.com/Dzzz83/DroneSortingProject/pull/22) from
+`feat/milestone2` into `milestone3` is open with conflicts. The previous
+inspection compared `3a808bb` against `cbc3e89` before local cleanup. Recheck
+the merge against the current work before resolving it.
 
-- After the layout correction, the user tested the feature and reported it
-  working as intended. Contract, viewport and full-trip coverage were unspecified.
-- An earlier documentation session reran `node ROS1/tests/test_dashboard_ppo.mjs`:
-  passed, including horizontal/vertical geometry, rounding, Wait, stale/reset
-  behavior and routing assertions.
-- Earlier independent review passed 80 affected Noetic Python tests, ROS
-  typecheck and all three dashboard JS suites before the layout-only correction.
-- Earlier implementation reports covered browser fixtures and bounded coupled
-  checks across all four PPO contracts; live Wait used a scripted action schedule.
-  Natural Wait, full A-to-B and live PostgreSQL/history-server coverage remain
-  unestablished by those checks. Do not infer them from the user's latest report.
-
-## Preserve
-
-Keep ROS movement authority, loaded clearance, STOP/reset/queue rules, package
-mechanics, frozen ONNX models and existing training runs unchanged. Keep the
-unrelated [PPO recovery plan](PLAN_A.md#ppo-recovery-and-generalization-plan).
-`feat/milestone2` retains its separate i9 context. Existing ROS runtime packages
-are `onnxruntime`, `numpy`, `google.protobuf` and stdlib `math.erf`; do not add
-`onnx` or `scipy` to the runtime for this display.
+- Keep the milestone3 README. Combine the launch tests for Round 7 defaults,
+  visualization and incoming transformer weights.
+- Prioritize the incoming `history_v1` transformer while retaining Round 7.
+  Round 8 experiments are separate. The incoming loader lacks the
+  `inspect_distribution` keyword passed by `PpoPlanner`, even when visualization
+  is disabled. Transformer direction telemetry remains unsupported.
+- Adapt the incoming `CourseVoxelDump.cs` exporter to per-obstacle
+  `prediction.leadSeconds`. Check offline simulation against Unity's early
+  starts and fallback triggers. Preserve live forklift and pedestrian behavior.

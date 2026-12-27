@@ -79,9 +79,8 @@ class PlanningEngine:
                 self.planner = HeuristicPlanner(local_map, request.envelope, self.tuning)
             elif self.algorithm == 'ppo':
                 started = time.perf_counter()
-                contract = str(self.tuning.get('contract', 'round6'))
+                contract = str(self.tuning.get('contract', 'traffic_v1'))
                 planner_types = {
-                    'round6': PpoPlanner,
                     'shared_move_wait_v1': MoveWaitPlanner,
                     'shared_move_wait_v2': MoveWaitPlanner,
                     'traffic_v1': TrafficPpoPlanner,

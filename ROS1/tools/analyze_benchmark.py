@@ -40,9 +40,10 @@ def check_conditions(plan, slot, config, record):
     conditions = plan['conditions']
     hashes = conditions['sha256']
     scene = next(value for key, value in hashes.items() if key.endswith('/TwoWarehouseDelivery.unity'))
+    model_hash, = (value for key, value in hashes.items() if key.endswith('.onnx'))
     expected = dict(run_id=slot['run_id'], experiment_id=plan['experiment_id'],
                     algorithm=slot['algorithm'], speed=slot['speed'], motion_profile='constant',
-                    scene_sha256=scene, model_sha256=hashes['ROS1/package/models/ppo_avoidance.onnx'],
+                    scene_sha256=scene, model_sha256=model_hash,
                     scenario='TwoWarehouseDelivery', load='fixture-attached', ros='noetic',
                     unity='6000.6.0f1', head=conditions['revision'], os=conditions['os'])
     for key, value in expected.items():

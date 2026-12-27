@@ -8,7 +8,7 @@ namespace DroneSorting.PPO.EditorTools
 {
     /// <summary>
     /// Writes the open scene's collider layout (per top-level object: count and world bounds)
-    /// to Library/ColliderSurvey.txt, to choose flight heights and routes for the PPO demo.
+    /// to Library/ColliderSurvey.txt, to inspect warehouse geometry.
     /// </summary>
     public static class ColliderSurvey
     {

@@ -15,14 +15,21 @@ from drone_sorting.mapping.local_planner import VehicleEnvelope
 from drone_sorting.mapping.local_planner import PlanResult
 from drone_sorting.interfaces.movement_request import MovementRequest
 
-class OccupancyControllerTests(unittest.TestCase):
-    algorithm = 'astar'
+
+class SharedControllerChecks:
+    """Movement contracts exercised with each planner."""
 
     def setUp(self):
-        self.patches = [patch('drone_sorting.control.motion_controller.PlanningWorker', InlinePlanningWorker), patch('rospy.get_param', side_effect=lambda name, default: [4.0, 5.0, 3.0] if name == '~destination' else self.algorithm if name == '~algorithm' else default), patch('rospy.Publisher'), patch('rospy.Subscriber'), patch('rospy.get_time', return_value=100.0)]
-        for p in self.patches:
-            p.start()
-            self.addCleanup(p.stop)
+        parameters = {'~destination': [4., 5., 3.], '~algorithm': self.algorithm}
+        for replacement in (
+            patch('drone_sorting.control.motion_controller.PlanningWorker', InlinePlanningWorker),
+            patch('rospy.get_param', side_effect=parameters.get),
+            patch('rospy.Publisher'),
+            patch('rospy.Subscriber'),
+            patch('rospy.get_time', return_value=100.),
+        ):
+            replacement.start()
+            self.addCleanup(replacement.stop)
         self.node = MotionController()
         self.addCleanup(self.node.close)
         self.node.receive_grid(String(json.dumps(snapshot())))
@@ -267,61 +274,6 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertEqual(len({packet['sequence'] for packet in packets}), len(packets))
         self.node.status.publish.assert_called_once()
 
-    def test_cpu_bound_planner_does_not_hold_feedback_lock(self):
-        if self.algorithm == 'heuristic':
-            return  # Grid search is the Python/GIL contention case.
-        entered, release = threading.Event(), threading.Event()
-        measured = {}
-        def plan(start, *args):
-            entered.set()
-            begin = time.perf_counter()
-            iterations = 0
-            while not release.is_set() and time.perf_counter() - begin < 1.:
-                iterations += 1
-            measured['planner_s'] = time.perf_counter() - begin
-            measured['iterations'] = iterations
-            return PlanResult('READY', 'fixture', (start, self.node.goal))
-        self.node.planning_worker = PlanningWorker(self.node.planning_worker.compute, self.node.wake)
-        with patch('drone_sorting.mapping.local_goals.LocalGoalPlanner.plan', side_effect=plan):
-            self.assertEqual(self.node.update(100.), 'waiting_for_plan')
-            try:
-                self.assertTrue(entered.wait(1.))
-                begin = time.perf_counter()
-                status = dict(self.node.execution.status, stamp_ms=100001)
-                with patch('rospy.get_time', return_value=100.001):
-                    self.node.receive_feedback(String(json.dumps(status)))
-                measured['callback_s'] = time.perf_counter() - begin
-                self.assertLess(measured['callback_s'], .1)
-                self.assertTrue(self.node.planning_worker.thread.is_alive())
-            finally:
-                release.set()
-                self.node.planning_worker.close()
-        self.assertGreater(measured['iterations'], 0)
-
-    def test_grid_prefetch_joins_only_at_exact_endpoint_without_stop(self):
-        if self.algorithm == 'heuristic':
-            return
-        worker = self.defer_planning()
-        anchor = (4., 4.032, 3.)
-        self.node.route_target = self.node.goal
-        self.node.geometry = self.node.map.boxes
-        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
-        self.node.route = (self.node.command, anchor)
-        self.assertEqual(self.node._update(100.), 'MOVING')
-        self.assertEqual(worker.pending.anchor, anchor)
-        worker.complete()
-        self.assertEqual(self.node._update(100.), 'MOVING')
-        self.assertEqual(self.node.command, anchor)
-        self.node.execution.status.update(
-            stopped=False, sequence=self.node.execution.stream.sequence, queued_segments=1,
-            position=dict(x=4., y=4.016, z=3.))
-        self.assertEqual(self.node._update(100.), 'MOVING')
-        self.assertGreater(self.node.command[1], anchor[1])
-        packets = [json.loads(call.args[0].data) for call in self.node.publisher.publish.call_args_list]
-        self.assertEqual([packet['restart'] for packet in packets], [True, False, False])
-        self.assertEqual(packets[-1]['start'], dict(zip('xyz', anchor)))
-        self.assertEqual(self.node.planning_calls, 1)
-
     def test_worker_failure_stops_without_publishing_a_route(self):
         self.node.planning_worker = PlanningWorker(self.node.planning_worker.compute, self.node.wake)
         self.node.wake.clear()
@@ -390,64 +342,12 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertEqual(len(payload['current']['cells']), 32)
         self.assertEqual(issued, self.node.publisher.publish.call_args_list)
 
-    def test_grid_route_stats_match_the_issued_diagonal(self):
-        if self.algorithm == 'heuristic':
-            self.assertEqual(self.node.update(100.), 'MOVING')
-            self.assertIsNone(self.node.planner_stats)
-            return
-        self.node.goal = (4.5, 5., 3.)
-        self.assertEqual(self.node.update(100.), 'MOVING')
-        stats = self.node.planner_stats
-        self.assertEqual(stats['call'], 1)
-        self.assertGreater(len(stats['raw_path']), 2)
-        self.assertEqual(stats['smoothed_path'], ((4., 4., 3.), self.node.goal))
-        self.assertLessEqual(stats['smoothing_seconds'], self.node.planning_seconds)
-        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
-        self.assertGreater(packet['end']['x'], packet['start']['x'])
-        self.assertGreater(packet['end']['y'], packet['start']['y'])
-
-    def test_planning_totals_count_calls_including_hold_but_not_route_reuse(self):
-        self.assertEqual(self.node.planning_calls, 0)
-        self.node.geometry = self.node.map.boxes
-        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
-        self.node.planner = Mock()
-        self.node.planning_worker.compute.planner = self.node.planner
-        self.node.planning_worker.compute.assembly = ('test', 0, self.node.map.loaded, self.node.map.boxes)
-        self.node.planner.plan.return_value = PlanResult(
-            'READY', 'test_route', ((4., 4., 3.), (4., 5., 3.)))
-        with patch('drone_sorting.control.planning_worker.time.perf_counter', side_effect=[10., 10.02]):
-            self.assertEqual(self.node.update(100.), 'MOVING')
-        self.assertEqual(self.node.planning_calls, 1)
-        self.assertAlmostEqual(self.node.planning_total_seconds, .02)
-        self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=0, FAILED=0))
-        self.node.update(100.)
-        self.assertEqual(self.node.planning_calls, 1)
-        self.node.route = ()
-        with patch.object(self.node.planning_worker.compute.planner, 'plan', return_value=PlanResult('HOLD', 'test_blocked')), patch(
-                'drone_sorting.control.motion_controller.time.perf_counter', side_effect=[20., 20.03]):
-            self.assertEqual(self.node.update(100.), 'test_blocked')
-        self.assertEqual(self.node.planning_calls, 2)
-        self.assertAlmostEqual(self.node.planning_total_seconds, .05)
-        self.assertAlmostEqual(self.node.planning_maximum_seconds, .03)
-        self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=1, FAILED=0))
-
-    def test_planner_refusing_the_geometry_keeps_reporting_why(self):
-        self.node.geometry = self.node.planner = None
-        with patch('drone_sorting.control.motion_controller.VehicleEnvelope',
-                   side_effect=ValueError('box too large')):
-            for _ in range(3):  # not hidden behind geometry_unavailable after the first try
-                self.assertEqual(self.node.update(100.), 'invalid_input: box too large')
-
-    def test_incompatible_executor_cannot_start(self):
-        del self.node.execution.status['constant_chain_v1']
-        self.assertEqual(self.node.update(100.), 'constant_chain_unavailable')
-        self.node.publisher.publish.assert_not_called()
-
     def test_full_speed_refill_includes_diagonal_and_reversal_without_shortcut(self):
         self.node.speed = 2.
         self.node.geometry = self.node.map.boxes
         self.node.envelope = VehicleEnvelope(.45, .45, .45, .45)
         self.node.planner = Mock()
+        self.node.last_plan = 100.
         self.node.route = (self.node.command, (4.048, 4.064, 3.), (4., 4., 3.), self.node.goal)
         self.assertEqual(self.node.update(100.), 'MOVING')
         packets = [json.loads(call.args[0].data) for call in self.node.publisher.publish.call_args_list]
@@ -499,26 +399,6 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertGreater(packet['end']['x'], packet['start']['x'])
         self.assertEqual(packet['end']['y'], packet['start']['y'])
 
-    def test_retains_checked_search_route_until_consumed(self):
-        self.node.geometry = self.node.map.boxes
-        self.node.planner = Mock()
-        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
-        self.node.route = ((4., 4., 3.), (4., 5., 3.))
-        self.node.last_plan = 99.
-        self.assertEqual(self.node.update(100.), 'MOVING')
-        self.node.planner.plan.assert_not_called()
-
-    def test_launch_speed_accepts_two_and_rejects_invalid_values(self):
-        for speed in (2., 2.01, 0., -.1, True, float('inf'), float('nan')):
-            with self.subTest(speed=speed), patch('rospy.get_param', side_effect=lambda name, default:
-                    speed if name == '~speed' else default), patch('rospy.Publisher') as publisher:
-                if speed == 2.:
-                    self.assertEqual(MotionController().speed, 2.)
-                else:
-                    with self.assertRaises(ValueError):
-                        MotionController()
-                    publisher.assert_not_called()
-
     def test_plan_outlasting_queue_deadline_stops_even_with_fresh_grid(self):
         self.assertEqual(self.node._update(100.), 'MOVING')
         self.node.route = ()
@@ -558,24 +438,6 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assertTrue(restart['restart'])
         self.assertEqual(restart['start'], measured)
 
-    def test_bad_grid_invalidates_authorization_until_a_new_valid_snapshot(self):
-        self.node.receive_grid(String('{broken'))
-        self.assertTrue(self.node.update(100.0).startswith('invalid_input'))
-        self.assertIsNone(self.node.map.current)
-        self.assertEqual(self.node.update(100.0), 'occupancy_unavailable')
-
-    def test_lost_load_and_stale_course_hold(self):
-        self.node.course[0]['package_attached'] = False
-        self.assertEqual(self.node.update(100.0), 'package_not_attached')
-        self.node.course[0]['package_attached'] = True
-        self.assertEqual(self.node.update(100.6), 'occupancy_unavailable')
-
-    def test_reset_ends_an_active_trial(self):
-        self.node.receive_grid(String(json.dumps(snapshot(2, reset_sequence=1))))
-        self.node.course[0]['reset_sequence'] = 1
-        self.node.update(100.0)
-        self.assertEqual(self.node.terminal, 'course_reset')
-
     def test_float32_altitude_does_not_prevent_exact_horizontal_goal(self):
         altitude = 2.799999952316284
         self.node.command = (4.0, 4.0, altitude)
@@ -583,17 +445,6 @@ class OccupancyControllerTests(unittest.TestCase):
         self.node.execution.status['position']['z'] = altitude
         self.assertEqual(self.node.update(100.0), 'MOVING')
         self.assertEqual(self.node.route[-1], (4.0, 5.0, altitude))
-
-    def test_arrival_requires_stopped_feedback_and_an_empty_queue(self):
-        self.node.command = (4.0, 5.0, 3.0)
-        self.node.execution.status['position']['y'] = 5.0
-        self.node.execution.status['stopped'] = False
-        self.assertEqual(self.node.update(100.0), 'stopping_at_goal')
-        self.assertIsNone(self.node.terminal)
-        self.node.execution.status['stopped'] = True
-        self.node.execution.status['queued_segments'] = 0
-        self.assertEqual(self.node.update(100.0), 'ARRIVED')
-        self.assertEqual(self.node.terminal, 'ARRIVED')
 
     def test_low_speed_segments_fit_inside_the_execution_deadline(self):
         self.node.speed = .1
@@ -629,6 +480,162 @@ class OccupancyControllerTests(unittest.TestCase):
         self.assert_assembly_stop(snapshot(2, loaded=False))
         self.assertEqual(self.node.update(100.0), 'MOVING')
 
+
+class GridControllerChecks(SharedControllerChecks):
+    def test_cpu_bound_planner_does_not_hold_feedback_lock(self):
+        entered, release = threading.Event(), threading.Event()
+        measured = {}
+        def plan(start, *args):
+            entered.set()
+            begin = time.perf_counter()
+            iterations = 0
+            while not release.is_set() and time.perf_counter() - begin < 1.:
+                iterations += 1
+            measured['planner_s'] = time.perf_counter() - begin
+            measured['iterations'] = iterations
+            return PlanResult('READY', 'fixture', (start, self.node.goal))
+        self.node.planning_worker = PlanningWorker(self.node.planning_worker.compute, self.node.wake)
+        with patch('drone_sorting.mapping.local_goals.LocalGoalPlanner.plan', side_effect=plan):
+            self.assertEqual(self.node.update(100.), 'waiting_for_plan')
+            try:
+                self.assertTrue(entered.wait(1.))
+                begin = time.perf_counter()
+                status = dict(self.node.execution.status, stamp_ms=100001)
+                with patch('rospy.get_time', return_value=100.001):
+                    self.node.receive_feedback(String(json.dumps(status)))
+                measured['callback_s'] = time.perf_counter() - begin
+                self.assertLess(measured['callback_s'], .1)
+                self.assertTrue(self.node.planning_worker.thread.is_alive())
+            finally:
+                release.set()
+                self.node.planning_worker.close()
+        self.assertGreater(measured['iterations'], 0)
+
+    def test_grid_prefetch_joins_only_at_exact_endpoint_without_stop(self):
+        worker = self.defer_planning()
+        anchor = (4., 4.032, 3.)
+        self.node.route_target = self.node.goal
+        self.node.geometry = self.node.map.boxes
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.route = (self.node.command, anchor)
+        self.assertEqual(self.node._update(100.), 'MOVING')
+        self.assertEqual(worker.pending.anchor, anchor)
+        worker.complete()
+        self.assertEqual(self.node._update(100.), 'MOVING')
+        self.assertEqual(self.node.command, anchor)
+        self.node.execution.status.update(
+            stopped=False, sequence=self.node.execution.stream.sequence, queued_segments=1,
+            position=dict(x=4., y=4.016, z=3.))
+        self.assertEqual(self.node._update(100.), 'MOVING')
+        self.assertGreater(self.node.command[1], anchor[1])
+        packets = [json.loads(call.args[0].data) for call in self.node.publisher.publish.call_args_list]
+        self.assertEqual([packet['restart'] for packet in packets], [True, False, False])
+        self.assertEqual(packets[-1]['start'], dict(zip('xyz', anchor)))
+        self.assertEqual(self.node.planning_calls, 1)
+
+    def test_grid_route_stats_match_the_issued_diagonal(self):
+        self.node.goal = (4.5, 5., 3.)
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        stats = self.node.planner_stats
+        self.assertEqual(stats['call'], 1)
+        self.assertGreater(len(stats['raw_path']), 2)
+        self.assertEqual(stats['smoothed_path'], ((4., 4., 3.), self.node.goal))
+        self.assertLessEqual(stats['smoothing_seconds'], self.node.planning_seconds)
+        packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
+        self.assertGreater(packet['end']['x'], packet['start']['x'])
+        self.assertGreater(packet['end']['y'], packet['start']['y'])
+
+    def test_retains_checked_search_route_until_consumed(self):
+        self.node.geometry = self.node.map.boxes
+        self.node.planner = Mock()
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.route = ((4., 4., 3.), (4., 5., 3.))
+        self.node.last_plan = 99.
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        self.node.planner.plan.assert_not_called()
+
+
+class OccupancyControllerTests(GridControllerChecks, unittest.TestCase):
+    """Use A* for checks independent of planner selection."""
+    algorithm = 'astar'
+
+    def test_planning_totals_count_calls_including_hold_but_not_route_reuse(self):
+        self.assertEqual(self.node.planning_calls, 0)
+        self.node.geometry = self.node.map.boxes
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.planner = Mock()
+        self.node.planning_worker.compute.planner = self.node.planner
+        self.node.planning_worker.compute.assembly = ('test', 0, self.node.map.loaded, self.node.map.boxes)
+        self.node.planner.plan.return_value = PlanResult(
+            'READY', 'test_route', ((4., 4., 3.), (4., 5., 3.)))
+        with patch('drone_sorting.control.planning_worker.time.perf_counter', side_effect=[10., 10.02]):
+            self.assertEqual(self.node.update(100.), 'MOVING')
+        self.assertEqual(self.node.planning_calls, 1)
+        self.assertAlmostEqual(self.node.planning_total_seconds, .02)
+        self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=0, FAILED=0))
+        self.node.update(100.)
+        self.assertEqual(self.node.planning_calls, 1)
+        self.node.route = ()
+        with patch.object(self.node.planning_worker.compute.planner, 'plan', return_value=PlanResult('HOLD', 'test_blocked')), patch(
+                'drone_sorting.control.motion_controller.time.perf_counter', side_effect=[20., 20.03]):
+            self.assertEqual(self.node.update(100.), 'test_blocked')
+        self.assertEqual(self.node.planning_calls, 2)
+        self.assertAlmostEqual(self.node.planning_total_seconds, .05)
+        self.assertAlmostEqual(self.node.planning_maximum_seconds, .03)
+        self.assertEqual(self.node.planning_results, dict(READY=1, HOLD=1, FAILED=0))
+
+    def test_planner_refusing_the_geometry_keeps_reporting_why(self):
+        self.node.geometry = self.node.planner = None
+        with patch('drone_sorting.control.motion_controller.VehicleEnvelope',
+                   side_effect=ValueError('box too large')):
+            for _ in range(3):  # not hidden behind geometry_unavailable after the first try
+                self.assertEqual(self.node.update(100.), 'invalid_input: box too large')
+
+    def test_incompatible_executor_cannot_start(self):
+        del self.node.execution.status['constant_chain_v1']
+        self.assertEqual(self.node.update(100.), 'constant_chain_unavailable')
+        self.node.publisher.publish.assert_not_called()
+
+    def test_launch_speed_accepts_two_and_rejects_invalid_values(self):
+        for speed in (2., 2.01, 0., -.1, True, float('inf'), float('nan')):
+            with self.subTest(speed=speed), patch('rospy.get_param', side_effect=lambda name, default:
+                    speed if name == '~speed' else default), patch('rospy.Publisher') as publisher:
+                if speed == 2.:
+                    self.assertEqual(MotionController().speed, 2.)
+                else:
+                    with self.assertRaises(ValueError):
+                        MotionController()
+                    publisher.assert_not_called()
+
+    def test_bad_grid_invalidates_authorization_until_a_new_valid_snapshot(self):
+        self.node.receive_grid(String('{broken'))
+        self.assertTrue(self.node.update(100.0).startswith('invalid_input'))
+        self.assertIsNone(self.node.map.current)
+        self.assertEqual(self.node.update(100.0), 'occupancy_unavailable')
+
+    def test_lost_load_and_stale_course_hold(self):
+        self.node.course[0]['package_attached'] = False
+        self.assertEqual(self.node.update(100.0), 'package_not_attached')
+        self.node.course[0]['package_attached'] = True
+        self.assertEqual(self.node.update(100.6), 'occupancy_unavailable')
+
+    def test_reset_ends_an_active_trial(self):
+        self.node.receive_grid(String(json.dumps(snapshot(2, reset_sequence=1))))
+        self.node.course[0]['reset_sequence'] = 1
+        self.node.update(100.0)
+        self.assertEqual(self.node.terminal, 'course_reset')
+
+    def test_arrival_requires_stopped_feedback_and_an_empty_queue(self):
+        self.node.command = (4.0, 5.0, 3.0)
+        self.node.execution.status['position']['y'] = 5.0
+        self.node.execution.status['stopped'] = False
+        self.assertEqual(self.node.update(100.0), 'stopping_at_goal')
+        self.assertIsNone(self.node.terminal)
+        self.node.execution.status['stopped'] = True
+        self.node.execution.status['queued_segments'] = 0
+        self.assertEqual(self.node.update(100.0), 'ARRIVED')
+        self.assertEqual(self.node.terminal, 'ARRIVED')
+
     def test_invalid_algorithm_is_rejected_before_publishers_are_created(self):
         with patch('rospy.get_param', side_effect=lambda name, default: 'invalid' if name == '~algorithm' else default), patch('rospy.Publisher') as publisher:
             with self.assertRaisesRegex(ValueError, 'algorithm'):
@@ -652,9 +659,19 @@ class OccupancyControllerTests(unittest.TestCase):
             publisher.assert_not_called()
 
 
-class HeuristicControllerTests(OccupancyControllerTests):
-    """Exercise shared movement safeguards with the longer heuristic routes."""
+class HeuristicControllerTests(SharedControllerChecks, unittest.TestCase):
     algorithm = 'heuristic'
+
+    def test_clear_route_refreshes_at_quarter_second(self):
+        worker = self.defer_planning()
+        self.node.route = (self.node.command, self.node.goal)
+        self.node.geometry = self.node.map.boxes
+        self.node.envelope = VehicleEnvelope(.35, .35, .35, .35)
+        self.node.last_plan = 99.76
+        self.assertEqual(self.node.update(100.), 'MOVING')
+        self.assertIsNone(worker.pending)
+        self.assertEqual(self.node.update(100.01), 'waiting_for_plan')
+        self.assertEqual(worker.pending.anchor, self.node.command)
 
     def test_blocked_sides_keep_accumulating_recovery_time(self):
         self.node.started = 1000.
@@ -672,6 +689,7 @@ class HeuristicControllerTests(OccupancyControllerTests):
     def test_heuristic_steers_on_goal_bearing_without_exceeding_speed(self):
         self.node.goal = (4.6, 4.8, 3.)
         self.assertEqual(self.node.update(100.), 'MOVING')
+        self.assertIsNone(self.node.planner_stats)
         packet = json.loads(self.node.publisher.publish.call_args[0][0].data)
         self.assertTrue(packet['steering'])
         self.assertEqual(self.node.route[-1], self.node.goal)
@@ -692,8 +710,7 @@ class HeuristicControllerTests(OccupancyControllerTests):
         self.assertTrue(stop['stop'])
 
 
-class DStarControllerTests(OccupancyControllerTests):
-    """Run the existing command-boundary regressions through D* Lite too."""
+class DStarControllerTests(GridControllerChecks, unittest.TestCase):
     algorithm = 'dstar_lite'
 
     def test_selected_planner_does_not_call_astar(self):

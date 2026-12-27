@@ -56,8 +56,8 @@ class MotionController:
         if self.algorithm == 'ppo':
             defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
             self.tuning = rospy.get_param('~ppo', defaults)
-            contract = rospy.get_param('~ppo_contract', 'round6')
-            if contract not in ('round6', 'shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
+            contract = rospy.get_param('~ppo_contract', 'traffic_v1')
+            if contract not in ('shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
                 raise ValueError('Invalid PPO contract')
             if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
                 raise ValueError('Invalid PPO tuning keys')
@@ -87,7 +87,8 @@ class MotionController:
             raise ValueError('Destination is required')
         self.goal = tuple(destination)
         self.run_observation = RunObservation('navigation', self.goal, avoidance_mode='occupancy')
-        self.speed = read_float('speed', 0.4)
+        traffic_ppo = self.algorithm == 'ppo' and self.tuning.get('contract') == 'traffic_v1'
+        self.speed = read_float('speed', 1.6 if traffic_ppo else 0.4)
         if (
             len(self.goal) != 3
             or not all((math.isfinite(v) for v in self.goal))
@@ -405,7 +406,7 @@ class MotionController:
                         and not decision_due and self.plan_request is None):
                     return self.hold(now, 'ppo_wait')
                 if self.route and self.route[-1] == goal:
-                    # Round 6 keeps its established final connector. The candidate
+                    # Round 7 keeps its established final connector. The candidate
                     # continues to decide, including Wait, through final approach.
                     decision_due = decision_due and isinstance(self.planner, MoveWaitPlanner)
         vertical = goal[:2] == self.command[:2] and goal[2] != self.command[2]

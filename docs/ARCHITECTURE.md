@@ -18,7 +18,7 @@ Unity runtime scripts are under `Unity/Assets/Scripts/`.
 | --- | --- |
 | Launch and transport | `setup.sh` / `setup.ps1` prepare the shared `compose.yaml` runtime using `ROS1/docker/Dockerfile` and `ROS1/requirements/runtime.txt`. Native Linux retains `ROS1/scripts/run_warehouse.sh`. Both launch `ROS1/package/launch/warehouse.launch`; `ROS1/package/nodes/unity_endpoint.py` connects ROS and host Unity. |
 | Local sensing and mapping | Unity `Sensors/LocalOccupancyPublisher.cs` and `LocalVoxelCapture.cs` capture occupancy and instantaneous obstacle velocity. ROS `mapping/occupancy.py` validates input and retains map evidence; `mapping/occupancy_projection.py` supplies shared policy channels. |
-| Route proposals | `mapping/local_planner.py`, `dstar_lite.py`, `heuristic_planner.py`, `ppo_planner.py` and `ppo_move_wait.py` implement planner modes. `control/planning_worker.py` owns planner state and bounded background requests; it cannot publish movement. |
+| Route proposals | `mapping/local_planner.py`, `dstar_lite.py`, `heuristic_planner.py`, `ppo_planner.py`, `ppo_traffic.py` (default PPO) and `ppo_move_wait.py` implement planner modes. `control/planning_worker.py` owns planner state and bounded background requests; it cannot publish movement. |
 | Movement authority | `control/motion_controller.py` alone publishes approved trajectories. `trajectory_execution.py`, `approved_trajectory.py` and `path_approval.py` manage execution state and approval checks. |
 | Physical execution | Unity `ROS/DroneCommandSubscriber.cs` executes approved pieces; `DroneStatePublisher.cs` and `Warehouse/WarehouseCourse.cs` provide feedback and independent course observations. |
 | Package handling | Unity `Packages/PackageHandling.cs`, `DeliveryPackage.cs` and `ROS/PackageActionBridge.cs` own attachment/release acknowledgements. ROS `perception/` and `mission/` support visual pickup work; loaded navigation does not establish a complete pickup mission. |
@@ -59,7 +59,12 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
   `ROS/PackageActionBridge.cs` and ROS `perception/`. RGB, optical-axis metric
   depth, calibration and capture pose must match; invalid depth remains NaN.
   Only physical attachment/release produces `PICKUP_DONE` / `DROP_DONE`.
-- Policy: `mapping/ppo_policy.py`, `ppo_pilot_policy.py`, `ppo_move_wait.py`
+- Round 7 (`traffic_v1`) pairs `mapping/ppo_traffic.py` and `ppo_policy.py`
+  with Unity's `TrafficSensing.cs` and `TrafficAvoidanceAgent.cs`. The
+  `ppo_traffic.onnx` model consumes 61 values and selects a steering turn.
+  Traffic predictions use observed obstacle velocities. Round 7 has no
+  explicit Wait action.
+- Shared Move/Wait policies use `mapping/ppo_pilot_policy.py`, `ppo_move_wait.py`
   and `ppo_recovery.py`, paired with `Unity/Assets/PPO/`. Shared grids use five
   float32 CHW channels (occupancy, loaded restriction, ROS X/Y velocity, validity),
   spatial axes Y then X. v1 has 28 vector values; v2 has 32, with the same
@@ -79,7 +84,7 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
 The native dashboard binds to loopback. Compose explicitly sets
 `DRONE_DASHBOARD_HOST=0.0.0.0` inside the container and publishes endpoint
 10000 and dashboard 10002 only on host loopback. `ROS1/docker/check_runtime.sh`
-validates dependencies, models and configuration without starting a mission.
+validates dependencies, the PPO model and configuration without starting a mission.
 
 - [README](../README.md): supported setup, launch, operating limits and checks.
 - [PLAN](PLAN.md): PPO direction page; [PLAN_A](PLAN_A.md): recovery work and gates.

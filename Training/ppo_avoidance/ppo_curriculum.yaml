@@ -1,5 +1,5 @@
 # Scratch curriculum, one real-grid arena; run_curriculum.py records per-chunk max_steps.
-# Round 6 stays deployed; stage advancement requires two complete seeded evaluations.
+# Stage advancement requires two complete seeded evaluations.
 behaviors:
   DronePolicyPilot:
     trainer_type: ppo

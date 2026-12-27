@@ -15,7 +15,7 @@ namespace DroneSorting.PPO
         private readonly bool[] nodeFree;
         private readonly Queue<int> queue = new Queue<int>();
         private float height;
-        // Preserve the last finite value across queries and episodes, as in Round 6.
+        // Preserve the last finite value across queries and episodes.
         private float lastRoute = float.PositiveInfinity;
 
         public AvoidanceRouteField(Transform transform, float size)

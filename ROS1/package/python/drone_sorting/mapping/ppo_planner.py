@@ -1,7 +1,7 @@
 """Reactive PPO navigation with worker-owned trip and simulation-time state.
 
 The policy only chooses a heading. Every proposed steering piece still needs
-fresh loaded sweep approval by the sole movement owner. Round 6 encoding and
+fresh loaded sweep approval by the sole movement owner. Observation encoding and
 ONNX Runtime handling live in ppo_policy.
 """
 import math
@@ -12,8 +12,8 @@ import numpy as np
 from drone_sorting.mapping.clearance import ObservedClearance
 from drone_sorting.mapping.local_planner import PlanResult
 from drone_sorting.mapping.ppo_policy import (
-    DIRECTIONS, MAX_TURN_RATE, VALIDATED_ENVELOPE, OnnxPolicy,
-    build_visual_payload, free_travel, observation, wrap,
+    DIRECTIONS, MAX_TURN_RATE, VALIDATED_ENVELOPE,
+    build_visual_payload, wrap,
 )
 
 
@@ -76,7 +76,7 @@ class PpoPlanner:
 
     @staticmethod
     def load_policy(path, inspect_distribution=False):
-        return OnnxPolicy(path, inspect_distribution=inspect_distribution)
+        raise NotImplementedError("Select a concrete PPO policy")
 
     def cancel(self):
         """The controller discarded a proposal after a stop."""
@@ -159,6 +159,4 @@ class PpoPlanner:
         return self.policy(vector), None
 
     def inputs(self, clearance, current, start, physical, bearing, distance, trail):
-        travel = free_travel(clearance, start, self.heading)
-        self.last_inputs = travel, trail
-        return np.concatenate((observation(travel, bearing, distance, self.speed, self.last_turn), trail))
+        raise NotImplementedError("Select a concrete PPO observation encoder")

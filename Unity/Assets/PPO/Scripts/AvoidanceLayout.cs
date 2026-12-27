@@ -4,7 +4,7 @@ using UnityEngine;
 namespace DroneSorting.PPO
 {
     /// <summary>Draws one local layout into the arena's reusable obstacle pool.
-    /// Serialized layout settings stay on AvoidanceArena. Random calls retain Round 6 order.
+    /// Serialized layout settings stay on AvoidanceArena. Random calls retain their original order.
     /// Episode acceptance and route rewards belong to the arena and route field.</summary>
     internal sealed class AvoidanceLayout
     {

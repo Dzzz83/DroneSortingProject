@@ -41,7 +41,7 @@ bash setup.sh
 
 For a custom Editor location, pass `-UnityEditor "C:\path\to\Unity.exe"` on
 Windows or set `UNITY_EDITOR=/path/to/Unity` on Linux. Setup downloads the
-required LFS assets, builds ROS and checks dependencies, maps and PPO models.
+required LFS assets, builds ROS and checks dependencies, maps and the PPO model.
 This Docker setup does not install host Python or ROS. The existing Linux
 launcher commands below require a separate native Noetic or Distrobox
 `ros-noetic` workspace and local PPO dependencies in `ROS1/build/ppo-deps`.
@@ -74,11 +74,16 @@ bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=tr
 bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
 ```
 
-**PPO — 1.5 m/s, with direction display**
+**PPO Round 7 — 1.6 m/s, with direction display**
 
 ```bash
-PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=round6 speed:=1.5 dashboard:=true ppo_visual:=true
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=traffic_v1 speed:=1.6 dashboard:=true ppo_visual:=true
 ```
+
+With `algorithm:=ppo`, the default contract is `traffic_v1` and the default
+speed is 1.6 m/s. Round 7 supports 0.6–2.0 m/s. Enable `ppo_visual:=true`
+to see direction percentages. They show the policy's steering distribution.
+ROS checks clearance before authorizing movement.
 
 Open the [dashboard](http://127.0.0.1:10002) or
 [PPO Directions](http://127.0.0.1:10002/ppo). Stop Unity Play mode and press

@@ -13,11 +13,8 @@ class ApprovedTrajectoryTests(unittest.TestCase):
     def move(self, start=(0, 0, 3), end=(.1, 0, 3), now=10.1, epoch=1):
         return json.loads(self.stream.move(start, end, epoch, 2.0, now, self.status))
 
-    def test_first_segment_requires_restart(self):
+    def test_only_first_segment_restarts_the_chain(self):
         self.assertTrue(self.move()["restart"])
-
-    def test_subsequent_segment_is_ordered(self):
-        self.move()
         step = self.move((.1, 0, 3), (.2, 0, 3))
         self.assertEqual(step["sequence"], 2)
         self.assertFalse(step["restart"])
@@ -42,10 +39,6 @@ class ApprovedTrajectoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.move(now=10.51)
 
-    def test_no_unbounded_segments(self):
-        with self.assertRaises(ValueError):
-            self.move(end=(1, 0, 3))
-
     def test_stop_clears_chain_and_restart(self):
         self.move()
         stop = json.loads(self.stream.stop(1))
@@ -66,8 +59,8 @@ class ApprovedTrajectoryTests(unittest.TestCase):
             with self.subTest(epoch=epoch), self.assertRaises(ValueError):
                 self.move(epoch=epoch)
 
-    def test_invalid_numbers_rejected(self):
-        for end in ((float("nan"), 0, 3), (float("inf"), 0, 3), (0, 0, 3)):
+    def test_invalid_segment_endpoints_rejected(self):
+        for end in ((1, 0, 3), (float("nan"), 0, 3), (float("inf"), 0, 3), (0, 0, 3)):
             with self.subTest(end=end), self.assertRaises(ValueError):
                 self.move(end=end)
 

@@ -31,21 +31,22 @@ class WarehouseLaunchTests(unittest.TestCase):
 
     def test_algorithm_argument_selects_one_controller_with_shared_speed(self):
         for algorithm in ('astar', 'heuristic', 'dstar_lite', 'ppo'):
-            result = self.resolve(['algorithm:=' + algorithm, 'speed:=0.3'])
+            result = self.resolve(['algorithm:=' + algorithm, 'speed:=0.8'])
             self.assertEqual(result.params['/motion_controller/algorithm'].value, algorithm)
             self.assertEqual(result.params['/motion_controller/motion_profile'].value, 'constant')
             if algorithm == 'ppo':
                 model = Path(result.params['/motion_controller/ppo/model'].value)
                 self.assertTrue(model.is_file())
-            self.assertEqual(result.params['/motion_controller/speed'].value, .3)
+            self.assertEqual(result.params['/motion_controller/speed'].value, .8)
             self.assertCountEqual([n.name for n in result.nodes], ['unity_endpoint', 'motion_controller'])
 
-    def test_ppo_contract_selects_its_own_model(self):
-        for contract, name in (('round6', 'ppo_avoidance.onnx'), ('traffic_v1', 'ppo_traffic.onnx')):
-            result = self.resolve(['algorithm:=ppo', 'ppo_contract:=' + contract])
-            model = Path(result.params['/motion_controller/ppo/model'].value)
-            self.assertEqual(model.name, name)
-            self.assertTrue(model.is_file())
+    def test_ppo_defaults_to_traffic_model_and_supported_speed(self):
+        result = self.resolve(['algorithm:=ppo'])
+        self.assertEqual(result.params['/motion_controller/ppo_contract'].value, 'traffic_v1')
+        self.assertEqual(result.params['/motion_controller/speed'].value, 1.6)
+        model = Path(result.params['/motion_controller/ppo/model'].value)
+        self.assertEqual(model.name, 'ppo_traffic.onnx')
+        self.assertTrue(model.is_file())
 
     def test_ppo_visual_defaults_false_and_preserves_movement_settings(self):
         baseline = self.resolve(['algorithm:=ppo'])

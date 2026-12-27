@@ -5,7 +5,7 @@ Unity scene (CourseVoxelDump.Run), its forklifts (DynamicForklift's rules) and a
 Unity's trajectory executor that enforces the same segment rules. ROS itself is replaced by a simulated clock and topics,
 so transport delays, physics and the mission node are NOT covered.
 
-  python Training/ppo_avoidance/fly_course.py ppo --model MODEL.onnx [--speed 0.4]
+  python Training/ppo_avoidance/fly_course.py ppo [--model MODEL.onnx] [--speed 1.6]
   python Training/ppo_avoidance/fly_course.py astar
   python Training/ppo_avoidance/fly_course.py ppo astar heuristic --trips 40   # same random trips for each
 """
@@ -322,12 +322,9 @@ def fly(course, start, goal, algorithm, speed, params, limit=300., verbose=False
 def planner_params(algorithm, model):
     if algorithm != "ppo":
         return {}
-    import onnxruntime
-    inputs = onnxruntime.InferenceSession(str(model or ROOT / "ROS1/package/models/ppo_avoidance.onnx"),
-                                          providers=["CPUExecutionProvider"]).get_inputs()
-    contract = {"~ppo_contract": "traffic_v1"} if inputs[0].shape[-1] > 39 else {}
-    return {**contract, "~ppo": dict(model=model or str(ROOT / "ROS1/package/models/ppo_avoidance.onnx"),
-                         decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)}
+    path = model or str(ROOT / "ROS1/package/models/ppo_traffic.onnx")
+    return {"~ppo_contract": "traffic_v1",
+            "~ppo": dict(model=path, decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)}
 
 
 def random_trips(course, count, seed):
@@ -396,7 +393,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("algorithm", nargs="+", choices=("ppo", "astar", "heuristic", "dstar_lite"))
     parser.add_argument("--model")
-    parser.add_argument("--speed", type=float, default=.4)
+    parser.add_argument("--speed", type=float)
     parser.add_argument("--start", type=float, nargs=3, default=[34., 50., 3.])
     parser.add_argument("--goal", type=float, nargs=3, default=[34., 143.5, 2.8])
     parser.add_argument("--map", action="store_true", help="draw the flown path over the course")
@@ -407,6 +404,10 @@ def main():
     parser.add_argument("--scene-traffic", action="store_true", help="keep the scene's exact forklift timing on every trip")
     parser.add_argument("--workers", type=int, default=20)
     args = parser.parse_args()
+    if args.speed is None:
+        args.speed = 1.6 if "ppo" in args.algorithm else .4
+    if "ppo" in args.algorithm and not .6 <= args.speed <= 2.:
+        parser.error("traffic_v1 requires 0.6 to 2.0 m/s")
     if args.trips:
         return sweep(args)
     for algorithm in args.algorithm:

@@ -7,7 +7,7 @@ namespace DroneSorting.PPO
 {
     /// <summary>
     /// One square training arena: floor, boundary walls, box obstacles, a goal marker and one
-    /// DroneAvoidanceAgent. Every episode draws a new layout (loading yard, doorways,
+    /// TrafficAvoidanceAgent. Every episode draws a new layout (loading yard, doorways,
     /// a building with one door, or scattered boxes) and keeps it only if the drone's safety box has a route to the goal.
     /// </summary>
     public class AvoidanceArena : MonoBehaviour, IAvoidanceCourse
@@ -51,7 +51,7 @@ namespace DroneSorting.PPO
                 flightHeightRange = new Vector2(2.8f, 2.8f);
                 Traffic = new DynamicAvoidanceScenario(transform);
             }
-            if (!policyPilot && AvoidanceTrainingManager.TrafficMode)
+            if (!policyPilot)
             {
                 flightHeightRange = new Vector2(2.6f, 3f);
                 maxEpisodeSteps = 12000; // 240 s
@@ -106,10 +106,10 @@ namespace DroneSorting.PPO
                 && (!cnn || System.Environment.GetEnvironmentVariable("PPO_SHARED_GRID") != "48"))
                 throw new System.InvalidOperationException("Recovery contract requires a 5x48x48 CNN");
             parameters.BehaviorName = policyPilot ? "DronePolicyPilot"
-                : Vehicles != null ? TrafficAvoidanceAgent.BehaviorNameValue : DroneAvoidanceAgent.BehaviorNameValue;
+                : TrafficAvoidanceAgent.BehaviorNameValue;
             parameters.BrainParameters.VectorObservationSize = policyPilot
                 ? (cnn ? DronePolicyPilotAgent.ConfiguredVectorSize : DronePolicyPilotAgent.StackedSize)
-                : Vehicles != null ? TrafficAvoidanceAgent.ObservationSize : DroneAvoidanceAgent.ObservationSize;
+                : TrafficAvoidanceAgent.ObservationSize;
             parameters.BrainParameters.NumStackedVectorObservations = 1;
             parameters.BrainParameters.ActionSpec = policyPilot
                 ? new Unity.MLAgents.Actuators.ActionSpec(1, new[] { 2 })
@@ -124,15 +124,9 @@ namespace DroneSorting.PPO
                 agent.dynamicArena = Dynamic ? this : null;
                 agent.MaxStep = Dynamic ? 0 : 256;
             }
-            else if (Vehicles != null)
-            {
-                var agent = drone.AddComponent<TrafficAvoidanceAgent>();
-                agent.course = this;
-                agent.MaxStep = maxEpisodeSteps;
-            }
             else
             {
-                var agent = drone.AddComponent<DroneAvoidanceAgent>();
+                var agent = drone.AddComponent<TrafficAvoidanceAgent>();
                 agent.course = this;
                 agent.MaxStep = maxEpisodeSteps;
             }

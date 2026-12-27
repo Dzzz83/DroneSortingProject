@@ -1,11 +1,11 @@
 <a id="ppo-web-direction-plan"></a>
 
-# Active feature plan — PPO direction page (`feat/arrows`)
+# PPO direction page
 
-Status: implemented in `76d1e09`; the user tested the corrected arrow layout
-and reports it works as intended. Renderer geometry/state tests pass. Earlier
-unit, browser-fixture and bounded coupled checks retain the limits recorded in
-[HANDOFF](HANDOFF.md). The page uses display-only `/drone/ppo/visual` telemetry.
+Implemented in `76d1e09`. The user confirmed the corrected arrow layout.
+The page uses display-only `/drone/ppo/visual` telemetry. Earlier coupled
+checks did not establish natural Wait behavior or full A-to-B travel.
+See [HANDOFF](HANDOFF.md) for current integration and verification limits.
 The separate [PPO recovery and training plan](PLAN_A.md) retains its existing
 review gates and constraints.
 
@@ -14,7 +14,7 @@ review gates and constraints.
 - Add `/ppo` on the existing live dashboard (`http://localhost:10002/ppo`),
   titled **PPO Directions**, linked from existing dashboard navigation.
   Use `algorithm:=ppo dashboard:=true ppo_visual:=true`; both optional launch
-  switches retain their existing defaults. Support `round6`, `traffic_v1`,
+  switches retain their existing defaults. Support `traffic_v1`,
   `shared_move_wait_v1` and `shared_move_wait_v2`.
 - Show a fixed drone graphic facing upward with three arrows and only these
   directional labels: **LEFT / STRAIGHT / RIGHT**. LEFT is directly left of the
@@ -162,9 +162,9 @@ Root `setup.sh` and `setup.ps1` check tools/Editor availability, retrieve requir
 LFS assets, build ROS and run the image's dependency/model check. Keep native
 Linux launchers available. Bind the container dashboard explicitly and publish
 both ports only on host loopback. README owns prerequisites, setup and four
-launch commands (2.0 m/s grid/heuristic, 1.5 m/s PPO with visualization).
+launch commands (2.0 m/s grid/heuristic, 1.6 m/s Round 7 PPO with visualization).
 
-Implemented. Verification passed: shell/PowerShell syntax, six mocked setup
+Original setup verification covered shell/PowerShell syntax, six mocked setup
 success/failure scenarios, Compose resolution, image build and runtime check,
 29 Noetic dashboard tests and ROS typecheck. On the existing Linux host using
 Podman's Docker API, both dashboard pages returned HTTP 200, endpoint TCP 10000

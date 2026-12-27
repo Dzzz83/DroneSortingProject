@@ -9,7 +9,7 @@ success rate alone cannot unlock them.
 The user authorized implementing/verifying/publishing the one-arena CPU
 control workflow for launch on the i9. The later treatment queue remains
 subject to the control review. This document alone authorizes no stage
-transition or deployment. Keep Round 6 deployed and
+transition or deployment. Keep Round 7 deployed and
 preserve the [existing runs and source snapshots](HANDOFF.md).
 
 ## PPO checkpoint tracker
@@ -312,9 +312,9 @@ the warehouse course. Keep the deployed model intact during comparisons.
 
 - [ ] Verify contract and sensor parity, loaded clearance and command
   timing. Confirm all four planners support the shared sensor setup.
-  Freeze paired Round 6 and candidate trials on the extended staggered
+  Freeze paired Round 7 and candidate trials on the extended staggered
   yard with both approach-triggered forklifts. Use identical controller
-  settings, traffic conditions and timeout. Record that Round 6 lacks Wait.
+  settings, traffic conditions and timeout. Record that Round 7 lacks Wait.
 - [ ] Start at 0.6 m/s, then 1.2 and 2.0 m/s. Use at least three paired
   attempts per speed where safe. The previous high-speed study
   recorded forklift contacts. Stop on contact, detachment, starvation or
@@ -326,7 +326,7 @@ the warehouse course. Keep the deployed model intact during comparisons.
   A ROS completion message alone is insufficient.
 - [ ] Report all attempts and paired times. Require repeatable dynamic
   gains, no static success regression, no safety failure and ≤5% median
-  slowdown on matched static successes. Keep Round 6 on uncertain results.
+  slowdown on matched static successes. Keep Round 7 on uncertain results.
   Retain original result artifacts and record the review outcome in [handoff](HANDOFF.md).
   Promotion is a separate decision. Switch model and configuration together
   only with approval, repeat the coupled smoke test and roll back both
@@ -363,7 +363,7 @@ The v2 reward is −0.01/s elapsed, −0.05/s extra when blocked,
 The additional −0.02/s loop charge requires translation, a full 10 s
 window, ≥360° absolute net rotation, ≥1 m travel, efficiency ≤0.25,
 a local return and <0.5 m best route progress. Exclude rejected ticks,
-Wait and transitions. Preserve v1 and Round 6 compatibility.
+Wait and transitions. Preserve v1 and Round 7 compatibility.
 
 ## Verification procedures
 

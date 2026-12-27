@@ -8,12 +8,13 @@ from unittest.mock import patch
 import numpy as np
 from std_msgs.msg import String
 
-from test_ppo_planner import SETTINGS, box
+from test_ppo_planner import box
 from test_occupancy import snapshot
 from planning_fixtures import InlinePlanningWorker, DeferredPlanningWorker
 from drone_sorting.mapping.occupancy import OccupancyMap
 from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
 from drone_sorting.control.motion_controller import MotionController
+SETTINGS = dict(model='unused', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30., speed=.4)
 
 
 def shared_snapshot(sequence=1, stamp=100.):

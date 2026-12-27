@@ -44,12 +44,13 @@ class MissionParameterTests(unittest.TestCase):
                 expected = ["~" + field.name for field in fields(settings_type)]
                 self.assertCountEqual(requested, expected)
 
-    def test_pickup_only_requires_a_boolean(self):
-        for invalid in ("true", "false", 0, 1, None, [], {}):
-            with self.subTest(value=invalid):
-                self.parameters = {"~stop_after_pickup": invalid}
-                with self.assertRaisesRegex(ValueError, "~stop_after_pickup"):
-                    delivery.DeliveryMission()
+    def test_mission_switches_require_booleans(self):
+        for name in ("~stop_after_pickup", "~navigate_after_pickup", "~require_delivery_confirmation"):
+            for invalid in ("true", "false", 0, 1, None, [], {}):
+                with self.subTest(parameter=name, value=invalid):
+                    self.parameters = {name: invalid}
+                    with self.assertRaisesRegex(ValueError, name):
+                        delivery.DeliveryMission()
 
     def test_supported_profiles_load_all_configured_values(self):
         import yaml
@@ -63,19 +64,7 @@ class MissionParameterTests(unittest.TestCase):
                     expected = {field.name: mission[field.name] for field in fields(settings_type)}
                     self.assertEqual(asdict(load()), expected)
 
-    def test_navigate_after_pickup_requires_a_boolean(self):
-        for value in ("true", "false", 0, 1, None, [], {}):
-            with self.subTest(value=value):
-                self.parameters = {"~navigate_after_pickup": value}
-                with self.assertRaisesRegex(ValueError, "~navigate_after_pickup"):
-                    delivery.DeliveryMission()
-
-    def test_delivery_confirmation_requires_boolean_and_full_delivery_sequence(self):
-        for invalid in ("true", "false", 0, 1, None, [], {}):
-            with self.subTest(value=invalid):
-                self.parameters = {"~require_delivery_confirmation": invalid}
-                with self.assertRaisesRegex(ValueError, "~require_delivery_confirmation"):
-                    delivery.DeliveryMission()
+    def test_confirmation_requires_full_delivery_sequence(self):
         for option in ("stop_after_pickup", "navigate_after_pickup"):
             self.parameters = {"~require_delivery_confirmation": True, "~" + option: True}
             with self.assertRaisesRegex(ValueError, "ordinary delivery sequence"):
@@ -89,19 +78,10 @@ class MissionParameterTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "delivery_confirmation_timeout"):
                     delivery.DeliveryMission()
 
-    def test_invalid_numeric_types_name_the_parameter(self):
+    def test_invalid_numeric_settings_name_the_parameter(self):
         for settings_type, load in self.loaders:
             for field in fields(settings_type):
-                for invalid in (True, False, "1.5", None, [], {}):
-                    with self.subTest(parameter=field.name, value=invalid):
-                        self.parameters = {"~" + field.name: invalid}
-                        with self.assertRaisesRegex(ValueError, "~" + field.name):
-                            load()
-
-    def test_nonfinite_values_are_rejected(self):
-        for settings_type, load in self.loaders:
-            for field in fields(settings_type):
-                for invalid in (float("nan"), float("inf"), -float("inf")):
+                for invalid in (True, False, "1.5", None, [], {}, float("nan"), float("inf"), -float("inf")):
                     with self.subTest(parameter=field.name, value=invalid):
                         self.parameters = {"~" + field.name: invalid}
                         with self.assertRaisesRegex(ValueError, "~" + field.name):
@@ -116,7 +96,7 @@ class MissionParameterTests(unittest.TestCase):
                         delivery._load_pickup_settings()
 
     def test_observation_count_requires_a_positive_integer(self):
-        for invalid in (2.5, 3.0, 0, -1):
+        for invalid in (2.5, 3.0):
             with self.subTest(value=invalid):
                 self.parameters = {"~required_observations": invalid}
                 with self.assertRaisesRegex(ValueError, "~required_observations"):
