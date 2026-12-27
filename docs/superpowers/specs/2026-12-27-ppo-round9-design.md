@@ -16,7 +16,8 @@ installed; `ROS1/package/models/ppo_traffic.onnx` is still Round 7, which the pa
 
 With the traffic rules of the team's live Round 7 flights, four offline constant-speed flights all arrived, in
 62.6-62.9 s over 124.9-125.5 m. The retests in DEBUG.md took 62.3 s over 124.3-124.4 m. Round 7's poor results below
-therefore come from today's traffic; the worker's later start alone was enough to send two of those four off course.
+therefore come from today's traffic: with it, two of the same four starts left the map. In one traced flight the
+worker's new timing alone was enough to cause that.
 
 A flight that leaves the exported map counts as not arrived. Live, one such flight came back, after 143 s.
 
