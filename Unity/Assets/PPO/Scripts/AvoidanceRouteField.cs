@@ -18,8 +18,12 @@ namespace DroneSorting.PPO
         // Preserve the last finite value across queries and episodes.
         private float lastRoute = float.PositiveInfinity;
 
-        public AvoidanceRouteField(Transform transform, float size)
+        private readonly bool fixedLayout; // free nodes are found once
+        private bool measured;
+
+        public AvoidanceRouteField(Transform transform, float size, bool fixedLayout = false)
         {
+            this.fixedLayout = fixedLayout;
             this.transform = transform;
             this.size = size;
             nodes = Mathf.RoundToInt(size / Node) + 1;
@@ -41,8 +45,9 @@ namespace DroneSorting.PPO
             for (int i = 0; i < routeLength.Length; i++)
             {
                 routeLength[i] = float.PositiveInfinity;
-                nodeFree[i] = !SafetyBox.Blocked(NodePosition(i));
+                if (!measured) nodeFree[i] = !SafetyBox.Blocked(NodePosition(i));
             }
+            measured = fixedLayout;
             queue.Clear();
             ForNearNodes(goal, 2, i =>
             {

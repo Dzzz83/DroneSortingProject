@@ -48,6 +48,11 @@ namespace DroneSorting.PPO
                 arenaSize = 64f;
                 arenaSpacing = 72f;
             }
+            // PPO_MISSION_ARENAS=n: the last n arenas fly the exported TwoWarehouseDelivery course.
+            int missions = 0;
+            string configured = System.Environment.GetEnvironmentVariable("PPO_MISSION_ARENAS");
+            if (!policyPilot && configured != null && (!int.TryParse(configured, out missions) || missions < 0 || missions > arenaCount))
+                throw new System.InvalidOperationException("PPO_MISSION_ARENAS must be 0 to the arena count.");
             int columns = Mathf.CeilToInt(Mathf.Sqrt(arenaCount));
             for (int i = 0; i < arenaCount; i++)
             {
@@ -57,6 +62,13 @@ namespace DroneSorting.PPO
                 var arena = go.AddComponent<AvoidanceArena>();
                 arena.size = arenaSize;
                 arena.index = i;
+                if (i >= arenaCount - missions)
+                {
+                    arena.mission = true;
+                    arena.buildsMission = i == arenaCount - missions;
+                    arena.size = MissionLayout.Size;
+                    go.transform.localPosition = new Vector3(-128f, 0f, 64f); // one shared copy, clear of the grid
+                }
                 arena.Build(policyPilot);
                 arenas.Add(arena);
             }

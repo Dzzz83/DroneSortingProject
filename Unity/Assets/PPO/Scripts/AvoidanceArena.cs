@@ -23,6 +23,9 @@ namespace DroneSorting.PPO
         private const int ObstaclePool = 20;
 
         public int index;
+        /// <summary>Flies the real course instead of drawn layouts; the first such arena builds it.</summary>
+        public bool mission, buildsMission;
+        private MissionLayout missionLayout;
         public int episodeIndex;
 
         public Vector3 GoalPosition => goalMarker.position;
@@ -61,6 +64,16 @@ namespace DroneSorting.PPO
                 doorwayProbability = 0.1f;
                 buildingProbability = 0.6f;
                 Vehicles = new TrafficScenario();
+            }
+            if (mission)
+            {
+                missionLayout = new MissionLayout(transform);
+                if (buildsMission) missionLayout.Build();
+                goalMarker = new GameObject("Goal").transform;
+                goalMarker.SetParent(transform, false);
+                routes = new AvoidanceRouteField(transform, size, true);
+                CreateAgent(false);
+                return;
             }
             float half = size * 0.5f;
             CreateBox("Floor", new Vector3(0f, -0.05f, 0f), new Vector3(size, 0.1f, size), new Color(0.35f, 0.35f, 0.38f));
@@ -158,6 +171,19 @@ namespace DroneSorting.PPO
             episodeIndex++;
             if (Dynamic) Traffic.Clear();
 
+            if (mission)
+            {
+                do
+                {
+                    missionLayout.Draw(out start, out goal);
+                    routes.Rebuild(goal, MissionLayout.Height);
+                } while (float.IsInfinity(routes.RouteLength(start)));
+                goalMarker.position = goal;
+                routes.ResetRemaining(start);
+                Vehicles.ResetMission(missionLayout, start, GetComponentInChildren<TrafficAvoidanceAgent>().transform);
+                return;
+            }
+
             for (int attempt = 0; ; attempt++)
             {
                 layout.Generate(attempt, out start, out goal, out float height);
@@ -201,6 +227,11 @@ namespace DroneSorting.PPO
             stats.Add("Avoidance/ContactRate", outcome == AvoidanceOutcome.Contact ? 1f : 0f);
             stats.Add("Avoidance/CleanGoalRate", goal && blockedSteps == 0 ? 1f : 0f);
             stats.Add("Avoidance/BlockedSeconds", blockedSteps * Time.fixedDeltaTime);
+            if (mission)
+            {
+                stats.Add("Mission/GoalRate", goal ? 1f : 0f);
+                stats.Add("Mission/ContactRate", outcome == AvoidanceOutcome.Contact ? 1f : 0f);
+            }
             if (EpisodeStage != 0)
             {
                 stats.Add("Curriculum/Stage", EpisodeStage);

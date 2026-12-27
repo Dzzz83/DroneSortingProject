@@ -3,7 +3,8 @@
 Runs drone_sorting's MotionController unchanged against occupancy cells exported from the
 Unity scene (CourseVoxelDump.Run), its traffic (DynamicForklift and DoorCrossing's rules) and a stand-in for
 Unity's trajectory executor that enforces the same segment rules. ROS itself is replaced by a simulated clock and topics,
-so transport delays, physics and the mission node are NOT covered.
+so transport delays, physics and the mission node are NOT covered. Cells behind obstacles are hidden as in the scene
+(visibility/, needs UNITY or DOTNET set); DRONE_VISIBILITY=ideal shows everything, as the scene did before 2026-12-27.
 
   python Training/ppo_avoidance/fly_course.py ppo [--model MODEL.onnx] [--speed 1.6]
   python Training/ppo_avoidance/fly_course.py astar
@@ -21,7 +22,9 @@ import sys
 import time
 import types
 from concurrent.futures import ProcessPoolExecutor
+import copy
 from collections import Counter, deque
+from dataclasses import replace
 from pathlib import Path
 
 for _threads in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -76,7 +79,8 @@ def install_fake_ros():
             self.compute, self.completed = compute, []
 
         def submit(self, request):
-            self.completed.append(self.compute(request))
+            # A fixed, typical planning time: the dynamic profile depends on it, and wall time would vary with load.
+            self.completed.append(replace(self.compute(request), seconds=.005))
 
         def observe(self, observation):
             self.compute.observe(observation)
@@ -94,6 +98,18 @@ def install_fake_ros():
         def close(self):
             pass
     motion_controller.PlanningWorker = InlineWorker
+
+
+_visible = None
+
+
+def visible(*grid):
+    """Hide cells behind obstacles, with one helper per worker process."""
+    global _visible
+    if _visible is None:
+        import visibility
+        _visible = visibility.Filter()
+    return _visible(*grid)
 
 
 class LeftCourse(RuntimeError):
@@ -127,6 +143,8 @@ class Course:
             if f.velocity.any():
                 indices[cells] = np.where(inside, len(velocities), indices[cells])
                 velocities.append(tuple(float(v) for v in f.velocity))
+        if os.environ.get("DRONE_VISIBILITY", "occluded") == "occluded":
+            window, indices, velocities = visible(position, low, window, indices, velocities)
         return json.dumps(dict(
             version=2, velocity_indices=base64.b64encode(indices.tobytes()).decode(),
             velocities=[dict(x=v[0], y=v[1], z=v[2], valid=i != 1) for i, v in enumerate(velocities)],
@@ -137,19 +155,26 @@ class Course:
 
 
 class CrossingPrediction:
-    """CrossingPrediction.cs in ROS axes: launch when the drone should reach the lane in LEAD s."""
+    """CrossingPrediction.cs in ROS axes: launch when the drone should reach the lane in `lead` seconds, or, on a
+    detour, when it comes near the lane."""
 
-    def __init__(self, approach, lead):
-        self.approach, self.lead = [np.array(p, float) for p in approach], lead
-        self.previous, self.velocity = None, np.zeros(2)
+    def __init__(self, spec):
+        self.approach = [np.array(p, float) for p in spec["approach"]]
+        self.lead, self.advance = spec["trigger_seconds"], spec.get("advance_seconds", 0.)
+        self.initial = spec.get("initial_speed", 0.)
+        self.near, self.near_seconds = spec.get("fallback_radius", 0.), spec.get("fallback_seconds", 0.)
+        self.previous, self.velocity, self.step = None, np.zeros(2), np.zeros(2)
         self.elapsed = self.speed = self.launch = self.crossing = 0.
+        self.eta = math.inf
 
-    def due(self, drone, dt, start, end, lane, speed, radius=0., half=0., reverse=0.):
+    def due(self, drone, dt, start, end, lane, speed, radius=0., half=0., reverse=0., fixed=False):
+        self.eta = math.inf
         p = np.array(drone[:2], float)
         if self.previous is None:
             self.previous = p
             return False
         step, self.previous = p - self.previous, p
+        self.step = step
         self.elapsed = min(.32, self.elapsed + dt)
         self.velocity = self.velocity + (step / dt - self.velocity) * dt / self.elapsed
         self.speed = float(np.hypot(*self.velocity))
@@ -169,11 +194,28 @@ class CrossingPrediction:
                 best, distance, x = float(error @ error), tail + length - projection, self.approach[-1][0] + error[0]
             tail += length
         begin = start + radius
-        self.crossing = min(max(x, min(begin - reverse, end)), max(begin, end))
-        eta = distance / self.speed
-        if abs(x - self.crossing) > half or eta > self.lead:
+        low, high = min(begin - reverse, end), max(begin, end)
+        self.crossing = min(max(x, low), high)
+        if math.isinf(distance) or abs(x - self.crossing) > half:
+            if self.near <= 0:
+                return False
+            self.crossing = min(max(p[0], low), high)
+            gap = np.array((self.crossing, lane)) - p
+            if gap @ gap > self.near ** 2 or gap @ step <= 0:
+                return False
+            path = radius * math.pi / 2 + abs(self.crossing - begin)
+            self.launch = min(max(path / (self.near_seconds or self.lead), .1), speed)
+            return True
+        self.eta = distance / self.speed
+        path = radius * math.pi / 2 + abs(self.crossing - begin)
+        if self.eta > (path / speed if fixed else self.lead) + self.advance:
             return False
-        self.launch = min(max((radius * math.pi / 2 + abs(self.crossing - begin)) / max(.01, eta), .1), speed)
+        if fixed:
+            self.launch = speed
+        elif self.initial > 0:
+            self.launch = min(self.initial, speed)
+        else:
+            self.launch = min(max(path / max(.01, self.eta - self.advance), .1), speed)
         return True
 
 
@@ -187,9 +229,10 @@ class Mover:
         lo, hi = np.array(spec["lo"], float), np.array(spec["hi"], float)
         self.home, self.half = (lo + hi) / 2, (hi - lo) / 2
         self.centre, self.velocity, self.yaw = self.home.copy(), np.zeros(3), 0.
-        self.prediction = CrossingPrediction(spec["approach"], spec["trigger_seconds"])
+        self.prediction, self.recheck = CrossingPrediction(spec), None
         self.phase, self.progress, self.wait, self.direction = 0, 0., 0., math.copysign(1., spec["travel"][0])
         self.length = spec["turn_radius"] * math.pi / 2 + abs(spec["travel"][0] - spec["turn_radius"])
+        self.length += spec.get("exit_distance", 0.)
 
     def box(self):
         c, s = abs(math.cos(self.yaw)), abs(math.sin(self.yaw))
@@ -222,17 +265,49 @@ class Mover:
                 return True
         return False
 
+    def due(self, prediction, drone, dt):
+        s = self.spec
+        start = s.get("lane", self.home)  # the worker's body follows the flag's prediction
+        half = float(self.box()[1][0] - self.centre[0]) if s["half_width"] else 0.  # changes while it turns
+        return prediction.due(drone, dt, start[0], start[0] + s["travel"][0], start[1] - s["turn_radius"], s["speed"],
+                              s["turn_radius"], half, s["reverse_range"], fixed="door" in s)
+
+    def near_door(self, drone):
+        """DoorCrossing's fallback: a detour that points past the crossing but closes in on the door."""
+        s, step = self.spec, self.prediction.step
+        if "door" not in s or not math.isinf(self.prediction.eta) or not step.any() or drone[1] >= s["lane"][1]:
+            return False
+        gap = np.array(s["door"]) - np.array(drone[:2], float)
+        return gap @ gap <= s["door_radius"] ** 2 and (gap + step) @ (gap + step) > gap @ gap
+
+    def adjust(self, drone, dt):
+        """DynamicForklift.AdjustSpeed: one speed change during the approach, from a fresh estimate."""
+        estimate, s = self.recheck, self.spec
+        if not self.due(estimate, drone, dt) or estimate.eta > s["recheck_seconds"]:
+            return
+        self.recheck = None
+        straight = self.direction * (estimate.crossing - (self.home[0] + s["turn_radius"]))
+        remaining = s["turn_radius"] * math.pi / 2 + straight - self.progress
+        seconds = estimate.eta - self.prediction.advance
+        if straight >= 0 and remaining > 0 and seconds > 0:
+            self.prediction.launch = min(max(remaining / seconds, .1), s["speed"])
+
     def advance(self, drone, dt):
         s, self.velocity = self.spec, np.zeros(3)
         radius = s["turn_radius"]
         if self.phase == 0:
-            start = s.get("lane", self.home)  # the worker's body follows the flag's prediction
-            if not self.prediction.due(drone, dt, start[0], start[0] + s["travel"][0], start[1] - radius,
-                                       s["speed"], radius, s["half_width"], s["reverse_range"]):
-                return
-            if s["reverse_range"] and self.prediction.crossing < start[0]:
+            if not self.due(self.prediction, drone, dt):
+                if not self.near_door(drone):
+                    return
+                self.prediction.launch = s["speed"]
+            if s["reverse_range"] and self.prediction.crossing < self.home[0]:
                 self.direction, self.length = -1., s["reverse_range"]
+            if self.prediction.eta > s.get("recheck_seconds", math.inf) or (
+                    "recheck_seconds" in s and math.isinf(self.prediction.eta)):
+                self.recheck = copy.copy(self.prediction)
             self.phase = 1
+        elif self.phase == 1 and self.recheck is not None:
+            self.adjust(drone, dt)
         if self.phase == 1:
             self.progress = min(self.length, self.progress + dt * self.prediction.launch)
             if self.progress >= self.length:
@@ -252,11 +327,12 @@ class Mover:
 
 
 class Executor:
-    """DroneCommandSubscriber's segment rules for constant-speed chains."""
+    """DroneCommandSubscriber's segment rules, without the retired linear speed profile."""
 
     def __init__(self, position):
         self.position, self.queue = tuple(position), deque()
         self.sequence, self.stopped, self.explicit, self.chain = 0, True, False, None
+        self.dynamic, self.speed = False, 0.
         self.rejections, self.starved = Counter(), 0
 
     def stop(self, reason, explicit=False):
@@ -276,7 +352,13 @@ class Executor:
         if not 1e-6 <= math.dist(start, end) <= .25001 or p["expires_ms"] - p["issued_ms"] > 200:
             return self.stop("invalid_segment")
         moved = [i for i in range(3) if start[i] != end[i]]
-        if p.get("steering"):
+        shared = p.get("dynamic", False) or p.get("emergency", False)
+        if shared and (p["speed"] > 2. or (p.get("emergency") and p.get("steering")) or self.seconds()
+                       + math.dist(start, end) / p["speed"] > p["expires_ms"] / 1000. - CLOCK[0] + 1e-4):
+            return self.stop("invalid_shared_motion")
+        if p.get("emergency"):
+            chain = "emergency"  # any 3D direction
+        elif p.get("steering"):
             chain = "steering" if 2 not in moved else None
         else:
             chain = (moved[0], end[moved[0]] > start[moved[0]]) if len(moved) == 1 else None
@@ -287,13 +369,24 @@ class Executor:
             return self.stop("anchor_mismatch")
         if len(self.queue) >= 8 or self.remaining() + math.dist(start, end) > .255:
             return self.stop("queue_limit")
+        if not p["restart"] and p.get("dynamic", False) != self.dynamic:
+            return self.stop("profile_changed_without_stop")
+        if not p["restart"] and not self.dynamic and p["speed"] != self.speed:
+            return self.stop("invalid_constant_speed")
         self.stopped, self.explicit, self.chain = False, False, chain
+        self.dynamic, self.speed = p.get("dynamic", False), p["speed"]
         self.queue.append((end, p["speed"], p["expires_ms"], p.get("finish", False)))
 
     def remaining(self):
         total, at = 0., self.position
         for end, *_ in self.queue:
             total, at = total + math.dist(at, end), end
+        return total
+
+    def seconds(self):
+        total, at = 0., self.position
+        for end, speed, *_ in self.queue:
+            total, at = total + math.dist(at, end) / speed, end
         return total
 
     def advance(self, dt):
@@ -319,7 +412,7 @@ class Executor:
     def status(self):
         return json.dumps(dict(
             session="sim", reset_sequence=0, sequence=self.sequence, stopped=self.stopped,
-            constant_chain_v1=True, simulation_time=CLOCK[0], actual_speed=0.,
+            constant_chain_v1=True, shared_motion_v1=True, simulation_time=CLOCK[0], actual_speed=0.,
             stamp_ms=int(CLOCK[0] * 1000), queued_segments=len(self.queue),
             remaining_distance=self.remaining(), position=dict(zip("xyz", self.position))))
 
@@ -431,18 +524,20 @@ def varied_traffic(course, seed):
     result = []
     for s in course.traffic:  # the worker's parts share one draw
         speed, lead = crossings.setdefault(tuple(s.get("lane", s["lo"])), (rng.uniform(.6, 1.1), rng.uniform(.6, 1.2)))
-        result.append(dict(s, speed=s["speed"] * speed, trigger_seconds=s["trigger_seconds"] * lead))
+        result.append(dict(s, speed=s["speed"] * speed, trigger_seconds=s["trigger_seconds"] * lead,
+                           initial_speed=s.get("initial_speed", 0.) * speed))
     return result
 
 
 def fly_one(job):
-    algorithm, model, speed, start, goal, variation = job
+    algorithm, model, speed, start, goal, variation, *params = job  # then parameters that differ from the usual
     logging.disable(logging.CRITICAL)
     if "rospy" not in sys.modules:
         install_fake_ros()
     course = Course(ROOT / "Training/results/course")
     traffic = None if variation is None else varied_traffic(course, variation)
-    r = fly(course, start, goal, algorithm, speed, planner_params(algorithm, model), traffic=traffic)
+    r = fly(course, start, goal, algorithm, speed, {**planner_params(algorithm, model), **(params[0] if params else {})},
+            traffic=traffic)
     return dict(r, path=None, start=start, goal=goal)
 
 
@@ -453,11 +548,12 @@ def sweep(args):
         trips = [([round(34. + rng.uniform(-.4, .4), 3), round(50. + rng.uniform(-.4, .4), 3), 2.8], [34., 143.5, 2.8])
                  for _ in range(args.trips)]
         args.scene_traffic = True
-    jobs = [(a, args.model, args.speed, s, g, None if args.scene_traffic else args.seed * 1000 + i)
+    jobs = [(a, args.model, args.speed, s, g, None if args.scene_traffic else args.seed * 1000 + i,
+             {"~motion_profile": args.profile})
             for a in args.algorithm for i, (s, g) in enumerate(trips)]
     with ProcessPoolExecutor(args.workers) as pool:
         results = list(pool.map(fly_one, jobs))
-    print(f"{args.trips} {'mission' if args.mission else 'random'} trips, seed {args.seed}, {args.speed} m/s")
+    print(f"{args.trips} {'mission' if args.mission else 'random'} trips, seed {args.seed}, {args.speed} m/s {args.profile}")
     by = {a: results[i * args.trips:(i + 1) * args.trips] for i, a in enumerate(args.algorithm)}
     shared = [i for i in range(args.trips) if all(by[a][i]["arrived"] for a in by)]
     for a, rows in by.items():
@@ -484,6 +580,8 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--mission", action="store_true", help="trips repeat the mission route with small start offsets")
     parser.add_argument("--scene-traffic", action="store_true", help="keep the scene's exact traffic timing on every trip")
+    parser.add_argument("--profile", choices=("constant", "dynamic"), default="constant",
+                        help="dynamic slows for corners and poor visibility; warehouse.launch uses it")
     parser.add_argument("--workers", type=int, default=20)
     args = parser.parse_args()
     transformer = any(a in ("student", "transformer") for a in args.algorithm)
@@ -504,7 +602,7 @@ def single(args, algorithm):
     wall = time.perf_counter()
     install_fake_ros()
     course = Course(ROOT / "Training/results/course")
-    r = fly(course, args.start, args.goal, algorithm, args.speed, planner_params(algorithm, args.model),
+    r = fly(course, args.start, args.goal, algorithm, args.speed, {**planner_params(algorithm, args.model), "~motion_profile": args.profile},
             verbose=args.verbose)
     print(f"{algorithm}: {'ARRIVED' if r['arrived'] else 'DID NOT ARRIVE (' + str(r['terminal']) + ')'} "
           f"after {r['seconds']:.0f} s, {r['length']:.1f} m flown, ended at "

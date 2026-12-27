@@ -45,7 +45,7 @@ def neighbours(axis, diagonal):
 def path_of(mover, seconds):
     """Where a mover will be every FRAME, until it stops for good or the time is up."""
     ghost = copy.copy(mover)
-    ghost.prediction = copy.copy(mover.prediction)
+    ghost.prediction, ghost.recheck = copy.copy(mover.prediction), None  # a later speed change is not foreseen
     rows = [(*ghost.centre[:2], ghost.yaw, 0.)]
     while ghost.phase not in (0, 4) and len(rows) * FRAME < seconds:
         ghost.advance((0., 0., 0.), FRAME)
