@@ -32,6 +32,8 @@ class PlanningRequest:
     envelope: Any
     reactive_generation: int
     paused: bool
+    travel_speed: Optional[float] = None
+    queue_seconds: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -149,7 +151,10 @@ class PlanningEngine:
         started = time.perf_counter()
         if isinstance(planner, MoveWaitPlanner) and request.paused:
             planner.pause()
+        if isinstance(planner, PpoPlanner) and request.travel_speed is not None:
+            planner.speed = request.travel_speed
         if isinstance(planner, (TrafficPpoPlanner, TransformerPlanner)):
+            planner.queue_seconds = request.queue_seconds
             planner.evidence_age = request.requested_time - local_map.stamp
         if isinstance(planner, PpoPlanner):
             result = planner.plan(request.anchor, request.goal, request.plan_time, evidence, physical=request.physical)

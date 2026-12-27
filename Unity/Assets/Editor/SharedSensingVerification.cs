@@ -24,7 +24,9 @@ public static class SharedSensingVerification
     {
         string output = Environment.GetEnvironmentVariable("SHARED_SENSING_OUTPUT");
         if (string.IsNullOrEmpty(output)) throw new InvalidOperationException("SHARED_SENSING_OUTPUT is required");
+        CheckVisibility();
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        CheckEmergingMover();
         var obstacle = new GameObject("Scripted obstacle");
         obstacle.transform.position = new Vector3(-1f, 2.8f, 0f);
         obstacle.AddComponent<BoxCollider>().size = new Vector3(.2f, 1f, .2f);
@@ -118,8 +120,105 @@ public static class SharedSensingVerification
         foreach (Vector3 position in new[] { new Vector3(34f, 2.8f, 50f),
             new Vector3(30f, 2.8f, 75f), new Vector3(34f, 2.8f, 118f) })
             CaptureAll(records, capture, "warehouse-" + position.z, position, course.drone.transform);
+        Benchmark(new Vector3(30f, 2.8f, 75f), course.drone.transform);
         File.WriteAllText(output, JsonUtility.ToJson(new Record { fixtures = records.ToArray() }));
         Debug.Log("SHARED_SENSING_PASSED fixtures=" + records.Count);
+    }
+
+    static void CheckEmergingMover()
+    {
+        var capture = new LocalVoxelCapture(occluded: true);
+        var eye = new Vector3(.125f, 2.875f, .125f);
+        var wall = new GameObject("Screen");
+        wall.transform.position = eye + Vector3.right * 1.5f;
+        wall.AddComponent<BoxCollider>().size = new Vector3(.1f, 2f, 1.5f);
+        var empty = capture.Capture(eye, null, 32);
+
+        var body = new GameObject("Crossing mover");
+        body.transform.position = eye + Vector3.right * 3f;
+        body.AddComponent<BoxCollider>().size = Vector3.one * .2f;
+        var mover = body.AddComponent<WaypointObstacleMover>();
+        var goal = Waypoint(body.transform.position + Vector3.forward * 3.5f);
+        mover.waypoints = new[] { goal };
+        mover.speed = 1f;
+        mover.Advance(.1f);
+        Require(JsonUtility.ToJson(empty) == JsonUtility.ToJson(capture.Capture(eye, null, 32)),
+            "a hidden moving collider changed the snapshot");
+        mover.Advance(2.9f);
+        var revealed = capture.Capture(eye, null, 32);
+        Require(Array.Exists(revealed.velocities, v => v.y == 1f), "missing emerging mover velocity");
+        UnityEngine.Object.DestroyImmediate(body);
+        UnityEngine.Object.DestroyImmediate(goal.gameObject);
+        UnityEngine.Object.DestroyImmediate(wall);
+    }
+
+    static void CheckVisibility()
+    {
+        // Independent segment/box check on a small wall with a low opening.
+        const int n = 9;
+        var blockers = new List<Bounds>();
+        var states = new byte[n * n * n];
+        var indices = new ushort[states.Length];
+        for (int i = 0; i < states.Length; i++)
+        {
+            int x = i / (n * n), y = i / n % n, z = i % n;
+            bool wall = x == 4 && (y != 4 || z > 4);
+            states[i] = wall ? (byte)2 : (byte)1;
+            if (wall) blockers.Add(new Bounds(new Vector3(x + .5f, y + .5f, z + .5f), Vector3.one));
+        }
+        LocalVoxelCapture.Grid Observe(Vector3 eye, bool mover)
+        {
+            var grid = new LocalVoxelCapture.Grid {
+                shape = new[] { n, n, n }, origin = new int[3], states = (byte[])states.Clone(),
+                velocityIndices = (ushort[])indices.Clone(),
+                velocities = new[] { new LocalVoxelCapture.Velocity(), new LocalVoxelCapture.Velocity { valid = false },
+                    new LocalVoxelCapture.Velocity { x = 2 } }
+            };
+            if (mover)
+            {
+                int cell = (7 * n + 1) * n + 2;
+                grid.states[cell] = 2;
+                grid.velocityIndices[cell] = 2;
+            }
+            VoxelVisibility.Filter(grid, eye * LocalVoxelCapture.Resolution);
+            return grid;
+        }
+        var start = new Vector3(1.5f, 1.5f, 2.5f);
+        var hidden = Observe(start, true);
+        Require(JsonUtility.ToJson(hidden) == JsonUtility.ToJson(Observe(start, false)), "hidden mover leak");
+        Require(Observe(new Vector3(6, 1, 2), true).velocities.Length == 3, "revealed mover");
+        foreach (var eye in new[] { start, new Vector3(1.25f, 4.5f, 2.375f), new Vector3(6.5f, 7.5f, 6.5f) })
+        {
+            var actual = Observe(eye, false);
+            for (int i = 0; i < states.Length; i++)
+            {
+                var target = new Vector3(i / (n * n) + .5f, i / n % n + .5f, i % n + .5f);
+                var sight = new Ray(eye, target - eye);
+                bool blocked = blockers.Exists(box => box.center != target &&
+                    box.IntersectRay(sight, out float distance) && distance < Vector3.Distance(eye, target));
+                Require(actual.states[i] == (blocked ? 0 : states[i]), $"visibility {eye} to {target}");
+            }
+        }
+    }
+
+    static void Benchmark(Vector3 position, Transform excluded)
+    {
+        foreach (int side in new[] { 32, 48, 64 })
+        foreach (bool occluded in new[] { false, true })
+        {
+            var capture = new LocalVoxelCapture(occluded);
+            capture.Capture(position, excluded, side);
+            var times = new double[20];
+            var timer = new Stopwatch();
+            for (int i = 0; i < times.Length; i++)
+            {
+                timer.Restart();
+                capture.Capture(position, excluded, side);
+                times[i] = timer.Elapsed.TotalMilliseconds;
+            }
+            Array.Sort(times);
+            Debug.Log($"CAPTURE side={side} occluded={occluded} median_ms={(times[9]+times[10])/2:F2} p95_ms={times[18]:F2}");
+        }
     }
 
     static Transform Waypoint(Vector3 position)

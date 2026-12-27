@@ -19,9 +19,21 @@ class BenchmarkTests(unittest.TestCase):
         self.folder = Path(temp.name) / 'matrix'
         self.experiment = uuid.uuid4()
 
+    def test_profiles_are_paired_rotated_and_reported_separately(self):
+        slots = schedule(self.experiment, ['astar', 'ppo'], [2.], 2, ['constant', 'dynamic'])
+        self.assertEqual(len({s['run_id'] for s in slots}), 8)
+        astar = [s for s in slots if s['algorithm'] == 'astar']
+        self.assertEqual([s['motion_profile'] for s in astar],
+                         ['constant', 'dynamic', 'dynamic', 'constant'])
+        rows = [dict(s, status='success' if s['motion_profile'] == 'constant' else 'failed',
+                     reason=None, metrics={}) for s in astar]
+        summary = aggregate(rows)
+        self.assertEqual([g['successes'] for g in summary['groups']], [2, 0])
+        self.assertIsNone(summary['highest_common_m_s'])
+
     def test_resume_preserves_incomplete_slot_and_rejects_drift(self):
         args = Namespace(output=self.folder, project=Path('Unity'), developer='test',
-                         repetitions=2, algorithms=['astar', 'ppo'], speeds=[.6],
+                         profiles=['constant'], repetitions=2, algorithms=['astar', 'ppo'], speeds=[.6],
                          experiment=self.experiment, timeout=60, resume=False, record=False,
                          dry_run=True)
         slots = schedule(self.experiment, args.algorithms, args.speeds, args.repetitions)

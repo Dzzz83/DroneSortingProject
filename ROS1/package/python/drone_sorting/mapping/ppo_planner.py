@@ -64,6 +64,7 @@ class PpoPlanner:
                                  % (name, limit, getattr(envelope, name)))
         self.map = local_map
         self.envelope = envelope
+        self.queue_seconds = None
         self.speed = settings['speed']
         self.period = settings['decision_s']
         self.segment = settings['segment_m']

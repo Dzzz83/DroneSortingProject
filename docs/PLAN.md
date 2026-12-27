@@ -1,37 +1,17 @@
 # Dynamic speed integration and overnight comparison
 
-Planned only. **Merge all code before running any builds, tests, dry runs or
+**Merge all code before running any builds, tests, dry runs or
 flights.** Keep the existing models and paused [training work](PLAN_A.md).
 The comparison measures the effect of speed control on the combined system.
 Both profiles use the same sensing, traffic and emergency recovery.
 
-## 1. Prepare one integration PR
+## 1. Integration
 
-- Recheck branch tips and local changes. Create `feat/dynamic_speed` from
-  `milestone3` (currently `de090ee`), which already includes the updated
-  pedestrian timing and forklift speed recheck. Leave the detached worktree
-  untouched. Open one draft PR targeting `feat/dynamic_speed` with the
-  `origin/exp/PPO` changes (currently `ff9cdff`). Use a temporary head branch
-  based on that tip for the additional benchmark work to preserve the original.
-- Review the combined diff against the [contracts](ARCHITECTURE.md#data-flow-and-essential-contracts).
-  Preserve the updated Unity scene and traffic scripts, occlusion, shared
-  motion protocol, dynamic speed, emergency escape and Transformer fixes.
-  Keep controller ownership, fresh loaded clearance, acknowledged STOP,
-  intentional Wait and physical package checks. Reconcile both handoffs and
-  plans, preserving the experimental recovery findings and this active plan.
-- In `ROS1/tools/`, extend `run_benchmark.py` and `run_speed_trial.py` to
-  schedule and explicitly launch both profiles. Include profile in trial
-  names, IDs, frozen manifest, resume checks and settings. Verify the observed
-  profile against the requested one. Keep existing constant-only usage working.
-- Update `analyze_speed_trial.py` for shared dynamic segments, distinct from
-  legacy `linear_speed_v1`. Check actual vector speed against the ceiling,
-  allow valid slowing and holds, and retain constant-speed checks. Review
-  `observe_speed_trial.py`, `verify_warehouse.py` and Unity's
-  `WarehouseVerification.Begin` for assumptions and missing evidence.
-  Group `analyze_benchmark.py` results by algorithm, profile and speed.
-  Include regression tests and document the batch command and recovery steps.
-- Review and merge into the integration branch. Record the merged SHA. Leave
-  promotion to `milestone3` for a separate decision after results review.
+Merge the combined experimental changes and benchmark tools through one PR
+into `feat/dynamic_speed` based on `milestone3` at `de090ee`. Keep the
+[recovery evidence](DEBUG.md) separate. Record the merged SHA in the
+[benchmark](../README.md#paired-speed-benchmark) manifest. Leave promotion
+to milestone3 for a separate decision after the comparison.
 
 ## 2. Verify the merged revision
 

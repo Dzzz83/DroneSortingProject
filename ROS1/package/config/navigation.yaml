@@ -1,4 +1,5 @@
 # Loaded occupancy navigation tuning; algorithm and speed are launch arguments.
+mover_memory_s: 0.6       # Expire unseen moving cells to unknown in planning memory.
 heuristic:
   step_m: 0.25             # Distance along the goal bearing or bypass tangent per probe.
   opening_m: 0.5           # Measured travel along the latched side with a clear goal probe.

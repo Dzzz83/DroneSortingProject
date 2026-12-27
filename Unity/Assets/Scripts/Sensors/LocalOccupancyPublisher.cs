@@ -6,7 +6,7 @@ using RosMessageTypes.Std;
 using Unity.Robotics.ROSTCPConnector;
 using UnityEngine;
 
-/// <summary>Ideal local collider occupancy, never route selection. ROS world Z is up.</summary>
+/// <summary>Shared local collider occupancy, never route selection. ROS world Z is up.</summary>
 public sealed class LocalOccupancyPublisher : MonoBehaviour
 {
     public const string Topic = "/drone/occupancy";
