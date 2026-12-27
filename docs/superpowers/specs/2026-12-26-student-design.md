@@ -1,5 +1,10 @@
 # Transformer that copies the teacher
 
+> **Current usage.** Use [the README launch command](../../../README.md#run)
+> with `algorithm:=transformer`. The [planner](../../../ROS1/package/python/drone_sorting/mapping/transformer.py)
+> and [tests](../../../ROS1/tests/test_transformer.py) were renamed after these
+> experiments. The recorded flights predate the split from PPO.
+
 **Decision (2026-12-26):** train a transformer to copy the teacher, plus a version without history, then stop. Comparing
 with Round 7 (step 3) and flying live (step 4) are separate steps.
 
@@ -153,10 +158,10 @@ counts.
 Nine flights from one start show that the mission works live. They do not change step 3's result for other starts or for
 traffic with less warning.
 
-**In ROS.** `drone_sorting/mapping/ppo_history.py` holds the planner; `Training/ppo_avoidance/student.py` now imports it, so
-training and live flights share one implementation (48 of 48 re-flown step 3 trips were identical). It is opt-in:
-
-    roslaunch drone_sorting warehouse.launch algorithm:=ppo ppo_contract:=history_v1 speed:=1.4
+**In ROS.** At the time of the study, ROS and the offline student shared
+`drone_sorting/mapping/ppo_history.py` through `Training/ppo_avoidance/student.py`.
+All 48 re-flown step 3 trips were identical. The original opt-in selector
+`ppo_contract:=history_v1` has since been retired.
 
 The controller supplies the snapshot's age, since Unity's simulation clock is not the ROS clock, and a new destination
 clears the memory. It accepts 1.2-2.0 m/s only. In the ROS image all six new tests pass; the full suite has the same
@@ -239,7 +244,7 @@ All 210 trips: 205 arrived (before 189, Round 7 61) and 3 hits (before 13, Round
 three remaining hits are by truck 2 at 2.0 m/s; two more trips got stuck. Truck 1 sets off on 6 of 30 mission trips (before:
 30 of 30), and on 114 of 180 random trips. Truck 2 sets off on every trip.
 
-The new model and the hover rule are now what `ppo_contract:=history_v1` loads. The live flights of step 4 were flown with
+The final study runs used the new model and hover rule. The live flights of step 4 were flown with
 the previous model and without the rule; this version's own live flights are at the end. The previous model is
 `Training/results/student/history_*.onnx`. The changed teacher is not re-tested on reserved trips; on practice it arrived on
 117 of 120.

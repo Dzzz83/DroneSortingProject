@@ -10,7 +10,7 @@ The user authorized implementing/verifying/publishing the one-arena CPU
 control workflow for launch on the i9. The later treatment queue remains
 subject to the control review. This document alone authorizes no stage
 transition or deployment. Keep Round 7 deployed and
-preserve the [existing runs and source snapshots](HANDOFF.md).
+preserve the existing runs and source snapshots.
 
 ## PPO checkpoint tracker
 
@@ -311,7 +311,8 @@ Run last, after all six stages and the final holdout pass. No tuning on
 the warehouse course. Keep the deployed model intact during comparisons.
 
 - [ ] Verify contract and sensor parity, loaded clearance and command
-  timing. Confirm all four planners support the shared sensor setup.
+  timing. Confirm the four planners in this PPO study (A*, D* Lite, heuristic
+  and PPO) support the shared sensor setup.
   Freeze paired Round 7 and candidate trials on the extended staggered
   yard with both approach-triggered forklifts. Use identical controller
   settings, traffic conditions and timeout. Record that Round 7 lacks Wait.
