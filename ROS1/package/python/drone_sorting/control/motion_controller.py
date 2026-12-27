@@ -31,6 +31,7 @@ class MotionController:
         if self.algorithm not in ('astar', 'heuristic', 'dstar_lite', 'ppo'):
             raise ValueError('algorithm must be astar, heuristic, dstar_lite or ppo')
         self.tuning = {}
+        default_speed = 0.4
         self.dstar_max_expansions = 4000
         if self.algorithm == 'heuristic':
             defaults = dict(step_m=.25, opening_m=.5, divergence_m=2.5, recovery_s=30., maximum_recoveries=4)
@@ -57,7 +58,8 @@ class MotionController:
             defaults: Dict[str, Any] = dict(model='', decision_s=.1, segment_m=.25, goal_radius_m=1., stall_s=30.)
             self.tuning = rospy.get_param('~ppo', defaults)
             contract = rospy.get_param('~ppo_contract', 'traffic_v1')
-            if contract not in ('shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
+            supported = ('shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1', 'history_v1')
+            if not isinstance(contract, str) or contract not in supported:
                 raise ValueError('Invalid PPO contract')
             if not isinstance(self.tuning, dict) or set(self.tuning) != set(defaults):
                 raise ValueError('Invalid PPO tuning keys')
@@ -71,6 +73,7 @@ class MotionController:
             if not .05 <= self.tuning['decision_s'] <= .3 or self.tuning['segment_m'] > .25:
                 raise ValueError('PPO decision period or segment length out of range')
             self.tuning['contract'] = contract
+            default_speed = {'traffic_v1': 1.6, 'history_v1': 1.4}.get(contract, 0.4)
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
         self.tight_envelope = None
@@ -87,8 +90,7 @@ class MotionController:
             raise ValueError('Destination is required')
         self.goal = tuple(destination)
         self.run_observation = RunObservation('navigation', self.goal, avoidance_mode='occupancy')
-        traffic_ppo = self.algorithm == 'ppo' and self.tuning.get('contract') == 'traffic_v1'
-        self.speed = read_float('speed', 1.6 if traffic_ppo else 0.4)
+        self.speed = read_float('speed', default_speed)
         if (
             len(self.goal) != 3
             or not all((math.isfinite(v) for v in self.goal))
@@ -100,7 +102,7 @@ class MotionController:
         if self.motion_profile != 'constant':
             raise ValueError('Warehouse navigation requires constant motion')
         self.loaded_trial = read_bool('loaded_navigation', True)
-        self.ppo_visual = read_bool('ppo_visual', False)
+        self.ppo_visual = read_bool('ppo_visual', False) and self.tuning.get('contract') != 'history_v1'
         self.pending = None
         self.lock = threading.Lock()
         self.wake = threading.Event()

@@ -2,48 +2,29 @@
 
 ## Current state
 
-Stay on `milestone3` at `cbc3e89`. The Round 6 removal and documentation
-changes are **uncommitted**. Preserve the working tree, including the user's
-[Round 7 launch command](../README.md#run). No merge, commit or push was
-performed. The user requested a diagnosis of two failing tests and a
-documentation update. Await direction before changing tests or merging.
+The local merge of [PR #22](https://github.com/Dzzz83/DroneSortingProject/pull/22)
+includes `feat/milestone2` at `3a808bb` and the local Round 6 removal and test
+cleanup at `8d49a1d`. No push was requested. Keep the user's milestone3 README.
+Preserve the [ROS–Unity contracts](ARCHITECTURE.md#data-flow-and-essential-contracts)
+and [recovery review gates](PLAN_A.md).
 
-Round 7 (`traffic_v1`) is the current PPO default. The Round 6 runtime,
-weights, training configuration and standalone Unity demo are removed.
-Preserve Round 7, shared Move/Wait support, existing training runs and source
-snapshots. Keep the [recovery review gates](PLAN_A.md) and
-[ROS–Unity contracts](ARCHITECTURE.md#data-flow-and-essential-contracts).
+Round 7 (`traffic_v1`) remains the PPO default at 1.6 m/s. Shared Move/Wait
+is retained. The imitation-trained transformer currently uses
+`algorithm:=ppo ppo_contract:=history_v1` with a 1.4 m/s default and a
+1.2–2.0 m/s range. Its two ONNX files share the `ppo_history` prefix.
+PPO direction telemetry is disabled for this model. The Round 8 experiment
+is separate and has no shipped model.
 
-## Verification and open tests
+## Follow-up
 
-Unity compilation, ROS typecheck, 82 affected Noetic tests and PPO dashboard
-checks passed. The full ROS suite passed 497 of 499 tests. Both failures
-reproduced on unmodified `cbc3e89`. No coupled mission verified Round 7
-against Forklift 2 after the cleanup.
+The user wants to separate the transformer from PPO later. Keep the current
+launch interface until that work is requested. See the
+[planner](../ROS1/package/python/drone_sorting/mapping/ppo_history.py) and
+[training report](superpowers/specs/2026-12-26-student-design.md).
 
-Both failures are inherited by `HeuristicControllerTests` in
-[test_occupancy_controller.py](../ROS1/tests/test_occupancy_controller.py).
-The [controller](../ROS1/package/python/drone_sorting/control/motion_controller.py)
-replans clear heuristic routes at age ≥ 0.25 s. The diagonal/reversal test
-leaves the plan timestamp unset. The route-retention test supplies a
-one-second-old plan. Replanning replaces the injected route and mock planner.
-Both tests passed at 240 ms and failed at 250 ms in memory. If asked to fix
-them, use fresh heuristic routes and test the threshold separately. Preserve
-A* and D* Lite coverage.
-
-## Pending integration
-
-[PR #22](https://github.com/Dzzz83/DroneSortingProject/pull/22) from
-`feat/milestone2` into `milestone3` is open with conflicts. The previous
-inspection compared `3a808bb` against `cbc3e89` before local cleanup. Recheck
-the merge against the current work before resolving it.
-
-- Keep the milestone3 README. Combine the launch tests for Round 7 defaults,
-  visualization and incoming transformer weights.
-- Prioritize the incoming `history_v1` transformer while retaining Round 7.
-  Round 8 experiments are separate. The incoming loader lacks the
-  `inspect_distribution` keyword passed by `PpoPlanner`, even when visualization
-  is disabled. Transformer direction telemetry remains unsupported.
-- Adapt the incoming `CourseVoxelDump.cs` exporter to per-obstacle
-  `prediction.leadSeconds`. Check offline simulation against Unity's early
-  starts and fallback triggers. Preserve live forklift and pedestrian behavior.
+The merged scene still needs a coupled ROS–Unity run before making live
+performance claims. The [exporter](../Unity/Assets/PPO/Editor/CourseVoxelDump.cs)
+uses per-obstacle lead times. The [offline simulator](../Training/ppo_avoidance/fly_course.py)
+does not reproduce all Unity early-start and fallback triggers. Verify actual
+forklift and pedestrian behavior, contact, package attachment and final pose
+independently of offline arrivals.

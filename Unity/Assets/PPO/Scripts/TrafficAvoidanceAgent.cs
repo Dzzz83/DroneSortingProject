@@ -44,8 +44,8 @@ namespace DroneSorting.PPO
             Vector3 toGoal = goal - start;
             toGoal.y = 0f;
             heading = Quaternion.Euler(0f, Random.Range(-startHeadingNoise, startHeadingNoise), 0f) * toGoal.normalized;
-            // Fast flight leaves the least time to react, so practise it most.
-            speed = Random.value < 0.6f ? Random.Range(1.5f, MaxSpeed) : Random.Range(MinSpeed, MaxSpeed);
+            // Round 7 practised 1.5-2 m/s most and was then hit at 1.2, so Round 8 covers the range evenly.
+            speed = Random.value < 0.3f ? Random.Range(1.5f, MaxSpeed) : Random.Range(MinSpeed, MaxSpeed);
             // Live positions are up to a capture old, and ROS corrects for that only roughly.
             stale = Random.Range(0f, 0.15f);
             lag = stale + Random.Range(-0.05f, 0.05f);

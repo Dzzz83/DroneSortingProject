@@ -4,8 +4,8 @@
     <arg name="ppo_visual" default="false" />
     <arg name="algorithm" default="astar" />
     <arg name="ppo_contract" default="traffic_v1" />
-    <arg name="ppo_model" default="$(find drone_sorting)/models/ppo_traffic.onnx" />
-    <arg name="speed" default="$(eval 1.6 if arg('algorithm') == 'ppo' and arg('ppo_contract') == 'traffic_v1' else 0.4)" />
+    <arg name="ppo_model" default="$(eval find('drone_sorting') + '/models/' + ('ppo_history' if arg('ppo_contract') == 'history_v1' else 'ppo_traffic.onnx'))" />
+    <arg name="speed" default="$(eval {'traffic_v1': 1.6, 'history_v1': 1.4}.get(arg('ppo_contract'), 0.4) if arg('algorithm') == 'ppo' else 0.4)" />
     <include file="$(find drone_sorting)/launch/unity_endpoint.launch" />
     <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
     <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">

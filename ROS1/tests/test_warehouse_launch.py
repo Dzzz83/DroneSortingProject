@@ -48,6 +48,13 @@ class WarehouseLaunchTests(unittest.TestCase):
         self.assertEqual(model.name, 'ppo_traffic.onnx')
         self.assertTrue(model.is_file())
 
+    def test_history_uses_both_networks_and_supported_speed(self):
+        result = self.resolve(['algorithm:=ppo', 'ppo_contract:=history_v1'])
+        self.assertEqual(result.params['/motion_controller/speed'].value, 1.4)
+        model = result.params['/motion_controller/ppo/model'].value
+        for part in ('_step.onnx', '_head.onnx'):
+            self.assertTrue(Path(model + part).is_file(), model + part)
+
     def test_ppo_visual_defaults_false_and_preserves_movement_settings(self):
         baseline = self.resolve(['algorithm:=ppo'])
         self.assertFalse(baseline.params['/motion_controller/ppo_visual'].value)
