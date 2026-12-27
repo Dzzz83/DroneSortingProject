@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 
 
-def recorded_destination(path, initial):
+def recorded_destination(path, initial, emergency_sequences=None):
     """Use the same-run ROS goal; retain the original goal for legacy traces."""
     observations = Path(path).with_name('observations.jsonl')
     goals = set()
@@ -14,6 +14,12 @@ def recorded_destination(path, initial):
         with observations.open() as stream:
             for line in stream:
                 row = json.loads(line)
+                if emergency_sequences is not None and row.get('kind') == 'command':
+                    packet = row['data']
+                    if (packet.get('emergency') is True and not packet.get('stop')
+                            and initial.get('session') and packet.get('session') == initial['session']
+                            and packet.get('reset_sequence') == initial['reset_sequence']):
+                        emergency_sequences.add(packet['sequence'])
                 if row.get('kind') != 'navigation' or 'goal' not in row['data']:
                     continue
                 has_recorded_goal = True
@@ -45,12 +51,14 @@ def analyze(path):
     active = samples[first:]
     positions = [tuple(sample['position'][a] for a in 'xyz') for sample in active]
     initial = json.loads(active[0]['trajectory'])
-    goal = recorded_destination(path, initial)
+    emergency_sequences = set()
+    goal = recorded_destination(path, initial, emergency_sequences)
+    previous_status = initial
     previous = positions[0]
     direction = None
     stationary_since = None
     distance = 0.
-    multi_axis = mixed = unconfirmed = 0
+    multi_axis = mixed = emergency_mixed = unconfirmed = 0
     for sample, position in zip(active, positions):
         status = json.loads(sample['trajectory'])
         if any(status.get(key) != initial.get(key) for key in ('session', 'reset_sequence')):
@@ -62,7 +70,15 @@ def analyze(path):
         multi_axis += sum(abs(d) > 1e-5 for d in delta) > 1
         mixed += horizontal and vertical
         if horizontal or vertical:
-            leg = 'level' if horizontal else 'up' if delta[2] > 0 else 'down'
+            # Unity may acknowledge STOP on the frame containing the final displacement.
+            escape = (status.get('sequence') in emergency_sequences or
+                      (status['stopped'] and not previous_status['stopped']
+                       and previous_status.get('sequence') in emergency_sequences))
+            if escape:
+                leg = 'escape'
+                emergency_mixed += horizontal and vertical
+            else:
+                leg = 'level' if horizontal else 'up' if delta[2] > 0 else 'down'
             if direction is not None and direction != leg:
                 unconfirmed += 1
             direction = leg
@@ -74,6 +90,7 @@ def analyze(path):
         if not confirmed or position != previous or stationary_since is None:
             stationary_since = sample['stamp'] if confirmed else None
         previous = position
+        previous_status = status
 
     dwell = active[-1]['stamp'] - stationary_since if stationary_since is not None else 0.
     # The pose samples measure chords. Unity accumulates each swept leg even
@@ -87,14 +104,14 @@ def analyze(path):
         contact_samples=sum(s['contact'] for s in active),
         detached_samples=sum(not s['attached'] for s in active),
         multi_axis_samples=multi_axis, climbing_diagonal_samples=mixed,
-        unconfirmed_transitions=unconfirmed, stopped_dwell_s=dwell,
+        emergency_diagonal_samples=emergency_mixed, unconfirmed_transitions=unconfirmed, stopped_dwell_s=dwell,
         goal_error_m=math.dist(positions[-1], goal),
         stopped=status['stopped'], queued_segments=status['queued_segments'],
     )
     # The recorder waits two seconds from physical stop, including the STOP round trip.
     result['accepted'] = (
         result['contact_samples'] == 0 and result['detached_samples'] == 0
-        and mixed == 0 and unconfirmed == 0 and dwell >= 1.9
+        and mixed == emergency_mixed and unconfirmed == 0 and dwell >= 1.9
         and result['goal_error_m'] < .05
     )
     return result

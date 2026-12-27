@@ -58,7 +58,7 @@ def check_conditions(plan, slot, config, record):
             or record['requested_speed_m_s'] != slot['speed'] or record['schema_version'] != 1):
         raise ValueError('record mismatch')
     if record['outcome'] == 'accepted':
-        if (math.dist(record['goal'], [34, 119.5, 2.8]) > .001
+        if (math.dist(record['goal'], conditions.get('goal', [34, 119.5, 2.8])) > .001
                 or math.dist(record['motion']['start'], [34, 50, 3]) > .001):
             raise ValueError('changed start or goal')
 

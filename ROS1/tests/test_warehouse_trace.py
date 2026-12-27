@@ -73,6 +73,22 @@ class WarehouseTraceTests(unittest.TestCase):
         self.assertFalse(self.report(route))
         self.assertTrue(self.report(route, stop_at=(1,)))
 
+    def test_diagonal_escape_requires_matching_command_and_epoch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'physical.jsonl'
+            rows = []
+            for index, position in enumerate([(33.9, 119.5, 2.7), self.goal, self.goal]):
+                status = dict(session='live', reset_sequence=0, sequence=1 + min(index, 1),
+                              stopped=index > 0, queued_segments=int(index == 0),
+                              stop_reason='requested_stop' if index else '')
+                rows.append(dict(stamp=index * 2., position=dict(zip('xyz', position)),
+                                 attached=True, contact=False, trajectory=json.dumps(status)))
+            path.write_text('\n'.join(map(json.dumps, rows)))
+            for session, accepted in [('live', True), ('previous', False)]:
+                packet = dict(session=session, reset_sequence=0, sequence=1, emergency=True)
+                path.with_name('observations.jsonl').write_text(json.dumps(dict(kind='command', data=packet)))
+                self.assertEqual(analyze(path)['accepted'], accepted)
+
     def test_trace_without_attachment_is_not_a_loaded_run(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'trace.jsonl'

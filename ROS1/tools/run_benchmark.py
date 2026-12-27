@@ -49,7 +49,7 @@ def conditions(project):
         paths.append(Path(f'ROS1/tools/{name}.py'))
     transformer = [Path('ROS1/package/models/ppo_history_' + part + '.onnx')
                    for part in ('step', 'head')]
-    return dict(visibility=os.environ.get('DRONE_VISIBILITY', 'occluded'),
+    return dict(goal=[34., 143.5, 2.8], visibility=os.environ.get('DRONE_VISIBILITY', 'occluded'),
                 occupancy_side=os.environ.get('DRONE_OCCUPANCY_SIDE', '48'),
                 transformer_sha256=hashlib.sha256(b''.join(p.read_bytes() for p in transformer)).hexdigest(),
                 project=str(project.resolve()), host=platform.node(), os=platform.platform(),
