@@ -89,7 +89,7 @@ class MotionController:
         self._clearance_cache = {}
         self._hazard_clearance_grid = None
         self._hazard_clearance_cache = {}
-        self.map = OccupancyMap()
+        self.map = OccupancyMap(read_float('mover_memory_s', 0.6, positive=True))
         self.execution = TrajectoryExecution()
         destination = read_float_list('destination', [34.0, 143.5, 2.8])
         if destination is None:

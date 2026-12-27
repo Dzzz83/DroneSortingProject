@@ -45,10 +45,20 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
 ## Contract implementation references
 
 - Occupancy: `mapping/occupancy.py`, `occupancy_projection.py`, Unity
-  `Sensors/LocalOccupancyPublisher.cs`, `LocalVoxelCapture.cs` and
+  `Sensors/LocalOccupancyPublisher.cs`, `LocalVoxelCapture.cs`, `VoxelVisibility.cs` and
   `LocalGridProjection.cs`. Validate identity, acquisition age, dimensions and
   ordering before replacing evidence. Invalid input revokes authorization.
   Capture follows scripted mover updates; velocity is instantaneous world m/s.
+  Version 2 keeps the existing X/Y/Z order (Z fastest). States are unknown
+  (0), free (1) and occupied (2). Only occupied voxels can reference motion.
+  Visibility follows grid planes to cell centres, blocking corner grazes.
+  Hidden cells carry zero velocity index. Unity rebuilds the sample table
+  from visible cells. Both projections restrict unknown loaded footprints
+  and invalidate unknown vertical columns.
+  ROS merges observed cells only, preserving per-cell observation times.
+  On each capture it expires unseen mover cells across the whole remembered
+  map. A cell stays transient through a visible pause until free or expired.
+  [Shared visibility](../README.md#shared-visibility) describes configuration.
   Load, geometry or reset changes invalidate retained knowledge and queued motion.
 - Loaded movement: `control/motion_controller.py`, `trajectory_execution.py`
   and Unity `ROS/DroneCommandSubscriber.cs`. Full swept-volume clearance includes
@@ -93,7 +103,7 @@ The native dashboard binds to loopback. Compose explicitly sets
 validates dependencies, the PPO model and configuration without starting a mission.
 
 - [README](../README.md): supported setup, launch, operating limits and checks.
-- [PLAN](PLAN.md): PPO direction page; [PLAN_A](PLAN_A.md): recovery work and gates.
+- [PLAN](PLAN.md): shared sensing and PPO direction page; [PLAN_A](PLAN_A.md): recovery work and gates.
 - `ROS1/tests/`, `Unity/Assets/Editor/` and `Training/ppo_avoidance/`: protocol,
   mapping, planner, physical verification and training checks.
 - [Published i9 evidence](../artifacts/ppo/i9-control-0-20261223/README.md):

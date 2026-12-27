@@ -101,6 +101,26 @@ Open the [dashboard](http://127.0.0.1:10002) or
 **Ctrl+C** in the terminal before starting another run. Ports 10000 and 10002
 must be free. The package stays attached on arrival.
 
+## Shared visibility
+
+Unity defaults to `DRONE_VISIBILITY=occluded`. It reports a 360° local
+3D grid from the drone position at 0.25 m resolution. Obstacles hide cells
+behind them, including moving objects and their velocities. The grid excludes
+the drone and its attached load. The same filter runs before ROS publication
+and shared-grid PPO training observations. Existing policy checkpoints were
+trained before this change.
+
+For a regression comparison, start the Unity Editor or player with
+`DRONE_VISIBILITY=ideal` in its environment to expose the entire local grid.
+Restart Unity to switch modes. Rebuild the ROS image after updating this
+checkout so the receiver accepts unknown cells.
+
+ROS retains last-seen free space and stationary obstacles for planning.
+Cells observed moving expire to unknown after 0.6 s unseen, configurable via
+`mover_memory_s` in [navigation.yaml](ROS1/package/config/navigation.yaml).
+A stationary object never observed moving is indistinguishable from a static
+obstacle. Only fresh observed free space can authorize a loaded movement.
+
 ## Maintenance
 
 Rerun setup after changing ROS code or dependencies: the image contains a copy
@@ -121,4 +141,4 @@ Platform verification is recorded in [PLAN](docs/PLAN.md#windows-and-linux-setup
 ## Documentation
 
 [Architecture](docs/ARCHITECTURE.md) · [Handoff](docs/HANDOFF.md) ·
-[PPO direction plan](docs/PLAN.md) · [PPO recovery plan](docs/PLAN_A.md)
+[Shared sensing plan](docs/PLAN.md) · [PPO direction plan](docs/PLAN.md#ppo-web-direction-plan) · [PPO recovery plan](docs/PLAN_A.md)

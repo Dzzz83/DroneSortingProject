@@ -1,3 +1,40 @@
+# Shared sensing with occlusion
+
+**Implemented and smoke-tested on 2026-12-27.** All live algorithms receive
+the same filtered observations. Shared-grid PPO uses the same capture.
+See [configuration](../README.md#shared-visibility) and
+[contracts](ARCHITECTURE.md#data-flow-and-essential-contracts).
+
+Unity 6000.6.0f1 passed the visibility reference and moving collider checks.
+A fully hidden mover left the serialized grid unchanged and its velocity
+appeared after clearing the wall. All 36 Unity and ROS projection fixtures
+matched. Noetic ran 230 affected tests successfully and Pyright was clean.
+
+Warehouse Editor capture time in milliseconds, median / p95 over 20 samples
+per mode at Unity (30, 2.8, 75), excluding serialization.
+
+| Grid | Ideal | Occluded |
+| --- | ---: | ---: |
+| 32×32×24 | 1.96 / 2.03 | 5.62 / 5.75 |
+| 48×48×24 | 3.95 / 4.09 | 14.36 / 14.65 |
+| 64×64×24 | 8.20 / 9.72 | 30.09 / 32.27 |
+
+The coupled A* smoke test used the default 48 grid at 2 m/s. It recorded
+327 consecutive grids, 104 ms median interval and 118 ms maximum. There
+were loaded turns, 51 grids with mover samples, no recorded contact and no
+stale occupancy stop during flight. The isolated recorder hit its 36 s
+limit before delivery. The endpoint logged disconnect errors at shutdown.
+Mover emergence was verified separately in Unity. Full-route performance
+and the effect on existing policies remain unverified.
+
+Local logs and fixtures are under `ROS1/build/visibility-check/`. Reproduce
+the grid checks with Unity `SharedSensingVerification.Run` and
+`SHARED_SENSING_OUTPUT` pointing to a fresh JSON file, then run
+`Training/ppo_avoidance/verify_shared_sensing.py` in Noetic with that file
+and an output JSON path. Use the default occluded mode.
+
+---
+
 <a id="ppo-web-direction-plan"></a>
 
 # PPO direction page

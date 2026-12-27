@@ -6,7 +6,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 from std_msgs.msg import String
-from test_occupancy import snapshot
+from test_occupancy import snapshot, occluded_snapshot
 from planning_fixtures import DeferredPlanningWorker, InlinePlanningWorker
 from drone_sorting.control.planning_worker import PlanningWorker
 from drone_sorting.control.motion_controller import MotionController
@@ -147,6 +147,13 @@ class SharedControllerChecks:
             self.assertEqual(self.node.update(100.1), 'fresh_stopping_sweep_blocked')
         self.node.publisher.publish.assert_not_called()
         self.assertFalse(self.node.route)
+
+    def test_remembered_free_space_cannot_authorize_occluded_sweep(self):
+        self.node.receive_grid(String(json.dumps(occluded_snapshot(2, 100.))))
+        self.assertNotEqual(self.node.update(100.), "MOVING")
+        self.assertEqual(self.node.map.memory().get((16, 16, 12)), "free")
+        self.assertIsNone(self.node.map.current.get((16, 16, 12)))
+        self.assertFalse(self.node.sweep_clear((4., 4., 3.), (4., 4.25, 3.)))
 
     def test_old_proposal_expires_even_with_fresh_inputs(self):
         worker = self.defer_planning()

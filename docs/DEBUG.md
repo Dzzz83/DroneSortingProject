@@ -257,10 +257,10 @@ m/s with no rejection or Wait. They accumulated 1.97–3.01 right turns
 in the first 20 s and only 0.04–0.11 in the last 10 s. This is early
 steering drift even in open space.
 
-### Decision after diagnosis
+### Experiment 0 interpretation
 
-The measured loss and derivative differences justify testing the
-[isolated critic treatment](PLAN_A.md#isolated-experiments) next if authorized.
+The measured loss and derivative differences support a possible
+[isolated critic comparison](PLAN_A.md#isolated-experiments).
 Compare prediction errors, relative release credit, repeated returns and
 paired arrivals from the same parent. The control cannot establish that
 clipping improves prediction or removes a bias inherited from Stage 1.
@@ -286,3 +286,417 @@ The generated runner contained the treatment wiring. With optimizer steps
 stubbed, separate keys preserved the rollout estimates, bootstrap, advantages,
 targets and sampled action log probabilities. No treatment training or
 navigation improvement was verified.
+
+## Steering after blockage — 2026-12-27
+
+**Stage 2 learned a strong clockwise response to the loaded-clearance
+channel.** The response persisted when the only nearby opening was left.
+The tested projections agreed. The evidence does not explain why training
+favored clockwise steering or establish that it caused each timeout.
+
+### Physical fixtures and replay
+
+Unity 6000.6.0f1 ran an isolated physics scene using the project's
+`LocalVoxelCapture`, `LocalGridProjection`, `SafetyBox`, `TrailMemory` and
+`RecoveryMemory`. All 12 static projections matched ROS
+`project_loaded_grid` exactly. A velocity fixture mapped Unity (−0.5, 0, 0.75)
+to horizontal channels (−0.5, 0.75). On two mirrored 31-sample paths,
+the Unity observation formulas and history matched `navigation_vector`
+within 0.000001. This checks encoding, not live transport or timing.
+
+Reflecting X by flipping grid columns was exact with the drone on a voxel
+boundary. At a 0.125 m offset the two wall distances differed by 11 and 16
+tensor entries because the grid origin uses floor. Use physical mirrors.
+
+For each side place a 9.9 × 0.4 m wall across the route, centered 4 m
+laterally toward a rail at 7 m that closes that side. Aim straight ahead
+12 m. Test four cardinal headings, offsets 0 and 0.125 m on both axes
+and speeds 0.4, 1, 1.6 and 2 m/s. For the denied case advance in 1 mm
+steps until the current box is clear but 8 mm forward is blocked. Supply
+one stationary 0.1 s Move in history. All models requested Move throughout.
+
+| Right turns in 64 probes | 200,019 | 300,034 | 400,030 |
+| --- | ---: | ---: | ---: |
+| Open view, wall 10 m ahead | 0 | 32 | 12 |
+| Wall 4 m ahead | 16 | 50 | 50 |
+| Wall 2.04 m ahead | 24 | 64 | 64 |
+| Forward movement denied | 30 | 64 | 64 |
+
+These are deterministic decisions on fixtures, not independent flights.
+At 400,030, replacing only the restriction channel of an open grid with
+the denied one reproduced 64 right turns (median +3.99° versus +4.37°
+with the full denied grid). Replacing only raw occupancy gave 40 (+0.26°).
+
+On the 101 recorded first responses above, hold the blocked vector fixed
+and swap channels with each episode's starting grid. Starting grid alone
+gave 59 right turns (+0.79°), adding blocked raw occupancy gave 70 (+1.05°),
+adding blocked restriction instead gave 101 (+3.64°), and both gave 101
+(+4.04°). Mixed grids isolate sensitivity and can be physically inconsistent.
+Keep clearance checks intact.
+
+### What happened after the turn
+
+In final deterministic evaluation, all 97 blocked flights turned right
+initially, yet 85 arrived. Match the 11 persistent timeouts by ascending
+speed to the nearest unused blocked success within 0.1 m/s. Median net
+rotations after first rejection were 77.88 versus 6.90. Median new best
+route progress over the next 100 decisions was 0.48 versus 1.78 m.
+Compare timeout 101/65 with success 102/77 at 1.47 m/s (0 versus 4.24 m).
+Layouts differ. The first turn alone cannot predict failure.
+
+Stage 2 samples 6–18 random boxes without balancing detour direction.
+Among 74 blocked training successes, 50 first traveled 1 m left of their
+post-rejection heading line, 23 right and one reached neither threshold.
+This measures displacement, not which route was feasible.
+
+Using the same matching rule on stochastic training yielded 21 persistent
+timeout/success pairs. At first response, mean critic predictions were
++0.485/+0.580 versus discounted realized returns −0.943/−0.099. Raw
+advantages were much closer (−0.074/−0.062). Over the next 100 decisions
+mean summed rewards were −0.300/−0.115. The reward distinguishes outcomes
+in aggregate, but immediate credit separates them weakly. Outcome grouping
+cannot prove that the critic bug caused the bias.
+
+### Does correcting the first turn rescue the flight?
+
+Replayed the final policy for up to 300 s per trip in an offline,
+axis-aligned simulation. Start facing Unity +Z at X/Z (0, 0.17) with the
+2.04 m wall and a goal 12 m ahead. Both initial grids matched the Unity
+denial captures. Subsequent positions used analytical voxel-aligned box
+checks, ROS projection and history, five 20 ms ticks per decision and
+80 ms Move/Wait transitions. These are synthetic trajectories. Unity
+physics and the live controller have not verified them.
+
+| Opening | Unmodified arrivals | First turn set to 12° toward opening | Unmodified net clockwise turns |
+| --- | ---: | ---: | ---: |
+| Left | 4/4 | 4/4 | 4–29 |
+| Right | 0/4 | 0/4 | 83–89 |
+
+At each of the four speeds, both variants cleared the left detour and
+neither crossed the right-hand passage. At 1.6 m/s the unmodified policy
+arrived in 30.2 s on the left and timed out after 87 turns on the right.
+One steering correction was insufficient. Turning right initially does
+not imply the drone travels around the right side.
+
+**Recommendation:** Preserve these cases as regression tests. Before
+choosing a training change, reproduce the 1.6 m/s pair in the Unity
+training arena and compare heading, displacement along the wall and
+route progress over successive turns. If the asymmetry persists, prioritize
+training on paired detours and measuring sustained progress on each side.
+The critic fix remains a separate hypothesis. Keep Stage 3 paused.
+
+Local evidence is in `ROS1/build/ppo-steering-review-20261227/` (ignored).
+From `ROS1/build/recovery-campaign/control-0-cpu-load-02/` run
+`env LD_LIBRARY_PATH=../../cpu-benchmark-setup/compat/usr/lib ../../ppo-pilot-venv/bin/python -B ../../ppo-steering-review-20261227/replay.py`.
+The probe sources, Editor log and captured tensors are alongside the replay.
+Run the same command with `detour.py` for the 16 simulated trips.
+
+## Mirrored Unity detours and training exposure — 2026-12-27
+
+**The drone drifted left along both walls while steering clockwise.**
+This carried it past a left opening and away from a right opening.
+Training included nearby routes on both sides, but few examples forced
+a particular side across the whole arena. The evidence supports testing
+sustained recovery on paired detours. It does not establish what originally
+caused the bias.
+
+### Unity reproduction
+
+Ran the [offline pair](#does-correcting-the-first-turn-rescue-the-flight)
+at 1.6 m/s in an isolated Unity 6000.6.0f1 Editor project. Used the training
+arena geometry, loaded SafetyBox queries, voxel projection, route field,
+history and Move/Wait logic. A diagnostic driver supplied the matched
+start, prior Move and five 20 ms ticks per decision, calling the frozen
+400,030 ONNX model on CPU. No learner, ML-Agents scheduling, ROS controller
+or warehouse traffic participated.
+
+| Nearby opening | Unity outcome | Net clockwise turns | Denied ticks | Offline turns / denied ticks |
+| --- | --- | ---: | ---: | ---: |
+| Left | Arrival at decision 302 | 5.07 | 437 | 5.07 / 437 |
+| Right | Timeout at 300 s | 87.17 | 1,217 | 87.19 / 1,222 |
+
+Both initial grids matched offline exactly. At 10 s, Unity X was −1.53 m
+on the left-opening run and −1.11 m on the right-opening run, within
+0.001 m of offline. Both headings had completed about two clockwise turns.
+Best remaining route distances fell from 16.34 m to 14.75 and 15.43 m.
+The right-opening run never improved that best again. Its maximum X was
+1.10 m, short of the 2.58 m needed to clear the wall. The left-opening
+run reached X = −4.32 m. On the timeout, Unity and offline position first
+differed by over 1 cm at decision 1,776, well after the drift began.
+
+### Feasible routes versus observed crossings
+
+Regenerated all 224 completed Stage 2 training episodes from seeds 21/22
+using the original generator, retries and route acceptance. Start, goal
+and speed agreed within 0.000001. All 448 grids matched exactly at start
+and after the first rejection, or after the midpoint decision if unblocked.
+
+Sample the direct line every 0.025 m on a 0.25 m Unity loaded-clearance
+grid. Across the first blocked span, draw a perpendicular line at its
+midpoint. Count sides where a free edge joins four-connected paths from
+start and goal on their respective halves. Moving the cut to either
+quartile preserved the labels. Record the first actual crossing separately.
+This measures a single crossing on a discretized map. Longer paths can
+leave the corridor or cross repeatedly. Four cases were ambiguous.
+
+Across the full arena, 124 direct lines were clear, 91 allowed either
+side, two only left, three only right, zero neither and four unknown.
+The only left-only arrival was 21/70. All three right-only cases timed
+out below 1 m/s (21/136, 22/29, 22/72). These counts are too small for
+a comparison of sides.
+
+The mirror fixtures themselves allow a long way around the far rail end.
+To measure nearby alternatives, repeat with paths limited to 6 m either
+side of the direct line. This is a diagnostic choice, not a sensor model.
+At 6, 9 and 12 m the numbers requiring left/right were 22/27, 4/10 and
+2/5. Right-side examples were present. The conclusion depends on detour
+distance.
+
+| Within 6 m | Speed (m/s) | Trips | First crossing L / R / none | Arrivals / timeouts |
+| --- | --- | ---: | --- | --- |
+| Left only | <1 | 9 | 6 / 0 / 3 | 6 / 3 |
+| Left only | 1 to <1.5 | 6 | 6 / 0 / 0 | 6 / 0 |
+| Left only | ≥1.5 | 7 | 5 / 1 / 1 | 5 / 2 |
+| Right only | <1 | 9 | 1 / 5 / 3 | 6 / 3 |
+| Right only | 1 to <1.5 | 9 | 2 / 6 / 1 | 7 / 2 |
+| Right only | ≥1.5 | 9 | 0 / 7 / 2 | 7 / 2 |
+| Either | <1 | 20 | 10 / 5 / 5 | 15 / 5 |
+| Either | 1 to <1.5 | 15 | 8 / 4 / 3 | 10 / 5 |
+| Either | ≥1.5 | 10 | 5 / 5 / 0 | 9 / 1 |
+| Neither | <1 | 2 | 0 / 0 / 2 | 0 / 2 |
+
+Clear-line arrivals by ascending speed band were 43/43, 39/39 and 41/42.
+Unknown cases had 1/1, 2/3 and 0/0 arrivals. The policy was free to leave
+the corridor. These are stochastic training outcomes across changing
+weights, not a score for the final deterministic policy.
+
+### Did circling pay?
+
+Among the 91 full-arena either-side trips, split arrivals at two absolute
+net rotations. This proxy can miss alternating turns. Means use recorded
+reward components and realized return discounted at 0.997 from the start.
+
+| Outcome | n | Progress | Time | Rejection | Loop | Terminal | Discounted return |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lower-turn arrival | 16 | 1.35 | −0.36 | −0.21 | 0 | 2 | 1.35 |
+| Circling arrival | 54 | 1.46 | −0.91 | −1.13 | −0.07 | 2 | 0.35 |
+| Timeout | 21 | 0.61 | −3.00 | −5.10 | −0.75 | −2 | −0.45 |
+
+Match nearest pairs without replacement per comparison, scaling differences
+by the limits of 0.2 m/s speed, 10 m initial route, 3 m blocked span and
+10 m distance to the cut. Lower-turn arrivals earned higher discounted
+returns in 8/10 pairs against circling arrivals and 6/6 against timeouts.
+Circling arrivals beat timeouts in 14/15. Layouts and policies still differ.
+
+Mean critic estimate / realized remaining return / raw advantage by event
+appear below. Release is first translation immediately after five denied
+ticks. Revisit is first return within 0.2 m of the initial blockage after
+leaving 0.4 m. Each episode contributes at most once per event.
+
+| Event | Lower-turn arrival | Circling arrival | Timeout |
+| --- | --- | --- | --- |
+| After first denial | 1.05 / 0.45 / −0.16 (5) | 0.59 / −0.03 / −0.06 (49) | 0.53 / −1.02 / −0.09 (21) |
+| Release | 0.90 / 1.10 / 0.11 (5) | 0.63 / 0.19 / 0.03 (46) | 0.49 / −0.92 / −0.03 (21) |
+| Revisit | No cases | 0.48 / −0.40 / −0.04 (11) | 0.46 / −0.94 / −0.07 (10) |
+
+The full return generally favored efficient arrivals. At failed releases
+6/21 raw advantages were positive. None of the 21 first revisits incurred
+a loop charge on that decision. Local credit can therefore be weak when
+the eventual cost is large. Outcome-conditioned comparisons cannot isolate
+the critic bug or establish that stronger penalties would help.
+
+**Review recommendation.** Keep the current observation and safety contracts.
+For the next controlled comparison, pair mirrored layouts with one nearby
+escape and verify both sides at each speed. Track displacement toward the
+opening, time to clear, repeated visits, arrival and contacts. Compare
+against unchanged training with the same parent and budget. Keep critic
+correction separate. No training or Stage 3 advancement is authorized.
+
+Local evidence in `ROS1/build/ppo-detours-20261227/` is ignored by Git.
+It includes the Unity driver, logs, inputs, flights, layouts and per-episode
+`exposure.csv` and `corridor.csv`. From the control directory above use the
+same pilot Python and library path with `../../ppo-detours-20261227/`
+followed by `verify.py`, `checks.py`, `detours.py`, `stability.py`,
+`corridor.py`, `credit.py` or `compare.py`. The last script also needs the
+earlier local offline replay. The Unity adapter uses machine-local paths.
+
+## Navigation efficiency review
+
+**Prioritize recovery after blockage.** Open flight was usually efficient.
+The Stage 1 parent never accumulated a full turn on the open panel. After
+Stage 2 training, 11/200 final open flights did, including four with ≥2 turns.
+Keep open steering as a regression check. The dominant loss was repeated
+turning after movement resumed.
+
+### Evidence and definitions
+
+Matched stage, seed, episode, initial observation hash, endpoints and speed
+across the 300,034 and 400,030 deterministic evaluations (101/102, 800
+completed flights). Excluded seven unfinished tails. Verified action,
+position/displacement, rejection, outcome and elapsed records against
+the traces and reports. Matched the 200,019 parent’s 200 open starts by
+observation hash, including speed. Its reports support time and turning
+only. Never mix these panels with stochastic training.
+
+Rebuilt 200 static layouts in isolated Unity. All starts, goals and speeds
+matched. Across both stages, 77 of 454,004 route samples differed by
+>0.0001 m replaying decision endpoints. Replaying intervening movement
+ticks resolved all 77 (300k, 101/40 and 101/88). The field retains its
+last finite distance through tight spots.
+
+Reference ends within 1 m of the goal. Use straight distance minus 1 m
+for open flight and 118 static routes clear at 1 cm sampling. For the
+other 82, use eight-neighbor A* on the 0.25 m loaded SafetyBox grid,
+connecting the start to nearby free corners and disallowing diagonal
+corner cuts. Divide by commanded speed for an ideal time estimate.
+Neither reference models steering or restart delay. Three arrivals beat
+the grid estimate by up to 5.7%, so treat ratios as estimates. Using
+the training field minus 1 m instead changed the final blocked median
+path ratio from 1.71 to 1.72.
+
+### Arrival efficiency
+
+Each entry is median / 90th percentile among arrivals. Ratios are actual
+divided by reference. Turns sum absolute steering degrees divided by 360.
+Progress is the percent of moving decisions improving the best recorded
+route distance by >0.00001 m. A valid detour can temporarily lose ground.
+
+| Panel | Arrived / trips | Path ratio | Time ratio | Turns | Turns per 10 m | Progress % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Open 200k | 200/200 | — | 1.05/1.09 | 0.22/0.29 | — | — |
+| Open 300k | 200/200 | 1.01/1.17 | 1.01/1.17 | 0.13/0.93 | 0.03/0.19 | 100/100 |
+| Open 400k | 200/200 | 1.02/1.05 | 1.02/1.05 | 0.18/0.36 | 0.04/0.08 | 100/100 |
+| Static 300k, never denied | 102/102 | 1.01/1.38 | 1.02/1.42 | 0.11/1.08 | 0.06/0.49 | 100/100 |
+| Static 400k, never denied | 103/103 | 1.03/1.37 | 1.03/1.37 | 0.14/1.88 | 0.07/0.53 | 100/100 |
+| Static 300k, denied | 76/98 | 1.53/2.23 | 2.13/3.53 | 4.16/14.08 | 1.04/3.46 | 72/88 |
+| Static 400k, denied | 85/97 | 1.71/3.48 | 2.17/4.81 | 5.91/30.77 | 1.38/4.50 | 63/88 |
+
+Final blocked arrivals traveled 20.73/54.95 extra metres and accumulated
+5.88/30.57 signed net turns clockwise. Median excess time was 27.2 s.
+50/85 took at least twice the estimated time. At 300k, six open flights
+had denials. Neither the parent nor the final open panel had any.
+
+| Static blocked speed (m/s) | 300k arrivals | 300k time ratio | 400k arrivals | 400k time ratio | 400k turns |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| <1 | 33/43 | 2.15/3.25 | 40/43 | 2.30/4.03 | 13.72/34.20 |
+| 1 to <1.5 | 15/22 | 1.68/2.24 | 19/24 | 1.72/4.92 | 3.18/16.56 |
+| ≥1.5 | 28/33 | 2.69/3.84 | 26/30 | 2.28/4.96 | 4.60/14.64 |
+
+### Recovery and paired outcomes
+
+Measure from the end of the first decision with denied ticks. Release
+is the next decision with translation. Recovery requires improving the
+pre-denial best by 0.5 m. Times below exclude unresolved events.
+
+| Static group | Release seconds | Recovery seconds | Unresolved recovery | Returned to blockage |
+| --- | ---: | ---: | ---: | ---: |
+| 300k arrivals | 2.15/12.65 | 5.70/18.94 | 1/76 | 11/76 |
+| 400k arrivals | 0.90/3.86 | 5.30/19.22 | 0/85 | 19/85 |
+| 300k timeouts | 1.35/7.09 | 8.10/28.92 | 7/22 | 11/22 |
+| 400k timeouts | 1.05/9.32 | 4.05/16.99 | 4/12 | 5/12 |
+
+Every blocked flight resumed translation, including every timeout. At
+400k, 8/12 timeouts also improved by 0.5 m. Median denied time was
+9.92 s on blocked arrivals and 45.98 s on timeouts. Only one trip in
+each group chose Wait. The usual 0.08 s stationary transition counts
+separately. The 12 timeouts traveled a median 341 m in 300 s.
+
+Of 175 paired static arrivals, 69 were denied in both runs, 96 in neither,
+and 10 changed status. On those 69, median paired changes were −1.6 s
+to release, −1.78 s total time, +0.116 path ratio and +0.98 absolute
+turns. Only 23 paths shortened. The 90th percentile path ratio rose
+from 2.29 to 2.92. New rescues alone do not explain the long paths.
+
+No contacts were reported. Static outcomes from 300k to 400k by seed/episode:
+
+- Rescued (13) — 101/3, 8, 10, 31, 40, 50, 55, 64 and 102/27, 30, 36, 73, 90.
+- Regressed (3) — 101/65, 74, 94.
+- Timed out twice (9) — 101/48, 86 and 102/1, 32, 44, 50, 62, 75, 80.
+
+A revisit means returning within 0.2 m after leaving 0.4 m. Scanning
+anchors every ten decisions found revisits in 74/83 final static arrivals
+with ≥2 absolute turns. For example, 101/88 never revisited the initial
+blockage but returned six times near a later anchor. It resumed in 0.7 s,
+needed 79.2 s for 0.5 m progress and traveled 162.36 m against 26.03 m.
+By contrast 101/21 traveled 33.40 m against 30.84 m and recovered in 2.7 s.
+As in the mirrored trials, turning can restore motion without sustained
+progress. These traces alone cannot establish the learning cause.
+
+### Proposed review criteria
+
+Keep existing safety and per-seed arrival gates. On the same starting
+panel report all failures separately and compare common arrivals. Target
+lower median and p90 path and time ratios on paired blocked trips without
+increasing persistent loops. Check both nearby opening directions and
+each speed band. Keep open p90 time ratio ≤1.10 and investigate every
+open trip with a full turn. These are proposals for review.
+
+Local evidence is ignored under `ROS1/build/ppo-efficiency-20261227/`.
+`trips.csv` contains per-trip results and `summary.csv` groups arrivals
+by checkpoint, stage, blockage and speed. From the Experiment 0 control
+directory use the pilot Python with the library path above to run
+`../../ppo-efficiency-20261227/routes.py`, then `measure.py`,
+`summarize.py`, `paired.py`, `details.py` and `loops.py`. Saved Unity
+reference and validation data are required. No holdouts were used.
+
+## Frozen PPO with local goals
+
+**Keep the existing navigation configuration.** On six selected static
+trips, 1 m handoffs rescued one timeout and lost one arrival. The right
+opening still failed even when PPO reached the corner. The tighter 0.15 m
+handoff also caused circling in open space.
+
+### Protocol
+
+Used the [isolated Unity arena](#unity-reproduction) and frozen 400,030
+Move/Wait v2 checkpoint. [LocalGoalPlanner](../ROS1/package/python/drone_sorting/mapping/local_goals.py)
+with LocalPlanner searched the current observed 48 × 48 × 24 grid within
+4 m. Only the target bearing and range changed in the policy input.
+Kept heading, measured history and final-goal progress across handoffs.
+PPO retained steering and Move/Wait. SafetyBox checked each movement tick.
+
+This adapter selected a new target on reaching the previous one, without
+continuous replanning or ROS map memory. The final arrival radius stayed
+1 m with a 300 s limit. The six cases were chosen for diagnosis from
+previous evaluations. All unguided outcomes matched, within 0.02 s and
+0.21 m of recorded time and path length. No training or holdouts.
+
+### Short targets and paired trips
+
+At 1.6 m/s in open space, tested distances 2, 3 and 4 m at eight bearings
+45° apart with a fixed initial heading. All 24 came within 1 m (median
+3.45 s), but only 5 came within 0.15 m in 30 s. These probes continued
+past 1 m to measure precision.
+
+| Trip | Direct seconds | Local 0.15 m | Local 1 m |
+| --- | ---: | ---: | ---: |
+| Open 12 m | 7.08 | Timeout | 6.98 |
+| Left opening | 30.18 | Timeout | 25.42 |
+| Right opening | Timeout | Timeout | Timeout |
+| 101/21 | 58.22 | Timeout | 57.02 |
+| 102/77 | 22.58 | 32.90 | 32.80 |
+| 101/3 | 252.40 | 222.68 | 199.22 |
+| 101/88 | 119.40 | Timeout | Timeout |
+| 101/65 | Timeout | Timeout | 33.68 |
+| 102/32 | Timeout | Timeout | Timeout |
+
+The selector placed mirrored endpoints at Unity X/Z (±2.625, 3.125) m.
+The right target was reachable around the wall. PPO came no closer than
+3.54 m to it. Two additional paired probes supplied the first bend of
+the smoothed search path. The left opening took 25.16 s with a 1 m
+handoff and 26.96 s when also requiring a clear loaded sweep to the
+next point. Both right trips timed out. With the sweep check, the drone
+reached X = 2.624 m before switching, enough to clear the corner, but
+never advanced beyond Z = 0.171 m. It accumulated 83 turns.
+
+**Interpretation.** A usable target radius matters, and reaching a bend
+does not establish that PPO can follow the next leg. Test paired turns
+and sustained progress through successive targets before considering
+deployment. This small static experiment cannot rank retrained policies
+or establish dynamic warehouse performance.
+
+Local evidence in `ROS1/build/ppo-local-goals-20261227/` includes
+`comparison.csv`, the 51 primary traces in `guided/`, four follow-ups in
+`bends/` and `gated/`, isolated drivers and Editor logs. Run `check.py`
+there with the pilot Python to compare with the local efficiency results.
+The temporary drivers use machine-local paths. These files are Git-ignored.

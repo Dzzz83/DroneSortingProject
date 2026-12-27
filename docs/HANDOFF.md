@@ -1,45 +1,49 @@
 # Handoff — exp/PPO
 
+## Task
+
+The goal is safe, efficient loaded flight around static
+obstacles, forklifts and pedestrians in Unity’s `TwoWarehouseDelivery`.
+Good performance in this warehouse is sufficient. Generalization to other
+warehouses is optional.
+
 ## Current state
 
-Stay on `exp/PPO`, fast-forwarded to `origin/milestone3` at `512982f`.
-Use [ARCHITECTURE](ARCHITECTURE.md) for the project map. The original
-seven local documentation edits are backed up in stash `a945a7f`.
-Preserve the reconciled notes. The user will provide the next task.
-If the detached `two-warehouse-ros-fixes` worktree is present on another
-installation, preserve its local changes separately.
+Stay on `exp/PPO` at `094cca4`. Preserve all uncommitted code and documentation.
+[Shared sensing](PLAN.md#shared-sensing-with-occlusion) now defaults to
+occluded grids. The bounded A* smoke test did not cover a full trip.
+Noetic checks used Docker because Distrobox could not start. Rebuild
+the runtime from current sources before running. Models are unchanged. Round 7 remains the default PPO at 1.6 m/s.
+The experimental checkpoint is shared Move/Wait v2 at 400,030 steps.
 
-## Navigation
+Read [PLAN_A](PLAN_A.md) for the paused PPO review criteria. The [efficiency review](DEBUG.md#navigation-efficiency-review)
+identifies sustained progress after blockage as the main weakness. The
+drone often resumes movement quickly but circles before making progress.
 
-Use the [README commands](../README.md#run) and preserve the
-[ROS–Unity contracts](ARCHITECTURE.md#data-flow-and-essential-contracts).
-Round 7 remains the default for `algorithm:=ppo` at 1.6 m/s. The
-imitation-trained [transformer](../ROS1/package/python/drone_sorting/mapping/transformer.py)
-uses `algorithm:=transformer` at 1.4 m/s by default. Its model files retain
-the `ppo_history` prefix. The old `ppo_contract:=history_v1` selector is
-rejected. [PPO Directions](PLAN.md) is display-only and unavailable for
-the transformer.
+The [frozen local-goal experiment](DEBUG.md#frozen-ppo-with-local-goals)
+tested a diagnostic adapter in an isolated Unity arena. The 1 m handoff
+rescued one timeout and lost one arrival on six selected trips. The 0.15 m
+handoff was unreliable. Even reaching the right corner with clearance did
+not ensure PPO followed the next leg. These static trials cannot rank
+retrained approaches or establish live warehouse performance.
 
-The [PPO recovery plan](PLAN_A.md) is separate. Preserve shared Move/Wait,
-existing training runs and source snapshots. The [control review](DEBUG.md)
-supports testing the critic correction next. Experiment A has not started
-and requires explicit training authorization. Do not repeat Experiment 0,
-resume preserved runs or open holdouts. Follow the
-[comparison instructions](PLAN_A.md#recovery-control-entry-points)
-if authorized. Stages 3–6 remain blocked
-pending recovery review.
+## Next action
 
-## Evidence and limits
+Wait for the user before resuming discussion of a PPO-specific local goal selector
+using visible targets. All algorithms share sensing, but can use different
+navigation strategies.
+If discussing a comparison, keep the same parent, budget and evaluation
+starts. Separate the effect of target guidance from the opt-in critic
+correction. The correction exists but was disabled in Experiment 0.
 
-The transformer reproduced the pre-split offline flight at 1.4 m/s
-(86 simulated seconds, 120.6 m). The current integration has no verified
-coupled ROS–Unity flight. The [exporter](../Unity/Assets/PPO/Editor/CourseVoxelDump.cs)
-uses per-obstacle lead times, but the [offline simulator](../Training/ppo_avoidance/fly_course.py)
-omits some Unity early-start and fallback triggers. Live claims require
-checking actual forklift and pedestrian behavior, contact, package
-attachment and final pose.
+## Preserve
 
-The [transformer study](superpowers/specs/2026-12-26-student-design.md)
-used the same warehouse layout for training and evaluation. Held-out
-trips support claims about that course. Generalization to unseen layouts
-remains unverified.
+- No training, deployment or holdout evaluation is authorized. Stages 3–6
+  remain paused. Do not resume preserved runs or repeat Experiment 0.
+- Keep the [ROS–Unity contracts](ARCHITECTURE.md#data-flow-and-essential-contracts)
+  and [run instructions](../README.md#run). The motion controller alone
+  authorizes movement. The candidate still needs coupled warehouse validation.
+- Preserve the original documentation stash `a945a7f`, frozen models, source
+  snapshots and ignored evidence under `ROS1/build/`. [DEBUG](DEBUG.md)
+  records paths and replay limits. Local probes depend on machine-specific
+  paths and may be absent elsewhere.
