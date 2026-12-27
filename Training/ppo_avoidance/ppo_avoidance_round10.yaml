@@ -1,0 +1,37 @@
+# Round 10: Round 9's weak spots, slow flight and the second truck. Staying in a moving truck's path costs reward from
+# 4 s ahead, a hit costs twice as much, and some arenas only practise meeting that truck (PPO_DRILL_ARENAS).
+# Stages, each from the one before, starting with Round 9's 1.0M: avoid_ppo_10 (1M, penalty from 1.25 s only),
+# avoid_ppo_10b (1M, no drills), avoid_ppo_10c (4M, 12 drill arenas, more yard starts), then this one, which brings
+# back whole trips. The settings below are the last stage's.
+#   PPO_MISSION_ARENAS=24 PPO_DRILL_ARENAS=5 CUDA_VISIBLE_DEVICES=-1 bash Training/ppo_avoidance/headless.sh train avoid_ppo_10d \
+#     Training/ppo_avoidance/ppo_avoidance_round10.yaml --initialize-from avoid_ppo_10c --torch-device cpu
+behaviors:
+  TrafficAvoidance:
+    trainer_type: ppo
+    hyperparameters:
+      batch_size: 2048
+      buffer_size: 40960
+      learning_rate: 2.0e-4
+      beta: 2.0e-3
+      epsilon: 0.2
+      lambd: 0.95
+      num_epoch: 3
+      learning_rate_schedule: linear
+    network_settings:
+      normalize: true
+      hidden_units: 256
+      num_layers: 2
+    reward_signals:
+      extrinsic:
+        gamma: 0.997
+        strength: 1.0
+    max_steps: 3000000
+    time_horizon: 256
+    summary_freq: 50000
+    keep_checkpoints: 40
+    checkpoint_interval: 250000
+
+engine_settings:
+  time_scale: 20
+  target_frame_rate: -1
+  no_graphics: false

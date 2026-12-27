@@ -71,13 +71,22 @@ namespace DroneSorting.PPO
             box.size = new Vector3(r.width - 0.02f, map.top - map.bottom - 0.02f, r.height - 0.02f);
         }
 
-        /// <summary>Half the trips start in Warehouse A, the rest in the yard, where recovering has to be learned.</summary>
+        /// <summary>Most trips start in Warehouse A; the rest in the yard, where recovering has to be learned, or just
+        /// before the second truck's lane.</summary>
         public void Draw(out Vector3 start, out Vector3 goal)
         {
             float kind = Random.value;
-            start = kind < 0.2f ? ToArena(new Vector3(34f + Random.Range(-0.5f, 0.5f), Height, 50f + Random.Range(-0.5f, 0.5f)))
-                : kind < 0.5f ? Free(26f, 42f, 52f, 64f) : Free(24f, 58f, 68f, 128f);
+            if (kind > 0.9f) start = Free(36f, 52f, 92f, 112f); // about to meet the second truck
+            else start = kind < 0.25f ? ToArena(new Vector3(34f + Random.Range(-0.5f, 0.5f), Height, 50f + Random.Range(-0.5f, 0.5f)))
+                : kind < 0.7f ? Free(26f, 42f, 52f, 64f) : Free(24f, 58f, 68f, 128f);
             goal = Random.value < 0.4f ? ToArena(new Vector3(34f, Height, 143.5f)) : Free(26f, 42f, 134f, 147f);
+        }
+
+        /// <summary>Just before the second truck sets off, on the way to the usual goal.</summary>
+        public void DrawDrill(out Vector3 start, out Vector3 goal)
+        {
+            start = Free(38f, 50f, 102f, 113f);
+            goal = Free(26f, 42f, 134f, 147f);
         }
 
         private Vector3 Free(float x0, float x1, float z0, float z1)

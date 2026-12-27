@@ -25,6 +25,8 @@ namespace DroneSorting.PPO
         public int index;
         /// <summary>Flies the real course instead of drawn layouts; the first such arena builds it.</summary>
         public bool mission, buildsMission;
+        /// <summary>Practises only the meeting with the course's second truck, in short episodes.</summary>
+        public bool drill;
         private MissionLayout missionLayout;
         public int episodeIndex;
 
@@ -175,7 +177,8 @@ namespace DroneSorting.PPO
             {
                 do
                 {
-                    missionLayout.Draw(out start, out goal);
+                    if (drill) missionLayout.DrawDrill(out start, out goal);
+                    else missionLayout.Draw(out start, out goal);
                     routes.Rebuild(goal, MissionLayout.Height);
                 } while (float.IsInfinity(routes.RouteLength(start)));
                 goalMarker.position = goal;
@@ -227,7 +230,7 @@ namespace DroneSorting.PPO
             stats.Add("Avoidance/ContactRate", outcome == AvoidanceOutcome.Contact ? 1f : 0f);
             stats.Add("Avoidance/CleanGoalRate", goal && blockedSteps == 0 ? 1f : 0f);
             stats.Add("Avoidance/BlockedSeconds", blockedSteps * Time.fixedDeltaTime);
-            if (mission)
+            if (mission && !drill)
             {
                 stats.Add("Mission/GoalRate", goal ? 1f : 0f);
                 stats.Add("Mission/ContactRate", outcome == AvoidanceOutcome.Contact ? 1f : 0f);

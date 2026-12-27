@@ -24,9 +24,14 @@ namespace DroneSorting.PPO
         public float goalRadius = 1f;
         public float progressRewardScale = 0.1f;
         public float blockedPenalty = 0.02f;
-        public float contactPenalty = 4f;
+        public float contactPenalty = 8f;
+        public float threatPenalty = 0.04f; // per 20 ms, at most, in the path of a mover
+        private const float ThreatSeconds = 4f;
         public float startHeadingNoise = 90f;
-        private const int PinnedLimit = 250; // 5 s, which costs about as much as a contact
+        private const int PinnedLimit = 250; // 5 s
+        private const float DrillAfterSeconds = 5f; // of a parked truck, or DrillSteps in all
+        private const int DrillSteps = 2000;
+        private const int StuckLimit = 750; // 15 s of refusals without a break
         private const int RestartSteps = 4; // 80 ms: STOP, acknowledgement, restart
 
         private readonly TrafficSensing sensing = new TrafficSensing();
@@ -35,7 +40,7 @@ namespace DroneSorting.PPO
         private readonly float[] remembered = new float[TrailMemory.Size];
         private Vector3 heading = Vector3.forward;
         private float speed, previousRemaining, lastTurn, stale, lag;
-        private int blockedSteps, restart, pinned;
+        private int blockedSteps, restart, pinned, stuck, threatened;
         private bool hasDecided; // hold still until the first decision, for repeatable evaluation
 
         public override void OnEpisodeBegin()
@@ -44,15 +49,18 @@ namespace DroneSorting.PPO
             transform.position = start;
             Vector3 toGoal = goal - start;
             toGoal.y = 0f;
-            heading = Quaternion.Euler(0f, Random.Range(-startHeadingNoise, startHeadingNoise), 0f) * toGoal.normalized;
+            float noise = course.drill ? startHeadingNoise * 0.4f : startHeadingNoise;
+            heading = Quaternion.Euler(0f, Random.Range(-noise, noise), 0f) * toGoal.normalized;
             // Round 7 practised 1.5-2 m/s most and was then hit at 1.2, so Round 8 covers the range evenly.
-            speed = Random.value < 0.3f ? Random.Range(1.5f, MaxSpeed) : Random.Range(MinSpeed, MaxSpeed);
+            // Round 9 was then weak at 1.2 and 1.4, so half the trips are now near those.
+            float pace = Random.value;
+            speed = pace < 0.5f ? Random.Range(1.1f, 1.5f) : pace < 0.75f ? Random.Range(1.5f, MaxSpeed) : Random.Range(MinSpeed, MaxSpeed);
             // Live positions are up to a capture old, and ROS corrects for that only roughly.
             stale = Random.Range(0f, 0.15f);
             lag = stale + Random.Range(-0.05f, 0.05f);
             previousRemaining = course.RemainingDistance(start);
             lastTurn = 0f;
-            blockedSteps = restart = pinned = 0;
+            blockedSteps = restart = pinned = stuck = threatened = 0;
             memory.Clear();
             hasDecided = false;
         }
@@ -94,6 +102,7 @@ namespace DroneSorting.PPO
             pinned = intruder ? pinned + 1 : 0;
             bool refused = intruder || course.Vehicles.Blocked(next) || SafetyBox.Blocked(next);
             if (refused) restart = RestartSteps;
+            stuck = refused ? stuck + 1 : 0;
             bool moved = !refused && restart-- <= 0;
             if (moved) transform.position = next;
             else next = from;
@@ -101,10 +110,13 @@ namespace DroneSorting.PPO
             if (course.Vehicles.Contact(from, next))
             {
                 AddReward(-contactPenalty);
-                course.RecordOutcome(AvoidanceOutcome.Contact, blockedSteps);
+                Record(AvoidanceOutcome.Contact);
                 EndEpisode();
                 return;
             }
+            float threat = course.Vehicles.Threat(next, ThreatSeconds);
+            if (threat > 0f) threatened++;
+            AddReward(-threatPenalty * threat);
             if (refused)
             {
                 blockedSteps++;
@@ -121,7 +133,15 @@ namespace DroneSorting.PPO
             if (pinned >= PinnedLimit)
             {
                 Academy.Instance.StatsRecorder.Add("Avoidance/PinnedTrips", 1f, StatAggregationMethod.Sum);
-                course.RecordOutcome(AvoidanceOutcome.Timeout, blockedSteps);
+                AddReward(blockedPenalty * PinnedLimit - contactPenalty); // as much as a contact in all
+                Record(AvoidanceOutcome.Timeout);
+                EndEpisode();
+                return;
+            }
+
+            if (stuck >= StuckLimit)
+            {
+                Record(AvoidanceOutcome.Timeout);
                 EndEpisode();
                 return;
             }
@@ -130,13 +150,35 @@ namespace DroneSorting.PPO
             toGoal.y = 0f;
             if (toGoal.magnitude <= goalRadius)
             {
-                course.RecordOutcome(AvoidanceOutcome.Goal, blockedSteps);
+                Record(AvoidanceOutcome.Goal);
                 AddReward(1f);
                 EndEpisode();
                 return;
             }
             AddReward(-1f / MaxStep);
-            if (StepCount >= MaxStep - 1) course.RecordOutcome(AvoidanceOutcome.Timeout, blockedSteps);
+            if (course.drill && (StepCount >= DrillSteps || course.Vehicles.TruckParkedSeconds >= DrillAfterSeconds))
+            {
+                Academy.Instance.StatsRecorder.Add("Drill/Contact", 0f);
+                EpisodeInterrupted(); // not a failure: the value estimate stands in for the rest of the trip
+                return;
+            }
+            if (StepCount >= MaxStep - 1) Record(AvoidanceOutcome.Timeout);
+        }
+
+        private void Record(AvoidanceOutcome outcome)
+        {
+            course.RecordOutcome(outcome, blockedSteps);
+            var stats = Academy.Instance.StatsRecorder;
+            stats.Add("Avoidance/ThreatSeconds", threatened * Time.fixedDeltaTime);
+            if (course.drill)
+            {
+                stats.Add("Drill/Contact", outcome == AvoidanceOutcome.Contact || pinned >= PinnedLimit ? 1f : 0f);
+                return;
+            }
+            if (!course.mission) return;
+            string pace = speed < 1.5f ? "Mission/Slow" : "Mission/Fast";
+            stats.Add(pace + "Goal", outcome == AvoidanceOutcome.Goal ? 1f : 0f);
+            stats.Add(pace + "Contact", outcome == AvoidanceOutcome.Contact ? 1f : 0f);
         }
     }
 }

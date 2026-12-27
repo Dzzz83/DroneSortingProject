@@ -53,6 +53,11 @@ namespace DroneSorting.PPO
             string configured = System.Environment.GetEnvironmentVariable("PPO_MISSION_ARENAS");
             if (!policyPilot && configured != null && (!int.TryParse(configured, out missions) || missions < 0 || missions > arenaCount))
                 throw new System.InvalidOperationException("PPO_MISSION_ARENAS must be 0 to the arena count.");
+            // PPO_DRILL_ARENAS=n: the last n of those only practise meeting the second truck.
+            int drills = 0;
+            configured = System.Environment.GetEnvironmentVariable("PPO_DRILL_ARENAS");
+            if (!policyPilot && configured != null && (!int.TryParse(configured, out drills) || drills < 0 || drills > missions))
+                throw new System.InvalidOperationException("PPO_DRILL_ARENAS must be 0 to PPO_MISSION_ARENAS.");
             int columns = Mathf.CeilToInt(Mathf.Sqrt(arenaCount));
             for (int i = 0; i < arenaCount; i++)
             {
@@ -65,6 +70,7 @@ namespace DroneSorting.PPO
                 if (i >= arenaCount - missions)
                 {
                     arena.mission = true;
+                    arena.drill = i >= arenaCount - drills;
                     arena.buildsMission = i == arenaCount - missions;
                     arena.size = MissionLayout.Size;
                     go.transform.localPosition = new Vector3(-128f, 0f, 64f); // one shared copy, clear of the grid

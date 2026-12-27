@@ -129,6 +129,7 @@ namespace DroneSorting.PPO
             previous = start;
             velocity = Vector3.zero;
             elapsed = 0f;
+            TruckParkedSeconds = -1f;
             bool varied = asSaved.HasValue ? !asSaved.Value : Random.value < 0.5f;
             float workerPace = varied ? Random.Range(0.6f, 1.15f) : 1f;
             foreach (MissionLayout.Mover source in layout.map.movers)
@@ -254,6 +255,7 @@ namespace DroneSorting.PPO
             elapsed = Mathf.Min(0.32f, elapsed + dt);
             velocity = Vector3.Lerp(velocity, (drone - previous) / dt, dt / elapsed);
             bool moving = drone != previous;
+            if (TruckParkedSeconds >= 0f) TruckParkedSeconds += dt;
             previous = drone;
             foreach (Mover m in movers)
             {
@@ -275,6 +277,7 @@ namespace DroneSorting.PPO
                 m.Facing = facing;
                 if (m.Progress != target) continue;
                 m.Paused = m.Returns && m.Outbound ? m.Hold : float.PositiveInfinity;
+                if (m.Source != null && m.Radius > 0f) TruckParkedSeconds = 0f;
                 m.Outbound = false;
             }
             Publish();
@@ -363,6 +366,25 @@ namespace DroneSorting.PPO
             foreach (Mover m in movers)
                 if (m.Overlaps(lo, hi)) return true;
             return false;
+        }
+
+        /// <summary>Seconds since the course's turning truck reached its end; negative until then.</summary>
+        public float TruckParkedSeconds { get; private set; }
+
+        /// <summary>0 when no mover, at its present velocity, reaches the safety box at p within `seconds`, rising
+        /// to 1 as one does. It is meant to pay for leaving a truck's path early: ROS's supervisor
+        /// (movement_safety.Traffic) looks only 1.25 s ahead, too late for a slow drone to step aside.</summary>
+        public float Threat(Vector3 p, float seconds)
+        {
+            SafetyBox.Rounded(p, out Vector3 lo, out Vector3 hi);
+            float nearest = seconds;
+            foreach (Mover m in movers)
+            {
+                if (m.Velocity == Vector3.zero) continue;
+                for (float t = 0.25f; t < nearest; t += 0.25f)
+                    if (m.Overlaps(lo - m.Velocity * t, hi - m.Velocity * t)) nearest = t;
+            }
+            return 1f - nearest / seconds;
         }
 
         private void Publish()
