@@ -47,13 +47,13 @@ bash setup.sh
 **Constant speed · 2 m/s**
 
 ```sh
-docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=ppo motion_profile:=constant speed:=2.0 dashboard:=true
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=ppo motion_profile:=constant speed:=2.0 dashboard:=true ppo_visual:=true
 ```
 
 **Dynamic speed · up to 2 m/s**
 
 ```sh
-docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=ppo motion_profile:=dynamic speed:=2.0 dashboard:=true
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=ppo motion_profile:=dynamic speed:=2.0 dashboard:=true ppo_visual:=true
 ```
 
 To change planners, replace `algorithm:=ppo` in either command.
@@ -66,7 +66,7 @@ To change planners, replace `algorithm:=ppo` in either command.
 | PPO | `algorithm:=ppo` |
 | Transformer | `algorithm:=transformer` |
 
-Open the [dashboard](http://127.0.0.1:10002). For [PPO directions](http://127.0.0.1:10002/ppo), append `ppo_visual:=true`.
+Open the [dashboard](http://127.0.0.1:10002). Both commands include `ppo_visual:=true` so [PPO Directions](http://127.0.0.1:10002/ppo) can show steering probabilities during PPO flights.
 
 **Stop** Unity Play mode, then press **Ctrl+C** in the terminal before the next flight.
 
