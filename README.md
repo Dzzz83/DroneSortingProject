@@ -20,12 +20,24 @@ Install:
   [Compose plugin](https://docs.docker.com/compose/install/). Your account must
   be able to run Docker.
 
-Start Docker, then clone the project:
+Start Docker. For a new checkout, clone the branch used for these flights.
 
 ```text
-git clone https://github.com/Dzzz83/DroneSortingProject.git
+git clone --branch feat/dynamic_speed https://github.com/Dzzz83/DroneSortingProject.git
 cd DroneSortingProject
 ```
+
+For an existing checkout, close Unity, stop any ROS run and save your local
+changes first. From the repository root, update the same branch.
+
+```text
+git fetch origin
+git switch feat/dynamic_speed
+git pull --ff-only origin feat/dynamic_speed
+```
+
+After cloning or pulling, run setup once for your platform. This rebuilds the
+ROS image from the same checkout that Unity will open.
 
 **Windows — PowerShell:**
 
@@ -42,9 +54,7 @@ bash setup.sh
 For a custom Editor location, pass `-UnityEditor "C:\path\to\Unity.exe"` on
 Windows or set `UNITY_EDITOR=/path/to/Unity` on Linux. Setup downloads the
 required LFS assets, builds ROS and checks dependencies, maps and the PPO and transformer models.
-This Docker setup does not install host Python or ROS. The existing Linux
-launcher commands below require a separate native Noetic or Distrobox
-`ros-noetic` workspace and local inference dependencies in `ROS1/build/ppo-deps`.
+The Docker commands below require no separate host ROS or Python installation.
 
 In Unity Hub, add the repository's `Unity` folder and open it with **6000.6.0f1**.
 Wait for package restoration and asset import, then open
@@ -53,34 +63,45 @@ check the ROS IP is **127.0.0.1** and port is **10000**.
 
 ## Run
 
-From the repository root in a Linux terminal, run **one** command, then press
-**Play** in Unity. The examples use dynamic movement. Each speed is a ceiling.
-Omit `speed` for the shared 2 m/s default. Rebuild the ROS image and compile
-Unity from the same checkout before using the new protocol.
+### One interactive flight with Docker
 
-**A* — 2.0 m/s**
+From the repository root in PowerShell or a Linux terminal, run **one** command.
+Wait for the ROS endpoint on port 10000, then press **Play** in Unity.
+Leave Unity's visibility and grid settings at their defaults (occluded, 48 × 48 × 24).
+Each example uses the dynamic profile with a 2 m/s ceiling. To try constant
+speed, replace `motion_profile:=dynamic` with `motion_profile:=constant`.
 
-```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=astar speed:=2.0 dashboard:=true
+**PPO Round 7 with direction display**
+
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=ppo motion_profile:=dynamic speed:=2.0 dashboard:=true ppo_contract:=traffic_v1 ppo_approach_wait:=false ppo_visual:=true
 ```
 
-**Heuristic — 2.0 m/s**
+**A\***
 
-```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=heuristic speed:=2.0 dashboard:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=astar motion_profile:=dynamic speed:=2.0 dashboard:=true
 ```
 
-**D* Lite — 2.0 m/s**
+**D\* Lite**
 
-```bash
-bash ROS1/scripts/run_warehouse.sh algorithm:=dstar_lite speed:=2.0 dashboard:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=dstar_lite motion_profile:=dynamic speed:=2.0 dashboard:=true
 ```
 
-**PPO Round 7 — 1.6 m/s, with direction display**
+**Heuristic**
 
-```bash
-PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo ppo_contract:=traffic_v1 speed:=1.6 dashboard:=true ppo_visual:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=heuristic motion_profile:=dynamic speed:=2.0 dashboard:=true
 ```
+
+Open the [dashboard](http://127.0.0.1:10002) or, for PPO,
+[PPO Directions](http://127.0.0.1:10002/ppo). The drone should reach Warehouse B
+and stop with its package attached. Stop Unity Play mode and press **Ctrl+C**
+in the terminal before starting another flight. Ports 10000 and 10002 must
+be free. Keep `--service-ports` so Unity and the dashboard can connect.
+
+### Planner options
 
 With `algorithm:=ppo`, the default contract is `traffic_v1`. Round 7 was
 trained for 0.6–2.0 m/s. Enable `ppo_visual:=true`
@@ -90,16 +111,15 @@ ROS checks clearance before authorizing movement.
 The experimental `ppo_approach_wait:=true` option retains a locally observed
 approach target and requests a bounded wait for transient traffic instead of
 immediately bypassing it. It applies only to `traffic_v1` and defaults to false.
-Coupled doorway trials still detoured; keep this mode disabled for the
-[clear-doorway comparison](docs/PLAN.md). Waits use the existing STOP and emergency checks;
-a continuous wait is limited by `ppo/stall_s` (30 seconds by default).
+Waits use the existing STOP and emergency checks. A continuous wait is
+limited by `ppo/stall_s` (30 seconds by default).
 The trial runner enables it with `--ppo-approach-wait` and records the option
 in the trial configuration.
 
 **Transformer — 1.4 m/s**
 
-```bash
-PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=transformer speed:=1.4 dashboard:=true
+```text
+docker compose run --rm --service-ports ros roslaunch drone_sorting warehouse.launch algorithm:=transformer motion_profile:=dynamic speed:=1.4 dashboard:=true
 ```
 
 The transformer learned from an offline teacher and uses the last 12.8 seconds
@@ -107,10 +127,23 @@ of observations. Its training range is 1.2–2.0 m/s.
 Use `algorithm:=transformer` in place of `algorithm:=ppo ppo_contract:=history_v1`.
 The PPO direction display is unavailable for the transformer.
 
-Open the [dashboard](http://127.0.0.1:10002) or
-[PPO Directions](http://127.0.0.1:10002/ppo). Stop Unity Play mode and press
-**Ctrl+C** in the terminal before starting another run. Ports 10000 and 10002
-must be free. The package stays attached on arrival.
+### One recorded flight on a prepared Linux host
+
+The validation flights used the following runner. It starts ROS and Unity
+itself. Close the Unity project and stop any interactive run first. This
+requires the `ros-noetic` Distrobox, a built Catkin workspace at
+`ROS1/build/linux-camera-workspace`, inference packages in `ROS1/build/ppo-deps`
+and Unity 6000.6.0f1 in the default Hub location. Docker setup alone does
+not prepare this environment.
+
+```bash
+out="ROS1/build/ppo-dynamic-$(date +%Y%m%d-%H%M%S)"
+DRONE_VISIBILITY=occluded DRONE_OCCUPANCY_SIDE=48 python3 ROS1/tools/run_speed_trial.py ppo "$out" --project Unity --speed 2 --profile dynamic --timeout 740
+cat "$out/results.json" "$out/speed-summary.json"
+```
+
+Use a fresh output directory per flight. Check that `physical_accepted` and
+`accepted` are true, `starvation_count` is zero and `executor_rejections` is empty.
 
 ## Shared movement
 
@@ -118,7 +151,7 @@ must be free. The package stays attached on arrival.
 Use `motion_profile:=constant speed:=2.0` for a fixed comparison. Without an
 explicit speed, constant mode retains 1.6 m/s for Round 7, 1.4 for the
 transformer and 0.4 for the remaining configurations. The speed trial runner
-selects constant mode explicitly.
+defaults to constant unless you pass `--profile dynamic`.
 
 ROS checks every loaded segment against current free space. In dynamic mode,
 it chooses up to the requested ceiling in open aisles and reduces speed for
@@ -181,7 +214,8 @@ For a regression comparison, start the Unity Editor or player with
 Restart Unity to switch modes. Rebuild the ROS image after updating this
 checkout so the receiver accepts unknown cells.
 
-ROS retains last-seen free space and stationary obstacles for planning.
+A* and D* Lite use remembered free space and stationary obstacles for search.
+PPO and Transformer skip building this map and receive the same local grid.
 Cells observed moving expire to unknown after 0.6 s unseen, configurable via
 `mover_memory_s` in [navigation.yaml](ROS1/package/config/navigation.yaml).
 A stationary object never observed moving is indistinguishable from a static
@@ -222,7 +256,12 @@ Runtime pins: [runtime.txt](ROS1/requirements/runtime.txt). Optional package
 detection and PPO training use separate [detector](ROS1/requirements/detector.txt)
 and [training](Training/ppo_avoidance/requirements-pilot.txt) environments;
 setup covers running the five planners, not training or the history database.
-Native Linux installations can still use `ROS1/scripts/run_warehouse.sh`.
+For interactive use on a prepared Linux Noetic host, the equivalent PPO
+launcher uses the local workspace.
+
+```bash
+PYTHONPATH="$PWD/ROS1/build/ppo-deps:${PYTHONPATH:-}" bash ROS1/scripts/run_warehouse.sh algorithm:=ppo motion_profile:=dynamic speed:=2.0 dashboard:=true ppo_contract:=traffic_v1 ppo_approach_wait:=false ppo_visual:=true
+```
 
 The original Linux setup check verified both dashboard pages and loopback
 ports. Fresh Windows and Linux installations remain unverified.
