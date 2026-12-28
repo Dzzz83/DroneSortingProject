@@ -1,8 +1,10 @@
 <launch>
     <!-- Observer only: no endpoint, mission, controller or command publishers. -->
     <arg name="port" default="10002" />
+    <arg name="host" default="$(optenv DRONE_DASHBOARD_HOST 127.0.0.1)" />
     <node pkg="drone_sorting" type="dashboard.py" name="course_dashboard" output="screen">
         <rosparam command="load" file="$(find drone_sorting)/config/dashboard.yaml" />
         <param name="port" value="$(arg port)" />
+        <param name="host" value="$(arg host)" />
     </node>
 </launch>

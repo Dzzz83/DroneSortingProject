@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Dict, Tuple
 
 
 def number(value):
@@ -109,3 +109,62 @@ def load_course(path):
         text(landmark["label"])
         vector(landmark["position"])
     return data
+
+
+def decode_ppo_visual(payload: Any) -> Dict[str, Any]:
+    """Validate display-only /drone/ppo/visual payloads without normalizing bad data."""
+    if not isinstance(payload, dict):
+        raise ValueError("Expected an object")
+    session = text(payload["session"])
+    reset_sequence = integer(payload["reset_sequence"])
+    stamp = number(payload["stamp"])
+    if stamp < 0:
+        raise ValueError("Negative PPO visual timestamp")
+    active = payload.get("active")
+    if type(active) is not bool:
+        raise ValueError("Invalid PPO visual active flag")
+    reason = text(payload["reason"])
+    heading_rad = number(payload["heading_rad"])
+    chosen_turn_deg = number(payload["chosen_turn_deg"])
+    raw_slices = payload["slice_probs"]
+    if not isinstance(raw_slices, (list, tuple)) or len(raw_slices) != 5:
+        raise ValueError("Expected 5 PPO slice probabilities")
+    slice_probs = tuple(number(value) for value in raw_slices)
+    if any(not 0.0 <= value <= 1.0 for value in slice_probs):
+        raise ValueError("PPO slice probabilities must be in [0, 1]")
+    total = sum(slice_probs)
+    if active:
+        if not math.isclose(total, 1.0, rel_tol=0.0, abs_tol=1e-4):
+            raise ValueError("Active PPO slice probabilities must sum to 1")
+    elif not (all(value == 0.0 for value in slice_probs)
+              or math.isclose(total, 1.0, rel_tol=0.0, abs_tol=1e-4)):
+        raise ValueError("Invalid inactive PPO slice probabilities")
+    result: Dict[str, Any] = dict(
+        session=session,
+        reset_sequence=reset_sequence,
+        stamp=stamp,
+        active=active,
+        reason=reason,
+        heading_rad=heading_rad,
+        chosen_turn_deg=chosen_turn_deg,
+        slice_probs=slice_probs,
+    )
+    has_move = "move_prob" in payload
+    has_wait = "wait_prob" in payload
+    if has_move != has_wait:
+        raise ValueError("move_prob and wait_prob must appear together")
+    if has_move:
+        move_prob = number(payload["move_prob"])
+        wait_prob = number(payload["wait_prob"])
+        if not (0.0 <= move_prob <= 1.0 and 0.0 <= wait_prob <= 1.0):
+            raise ValueError("Move/Wait probabilities must be in [0, 1]")
+        pair_total = move_prob + wait_prob
+        if active:
+            if not math.isclose(pair_total, 1.0, rel_tol=0.0, abs_tol=1e-4):
+                raise ValueError("Active Move/Wait probabilities must sum to 1")
+        elif not ((move_prob == 0.0 and wait_prob == 0.0)
+                  or math.isclose(pair_total, 1.0, rel_tol=0.0, abs_tol=1e-4)):
+            raise ValueError("Invalid inactive Move/Wait probabilities")
+        result["move_prob"] = move_prob
+        result["wait_prob"] = wait_prob
+    return result

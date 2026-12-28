@@ -15,11 +15,15 @@ namespace DroneSorting.PPO
         private readonly bool[] nodeFree;
         private readonly Queue<int> queue = new Queue<int>();
         private float height;
-        // Preserve the last finite value across queries and episodes, as in Round 6.
+        // Preserve the last finite value across queries and episodes.
         private float lastRoute = float.PositiveInfinity;
 
-        public AvoidanceRouteField(Transform transform, float size)
+        private readonly bool fixedLayout; // free nodes are found once
+        private bool measured;
+
+        public AvoidanceRouteField(Transform transform, float size, bool fixedLayout = false)
         {
+            this.fixedLayout = fixedLayout;
             this.transform = transform;
             this.size = size;
             nodes = Mathf.RoundToInt(size / Node) + 1;
@@ -41,8 +45,9 @@ namespace DroneSorting.PPO
             for (int i = 0; i < routeLength.Length; i++)
             {
                 routeLength[i] = float.PositiveInfinity;
-                nodeFree[i] = !SafetyBox.Blocked(NodePosition(i));
+                if (!measured) nodeFree[i] = !SafetyBox.Blocked(NodePosition(i));
             }
+            measured = fixedLayout;
             queue.Clear();
             ForNearNodes(goal, 2, i =>
             {
@@ -81,6 +86,24 @@ namespace DroneSorting.PPO
             float best = float.PositiveInfinity;
             ForNearNodes(world, 1, i => best = Mathf.Min(best, routeLength[i] + Vector3.Distance(NodePosition(i), world)));
             return best;
+        }
+
+        /// <summary>The shortest route from a point, as node positions; empty when there is none.</summary>
+        public List<Vector3> Route(Vector3 from)
+        {
+            var route = new List<Vector3>();
+            int at = -1;
+            float best = float.PositiveInfinity;
+            ForNearNodes(from, 1, i => { if (routeLength[i] < best) { best = routeLength[i]; at = i; } });
+            while (at >= 0)
+            {
+                route.Add(NodePosition(at));
+                int next = -1;
+                best = routeLength[at];
+                ForNearNodes(NodePosition(at), 1, i => { if (routeLength[i] < best - 1e-4f) { best = routeLength[i]; next = i; } });
+                at = next;
+            }
+            return route;
         }
 
         public void ResetRemaining(Vector3 start) => lastRoute = RouteLength(start);

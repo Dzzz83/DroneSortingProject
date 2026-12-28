@@ -2,7 +2,7 @@
 
 Run with the pinned pilot Python from the repository root. Each subprocess uses
 headless.py's bounded Editor/trainer ownership. Resume checks source hashes and
-uses the saved optimizer/checkpoint, never deployed Round 6 weights.
+uses the saved optimizer/checkpoint.
 --start-from-checkpoint only prepares and verifies the revised Stage 2 run.
 """
 import argparse

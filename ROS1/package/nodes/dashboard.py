@@ -19,6 +19,9 @@ async def serve():
     course = load_course(rospy.get_param("~course",str(root/"config/course_maps/two_warehouse.json")))
     speed = number(rospy.get_param("~maximum_physical_speed",10.0))
     port = rospy.get_param("~port",10002)
+    host = rospy.get_param("~host", "127.0.0.1")
+    if not isinstance(host, str) or host not in ("127.0.0.1", "0.0.0.0"):
+        raise ValueError("Dashboard host must be 127.0.0.1 or 0.0.0.0")
     if type(port) is not int or not 1024 <= port <= 65535:
         raise ValueError("Dashboard port must be an integer from 1024 to 65535")
     metrics = FlightMetrics(course,maximum_speed=speed)
@@ -27,9 +30,9 @@ async def serve():
     runner = web.AppRunner(server.application())
     try:
         await runner.setup()
-        site = web.TCPSite(runner,"127.0.0.1",port)
+        site = web.TCPSite(runner,host,port)
         await site.start()
-        rospy.loginfo("COURSE_DASHBOARD_READY http://127.0.0.1:%s",port)
+        rospy.loginfo("COURSE_DASHBOARD_READY http://%s:%s",host,port)
         while not rospy.is_shutdown():
             await asyncio.sleep(.1)
     finally:

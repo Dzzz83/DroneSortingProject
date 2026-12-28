@@ -24,6 +24,11 @@ else
   "$VENV/Scripts/python.exe" Training/ppo_avoidance/evaluate.py "$@" &
 fi
 trainer=$!
+# Unity connects once, when Play starts, so the trainer must already be listening.
+until netstat -an | grep -Eq "[:.]5004 .*LISTEN"; do
+  kill -0 $trainer 2>/dev/null || { echo "The trainer stopped before Unity started" >&2; exit 1; }
+  sleep 1
+done
 "$UNITY" -batchmode -nographics -projectPath "$(pwd -W)/Unity" \
   -executeMethod DroneSorting.PPO.EditorTools.HeadlessTraining.Run \
   -logFile "$(pwd -W)/Training/results/unity_headless.log" &

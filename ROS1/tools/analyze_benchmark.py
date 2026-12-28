@@ -40,9 +40,11 @@ def check_conditions(plan, slot, config, record):
     conditions = plan['conditions']
     hashes = conditions['sha256']
     scene = next(value for key, value in hashes.items() if key.endswith('/TwoWarehouseDelivery.unity'))
+    model_hash = (conditions['transformer_sha256'] if slot['algorithm'] == 'transformer'
+                  else hashes['ROS1/package/models/ppo_traffic.onnx'])
     expected = dict(run_id=slot['run_id'], experiment_id=plan['experiment_id'],
-                    algorithm=slot['algorithm'], speed=slot['speed'], motion_profile='constant',
-                    scene_sha256=scene, model_sha256=hashes['ROS1/package/models/ppo_avoidance.onnx'],
+                    algorithm=slot['algorithm'], speed=slot['speed'], motion_profile=slot.get('motion_profile', 'constant'),
+                    scene_sha256=scene, model_sha256=model_hash,
                     scenario='TwoWarehouseDelivery', load='fixture-attached', ros='noetic',
                     unity='6000.6.0f1', head=conditions['revision'], os=conditions['os'])
     for key, value in expected.items():
@@ -56,7 +58,7 @@ def check_conditions(plan, slot, config, record):
             or record['requested_speed_m_s'] != slot['speed'] or record['schema_version'] != 1):
         raise ValueError('record mismatch')
     if record['outcome'] == 'accepted':
-        if (math.dist(record['goal'], [34, 119.5, 2.8]) > .001
+        if (math.dist(record['goal'], conditions.get('goal', [34, 119.5, 2.8])) > .001
                 or math.dist(record['motion']['start'], [34, 50, 3]) > .001):
             raise ValueError('changed start or goal')
 
@@ -114,21 +116,25 @@ def describe(values):
 def aggregate(rows):
     groups = []
     passed = {}
-    for algorithm, speed in sorted({(r['algorithm'], r['speed']) for r in rows}):
-        group = [r for r in rows if (r['algorithm'], r['speed']) == (algorithm, speed)]
+    def key_for(row):
+        return row['algorithm'], row['speed'], row.get('motion_profile', 'constant')
+
+    for algorithm, speed, profile in sorted({key_for(r) for r in rows}):
+        group = [r for r in rows if key_for(r) == (algorithm, speed, profile)]
         attempted = [r for r in group if r['status'] != 'pending']
         successes = [r for r in attempted if r['status'] == 'success']
         metrics = {}
         for key in METRICS:
             values = [r['metrics'].get(key) for r in successes]
             metrics[key] = describe([v for v in values if v is not None])
-        groups.append(dict(algorithm=algorithm, speed=speed, planned=len(group),
+        groups.append(dict(algorithm=algorithm, motion_profile=profile, speed=speed, planned=len(group),
                            attempts=len(attempted), successes=len(successes),
                            outcomes=dict(Counter(r['status'] for r in attempted)),
                            reasons=dict(Counter(r['reason'] for r in attempted if r['reason'])),
                            metrics=metrics))
         passed.setdefault(algorithm, set())
-        if len(successes) == len(group):
+        if all(r['status'] == 'success' for r in rows
+               if (r['algorithm'], r['speed']) == (algorithm, speed)):
             passed[algorithm].add(speed)
     return dict(groups=groups, highest_common_m_s=max(set.intersection(*passed.values()), default=None),
                 highest_by_algorithm_m_s={a: max(s, default=None) for a, s in passed.items()})
@@ -153,7 +159,7 @@ def write_report(folder, data):
     identity = dict(experiment_id=data['experiment_id'], source=data['source'],
                     host=data['conditions']['host'])
     with (folder / 'attempts.csv').open('w', newline='') as stream:
-        keys = ('name', 'run_id', 'algorithm', 'speed', 'repetition', 'hardware', 'session',
+        keys = ('name', 'run_id', 'algorithm', 'motion_profile', 'speed', 'repetition', 'hardware', 'session',
                 'status', 'reason', 'outcome', 'contact', 'detached')
         writer = csv.DictWriter(stream, fieldnames=[*identity, *keys, *METRICS])
         writer.writeheader()
@@ -161,11 +167,11 @@ def write_report(folder, data):
             writer.writerow({**identity, **{k: row.get(k) for k in keys}, **row['metrics']})
     with (folder / 'summary.csv').open('w', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow([*identity, 'algorithm', 'speed', 'planned', 'attempts', 'successes',
+        writer.writerow([*identity, 'algorithm', 'motion_profile', 'speed', 'planned', 'attempts', 'successes',
                          'reasons', 'metric', *describe([])])
         for group in data['groups']:
             for key, stats in group['metrics'].items():
-                writer.writerow([*identity.values(), group['algorithm'], group['speed'], group['planned'],
+                writer.writerow([*identity.values(), group['algorithm'], group['motion_profile'], group['speed'], group['planned'],
                                  group['attempts'], group['successes'], json.dumps(group['reasons']),
                                  key, *stats.values()])
 
@@ -182,6 +188,6 @@ if __name__ == '__main__':
         data = report(args.folder)
         write_report(args.folder, data)
     for group in data['groups']:
-        print(group['algorithm'], group['speed'], f"{group['successes']}/{group['attempts']}",
+        print(group['algorithm'], group['motion_profile'], group['speed'], f"{group['successes']}/{group['attempts']}",
               'of', group['planned'], group['reasons'])
     print('Highest common target (m/s)', data['highest_common_m_s'])

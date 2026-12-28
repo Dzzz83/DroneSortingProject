@@ -13,6 +13,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     const int MaximumQueuedSegments = 8;
     const float MaximumQueuedDistance = .25f;
     const float MatchTolerance = .0002f;
+    const int EmergencyChain = 101; // Any 3D direction, isolated by explicit STOP.
     const int SteeringChain = 100; // chainDirection marker; axial directions are +-1..3
     readonly Queue<Segment> pending = new Queue<Segment>();
     ROSConnection ros;
@@ -31,6 +32,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     int starvationCount;
     bool finalPieceQueued;
     float chainSpeed;
+    bool dynamicChain;
 
     [Serializable]
     class TrajectoryStatus
@@ -38,6 +40,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         public string session;
         public int reset_sequence, sequence;
         public bool stopped;
+        public bool shared_motion_v1 = true;
         public bool constant_chain_v1 = true;
         public long stamp_ms;
         public Vector3 position;
@@ -52,7 +55,7 @@ public class DroneCommandSubscriber : MonoBehaviour
     class ApprovedCommand
     {
         public int reset_sequence, sequence;
-        public bool stop, restart, steering, finish;
+        public bool stop, restart, steering, finish, dynamic, emergency;
         public long issued_ms, expires_ms;
         public string session;
         public float speed;
@@ -136,7 +139,16 @@ public class DroneCommandSubscriber : MonoBehaviour
             StopTrajectory("invalid_segment");
             return;
         }
-        int direction = packet.steering ? SteeringDirection(start, end, packet.profile) : AxialDirection(end - start);
+        if ((packet.dynamic || packet.emergency) &&
+            (!string.IsNullOrEmpty(packet.profile) || (packet.emergency && packet.steering) ||
+             packet.speed > 2f || RemainingSeconds() + Vector3.Distance(start, end) / packet.speed >
+             (packet.expires_ms - now) / 1000f + .0001f))
+        {
+            StopTrajectory("invalid_shared_motion");
+            return;
+        }
+        int direction = packet.emergency ? EmergencyChain :
+            packet.steering ? SteeringDirection(start, end, packet.profile) : AxialDirection(end - start);
         Vector3 anchor = packet.restart ? transform.position : queuedEnd;
         if (finalPieceQueued || direction == 0 || !anchor.Equals(start) ||
             (packet.restart ? !explicitStop : direction != chainDirection))
@@ -174,7 +186,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             StopTrajectory("queue_limit");
             return;
         }
-        if (!packet.restart && packet.profile != chainProfile)
+        if (!packet.restart && (packet.profile != chainProfile || packet.dynamic != dynamicChain))
         {
             StopTrajectory("profile_changed_without_stop");
             return;
@@ -197,11 +209,12 @@ public class DroneCommandSubscriber : MonoBehaviour
                 return;
             }
         }
-        else if (packet.speed > 2f || (!packet.restart && packet.speed != chainSpeed))
+        else if (packet.speed > 2f || (!packet.restart && !packet.dynamic && packet.speed != chainSpeed))
         {
             StopTrajectory("invalid_constant_speed");
             return;
         }
+        dynamicChain = packet.dynamic;
         chainSpeed = packet.speed;
         finalPieceQueued = packet.finish;
         chainProfile = packet.profile;
@@ -211,6 +224,18 @@ public class DroneCommandSubscriber : MonoBehaviour
             ExpiryMs = packet.expires_ms, ReceivedMs = now, Finish = packet.finish });
         queuedEnd = end;
         lastSequence = packet.sequence;
+    }
+
+    float RemainingSeconds()
+    {
+        Vector3 start = transform.position;
+        float seconds = 0f;
+        foreach (Segment segment in pending)
+        {
+            seconds += Vector3.Distance(start, segment.End) / segment.Speed;
+            start = segment.End;
+        }
+        return seconds;
     }
 
     float RemainingDistance()

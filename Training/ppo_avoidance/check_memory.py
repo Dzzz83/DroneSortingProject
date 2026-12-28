@@ -16,6 +16,7 @@ from mlagents_envs.side_channel.stats_side_channel import StatsSideChannel
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ROS1/package/python"))
 from drone_sorting.mapping.ppo_planner import TrailMemory  # noqa: E402
+from drone_sorting.mapping.ppo_traffic import INPUTS, SIZE, SPEEDS  # noqa: E402
 
 params, engine = EnvironmentParametersChannel(), EngineConfigurationChannel()
 params.set_float_parameter("eval_seed", 5.)
@@ -33,6 +34,11 @@ try:
         actions = np.zeros((len(decisions), 1), np.float32)
         for row, agent in enumerate(decisions.agent_id):
             obs = decisions.obs[0][row]
+            if len(obs) != INPUTS:
+                raise ValueError("Expected traffic_v1 observations")
+            # Unity writes traffic sensors, five navigation features, then trail memory.
+            navigation = obs[SIZE:SIZE + 5]
+            trail = obs[SIZE + 5:]
             if step == 0:
                 flights[agent] = dict(p=np.zeros(2), h=.7, memory=TrailMemory())
             f = flights.get(agent)
@@ -43,15 +49,15 @@ try:
             if obs[0] < .07:  # about to be held by the safety box: the path is no longer known
                 flights[agent] = None
                 continue
-            distance = float(obs[18]) * 20.
+            distance = float(navigation[2]) * 20.
             f["memory"].record(tuple(f["p"]), distance)
             mine = f["memory"].features(tuple(f["p"]), f["h"], distance)
-            trail_errors += list(np.abs(mine[:16] - obs[21:37]))
-            seen += int((obs[21:37] > 0).sum())
-            f["clamped"] = f.get("clamped", False) or obs[18] >= .999
+            trail_errors += list(np.abs(mine[:16] - trail[:16]))
+            seen += int((trail[:16] > 0).sum())
+            f["clamped"] = f.get("clamped", False) or navigation[2] >= .999
             if not f["clamped"]:
-                goal_errors += list(np.abs(mine[16:] - obs[37:39]))
-            speed = .3 + .3 * float(obs[19])
+                goal_errors += list(np.abs(mine[16:] - trail[16:]))
+            speed = SPEEDS[0] + (SPEEDS[1] - SPEEDS[0]) * float(navigation[3])
             for _ in range(5):  # physics steps per decision; clockwise turns are negative in ROS
                 f["h"] -= float(actions[row, 0]) * math.radians(120.) * .02
                 f["p"] = f["p"] + speed * .02 * np.array((math.cos(f["h"]), math.sin(f["h"])))

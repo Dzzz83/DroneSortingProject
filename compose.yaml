@@ -1,0 +1,15 @@
+name: drone-sorting
+services:
+  ros:
+    image: drone-sorting-ros
+    platform: linux/amd64
+    build:
+      context: ./ROS1
+      dockerfile: docker/Dockerfile
+    init: true
+    environment:
+      DRONE_DASHBOARD_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:10000:10000"
+      - "127.0.0.1:10002:10002"
+    stop_grace_period: 15s

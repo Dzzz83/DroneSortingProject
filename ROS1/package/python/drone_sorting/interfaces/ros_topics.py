@@ -32,6 +32,8 @@ COURSE_RESET = "/drone/course/reset"
 # ROS-only navigation coordinator status; Unity does not consume it.
 NAVIGATION_DIAGNOSTICS = "/drone/navigation/diagnostics"
 NAVIGATION_STATUS = "/drone/navigation/status"
+# Display-only PPO steering distribution fan state (std_msgs/String JSON).
+PPO_VISUAL = "/drone/ppo/visual"
 
 # Ordered, expiring occupancy-approved movement segments (std_msgs/String JSON).
 APPROVED_TRAJECTORY = "/drone/approved_trajectory"

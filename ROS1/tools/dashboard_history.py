@@ -83,7 +83,7 @@ def compare_report(report, algorithm, speed):
     hardware = set()
     sessions = set()
     for row in report['attempts']:
-        require(row['algorithm'] in ('astar', 'heuristic', 'dstar_lite', 'ppo')
+        require(row['algorithm'] in ('astar', 'heuristic', 'dstar_lite', 'ppo', 'transformer')
                 and type(row['speed']) in (int, float) and 0 < row['speed'] <= 2
                 and row['status'] in ('success', 'failed', 'incomplete', 'pending', 'timeout')
                 and isinstance(row['metrics'], dict)

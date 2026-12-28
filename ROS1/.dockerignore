@@ -1,0 +1,13 @@
+**
+!package/
+!package/**
+!tests/
+!tests/**
+!tools/
+!tools/**
+!requirements/
+!requirements/runtime.txt
+!docker/
+!docker/Dockerfile
+!docker/check_runtime.sh
+**/__pycache__/

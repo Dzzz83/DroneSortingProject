@@ -86,6 +86,53 @@ class PilotPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'observation contract'):
             ppo_pilot_policy.PilotPolicy('unused')
 
+    def test_distribution_inspection_exposes_mu_log_sigma_and_softmax_probs(self):
+        self.session.get_inputs.return_value = [tensor('obs_0', (5, 48, 48)), tensor('obs_1', (28,))]
+        self.session.get_outputs.return_value = [
+            tensor('deterministic_continuous_actions', (1,)),
+            tensor('deterministic_discrete_actions', (1,)),
+            tensor('/_continuous_distribution/mu/Gemm_output_0', (1,)),
+            tensor('/_continuous_distribution/Add_output_0', (1,)),
+            tensor('/_discrete_distribution/Softmax_output_0', (2,)),
+        ]
+        self.session.run.return_value = [
+            np.array([[1.]], np.float32),
+            np.array([[0]], np.int32),
+            np.array([[3.4]], np.float32),
+            np.array([[-.2]], np.float32),
+            np.array([[.72, .28]], np.float32),
+        ]
+        policy = ppo_pilot_policy.PilotPolicy('unused', inspect_distribution=True)
+        turn, move, mu, log_sigma, probs = policy.predict_distribution(
+            [np.zeros((1, 28), np.float32), np.zeros((1, 5, 48, 48), np.float32)])
+        self.assertEqual((turn.item(), move.item()), (1., 0))
+        self.assertAlmostEqual(float(mu[0, 0]), 3.4, places=5)
+        self.assertAlmostEqual(float(log_sigma[0, 0]), -.2, places=5)
+        np.testing.assert_allclose(probs, [[.72, .28]], atol=1e-6)
+
+        plain = ppo_pilot_policy.PilotPolicy('unused', inspect_distribution=False)
+        with self.assertRaisesRegex(ValueError, 'not enabled'):
+            plain.predict_distribution([np.zeros((1, 28), np.float32), np.zeros((1, 5, 48, 48), np.float32)])
+
+    def test_real_pilot_onnx_softmax_and_mu_match_reference(self):
+        import math
+        from pathlib import Path
+        candidate = Path(__file__).resolve().parents[1] / 'build/i9-recovery-transfer-20261223/experiment/attempt-001-stage-1/model.onnx'
+        if not candidate.is_file():
+            self.skipTest('Local pilot ONNX checkpoint not present')
+        self.runtime_patch.stop()
+        try:
+            policy = ppo_pilot_policy.PilotPolicy(str(candidate), inspect_distribution=True)
+            obs = [np.zeros((1, policy.vector_size), np.float32),
+                   np.zeros((1, 5, policy.side, policy.side), np.float32)]
+            turn, move, mu, log_sigma, probs = policy.predict_distribution(obs)
+            self.assertAlmostEqual(float(turn[0, 0]), float(np.clip(mu[0, 0] / 3., -1., 1.)), places=6)
+            self.assertAlmostEqual(float(probs.sum()), 1., places=6)
+            self.assertEqual(int(move[0, 0]), int(np.argmax(probs[0])))
+            self.assertTrue(math.isfinite(float(log_sigma[0, 0])))
+        finally:
+            self.runtime_patch.start()
+
 
 if __name__ == '__main__':
     unittest.main()

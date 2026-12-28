@@ -7,7 +7,7 @@ namespace DroneSorting.PPO
 {
     /// <summary>
     /// One square training arena: floor, boundary walls, box obstacles, a goal marker and one
-    /// DroneAvoidanceAgent. Every episode draws a new layout (loading yard, doorways,
+    /// TrafficAvoidanceAgent. Every episode draws a new layout (loading yard, doorways,
     /// a building with one door, or scattered boxes) and keeps it only if the drone's safety box has a route to the goal.
     /// </summary>
     public class AvoidanceArena : MonoBehaviour, IAvoidanceCourse
@@ -18,10 +18,16 @@ namespace DroneSorting.PPO
         public float yardProbability = 0.25f;
         public float doorwayProbability = 0.2f;
         public float buildingProbability = 0.4f; // the rest are scattered boxes
+        public float maxBuildingWidth = 32f;
         public int maxEpisodeSteps = 15000; // 300 s at 50 Hz
         private const int ObstaclePool = 20;
 
         public int index;
+        /// <summary>Flies the real course instead of drawn layouts; the first such arena builds it.</summary>
+        public bool mission, buildsMission;
+        /// <summary>Practises only the meeting with the course's second truck, in short episodes.</summary>
+        public bool drill;
+        private MissionLayout missionLayout;
         public int episodeIndex;
 
         public Vector3 GoalPosition => goalMarker.position;
@@ -32,6 +38,8 @@ namespace DroneSorting.PPO
         private AvoidanceRouteField routes;
         public bool Dynamic { get; private set; }
         public DynamicAvoidanceScenario Traffic { get; private set; }
+        /// <summary>Moving obstacles for TrafficAvoidanceAgent; null in every other mode.</summary>
+        public TrafficScenario Vehicles { get; private set; }
         public int EpisodeStage { get; private set; }
         public int EpisodeSeed { get; private set; }
         public string LayoutKind { get; set; }
@@ -47,6 +55,27 @@ namespace DroneSorting.PPO
             {
                 flightHeightRange = new Vector2(2.8f, 2.8f);
                 Traffic = new DynamicAvoidanceScenario(transform);
+            }
+            if (!policyPilot)
+            {
+                flightHeightRange = new Vector2(2.6f, 3f);
+                maxEpisodeSteps = 12000; // 240 s
+                // Warehouse B is 45 m wide with one door, so long searches must be practised.
+                maxBuildingWidth = 46f;
+                yardProbability = 0.2f;
+                doorwayProbability = 0.1f;
+                buildingProbability = 0.6f;
+                Vehicles = new TrafficScenario();
+            }
+            if (mission)
+            {
+                missionLayout = new MissionLayout(transform);
+                if (buildsMission) missionLayout.Build();
+                goalMarker = new GameObject("Goal").transform;
+                goalMarker.SetParent(transform, false);
+                routes = new AvoidanceRouteField(transform, size, true);
+                CreateAgent(false);
+                return;
             }
             float half = size * 0.5f;
             CreateBox("Floor", new Vector3(0f, -0.05f, 0f), new Vector3(size, 0.1f, size), new Color(0.35f, 0.35f, 0.38f));
@@ -91,10 +120,11 @@ namespace DroneSorting.PPO
             if (policyPilot && DronePolicyPilotAgent.Contract == "shared_move_wait_v2"
                 && (!cnn || System.Environment.GetEnvironmentVariable("PPO_SHARED_GRID") != "48"))
                 throw new System.InvalidOperationException("Recovery contract requires a 5x48x48 CNN");
-            parameters.BehaviorName = policyPilot ? "DronePolicyPilot" : DroneAvoidanceAgent.BehaviorNameValue;
+            parameters.BehaviorName = policyPilot ? "DronePolicyPilot"
+                : TrafficAvoidanceAgent.BehaviorNameValue;
             parameters.BrainParameters.VectorObservationSize = policyPilot
                 ? (cnn ? DronePolicyPilotAgent.ConfiguredVectorSize : DronePolicyPilotAgent.StackedSize)
-                : DroneAvoidanceAgent.ObservationSize;
+                : TrafficAvoidanceAgent.ObservationSize;
             parameters.BrainParameters.NumStackedVectorObservations = 1;
             parameters.BrainParameters.ActionSpec = policyPilot
                 ? new Unity.MLAgents.Actuators.ActionSpec(1, new[] { 2 })
@@ -111,7 +141,7 @@ namespace DroneSorting.PPO
             }
             else
             {
-                var agent = drone.AddComponent<DroneAvoidanceAgent>();
+                var agent = drone.AddComponent<TrafficAvoidanceAgent>();
                 agent.course = this;
                 agent.MaxStep = maxEpisodeSteps;
             }
@@ -143,6 +173,20 @@ namespace DroneSorting.PPO
             episodeIndex++;
             if (Dynamic) Traffic.Clear();
 
+            if (mission)
+            {
+                do
+                {
+                    if (drill) missionLayout.DrawDrill(out start, out goal);
+                    else missionLayout.Draw(out start, out goal);
+                    routes.Rebuild(goal, MissionLayout.Height);
+                } while (float.IsInfinity(routes.RouteLength(start)));
+                goalMarker.position = goal;
+                routes.ResetRemaining(start);
+                Vehicles.ResetMission(missionLayout, start, GetComponentInChildren<TrafficAvoidanceAgent>().transform);
+                return;
+            }
+
             for (int attempt = 0; ; attempt++)
             {
                 layout.Generate(attempt, out start, out goal, out float height);
@@ -155,6 +199,14 @@ namespace DroneSorting.PPO
                 if (!float.IsInfinity(routes.RouteLength(start))) break;
             }
             goalMarker.position = goal;
+            if (Vehicles != null)
+            {
+                routes.ResetRemaining(start);
+                List<Vector3> route = routes.Route(start);
+                Vector3 from = start, to = goal;
+                Vehicles.Reset(start, goal, transform.position.y, f => route.Count == 0 ? Vector3.Lerp(from, to, f)
+                    : route[Mathf.RoundToInt(f * (route.Count - 1))], routes.RouteLength);
+            }
             if (Dynamic)
             {
                 routes.ResetRemaining(start);
@@ -178,6 +230,11 @@ namespace DroneSorting.PPO
             stats.Add("Avoidance/ContactRate", outcome == AvoidanceOutcome.Contact ? 1f : 0f);
             stats.Add("Avoidance/CleanGoalRate", goal && blockedSteps == 0 ? 1f : 0f);
             stats.Add("Avoidance/BlockedSeconds", blockedSteps * Time.fixedDeltaTime);
+            if (mission && !drill)
+            {
+                stats.Add("Mission/GoalRate", goal ? 1f : 0f);
+                stats.Add("Mission/ContactRate", outcome == AvoidanceOutcome.Contact ? 1f : 0f);
+            }
             if (EpisodeStage != 0)
             {
                 stats.Add("Curriculum/Stage", EpisodeStage);

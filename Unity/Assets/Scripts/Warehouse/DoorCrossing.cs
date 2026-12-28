@@ -1,7 +1,6 @@
 using UnityEngine;
 
-// One crossing per delivery. Match the approaching drone until the flag
-// reaches the door centre, then finish walking clear of the entrance.
+// One committed crossing per delivery, timed to the flag at flight height.
 public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
 {
     public WarehouseCourse course;
@@ -9,10 +8,12 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
     public Transform entrance;
     public Transform flag;
     [Min(.1f)] public float walkingSpeed = 1.5f;
+    [Min(0f)] public float fallbackRadius = 5f;
+    [Tooltip("Continue past the mirrored doorway position before stopping, in metres.")]
+    [Min(0f)] public float exitDistance;
     Vector3 start, velocity;
     int sequence;
-    float lastZ;
-    Transform tracked;
+    public CrossingPrediction prediction = new CrossingPrediction();
     bool crossing;
     Animator worker;
     Transform leftLeg, rightLeg;
@@ -22,6 +23,7 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
 
     void Awake()
     {
+        crossing = false;
         start = transform.position;
         sequence = course.ResetSequence;
         worker = GetComponentInChildren<Animator>();
@@ -60,38 +62,38 @@ public sealed class DoorCrossing : MonoBehaviour, IObstacleVelocity
     {
         velocity = Vector3.zero;
         Transform drone = views.drone;
-        if (sequence != course.ResetSequence || tracked != drone)
+        if (sequence != course.ResetSequence)
         {
             sequence = course.ResetSequence;
-            tracked = drone;
+            prediction.Reset();
             crossing = false;
             transform.position = start;
             Physics.SyncTransforms();
-            if (drone) lastZ = drone.position.z;
             return;
         }
-        if (!drone || !drone.gameObject.activeInHierarchy) return;
-
         float dt = Time.fixedDeltaTime;
-        float advance = drone.position.z - lastZ;
-        lastZ = drone.position.z;
-        if (Mathf.Abs(advance) > 1f) return; // recovery teleport
-
-        float distance = flag.position.z - lastZ;
-        float remaining = flag.position.x - entrance.position.x;
-        float speed = walkingSpeed;
-        if (remaining > 0f && distance > 0f && advance > .0001f)
-        {
-            float required = remaining * (advance / dt) / distance;
-            if (required >= walkingSpeed) crossing = true;
-            // Limit corrections so slowing down can let the worker pass.
-            speed = Mathf.Clamp(required, .7f * walkingSpeed, 1.5f * walkingSpeed);
-        }
-        if (!crossing) return;
-
-        Vector3 before = transform.position;
         float endX = 2f * entrance.position.x - start.x;
-        transform.position = Vector3.MoveTowards(before, new Vector3(endX, start.y, start.z), speed * dt);
+        if (!crossing)
+        {
+            crossing = prediction.Due(drone, dt, flag.position, endX + flag.position.x - start.x,
+                                      flag.position.z, walkingSpeed, fixedSpeed: true);
+            if (!crossing)
+            {
+                // A detour can point outside the predicted crossing even near the door.
+                if (!float.IsPositiveInfinity(prediction.Eta)) return;
+                Vector2 step = prediction.LastStep;
+                if (step == Vector2.zero || drone.position.z >= flag.position.z) return;
+                Vector3 gap = entrance.position - drone.position;
+                Vector2 toDoor = new Vector2(gap.x, gap.z);
+                if (toDoor.sqrMagnitude > fallbackRadius * fallbackRadius ||
+                    (toDoor + step).sqrMagnitude <= toDoor.sqrMagnitude) return;
+                crossing = true;
+            }
+        }
+        Vector3 before = transform.position;
+        // Keep walking through the exit even if the drone stops or changes course.
+        float exitX = endX + Mathf.Sign(endX - start.x) * exitDistance;
+        transform.position = Vector3.MoveTowards(before, new Vector3(exitX, start.y, start.z), walkingSpeed * dt);
         velocity = (transform.position - before) / dt;
         if (velocity != Vector3.zero) Physics.SyncTransforms();
     }

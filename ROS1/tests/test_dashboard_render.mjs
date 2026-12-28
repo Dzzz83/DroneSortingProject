@@ -35,7 +35,7 @@ assert.equal(text('motion'), 'No live data');
 connection('Connected', true);
 receive({trial: null, position: null, stale: true, warnings: [], trail: []});
 assert.equal(text('motion'), 'Waiting for drone');
-for (const [algorithm, label] of Object.entries({astar: 'A*', dstar_lite: 'D* Lite', heuristic: 'Heuristic', ppo: 'PPO'})) {
+for (const [algorithm, label] of Object.entries({astar: 'A*', dstar_lite: 'D* Lite', heuristic: 'Heuristic', ppo: 'PPO', transformer: 'Transformer'})) {
   receive({...base, workflow: {...run, algorithm}});
   assert.equal(text('algorithm'), label);
   assert.equal(text('motion'), 'Moving');

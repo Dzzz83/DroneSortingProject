@@ -1,5 +1,5 @@
 export const $ = id => document.getElementById(id);
-export const planners = {astar: 'A*', dstar_lite: 'D* Lite', heuristic: 'Heuristic', ppo: 'PPO'};
+export const planners = {astar: 'A*', dstar_lite: 'D* Lite', heuristic: 'Heuristic', ppo: 'PPO', transformer: 'Transformer'};
 export const fmt = (value, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : '—';
 export function element(tag, ...children) {
   const node = document.createElement(tag);

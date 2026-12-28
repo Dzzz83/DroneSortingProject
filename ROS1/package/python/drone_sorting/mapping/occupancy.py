@@ -1,6 +1,6 @@
-"""Validated ideal occupancy snapshots in ROS warehouse metres (Z up).
+"""Validated local occupancy snapshots in ROS warehouse metres (Z up).
 
-The rolling snapshot authorizes immediate motion. Static session memory is for
+The rolling snapshot authorizes immediate motion. Session memory is for
 route search only; it never extends acquisition freshness.
 """
 import base64
@@ -15,11 +15,13 @@ class EvidenceGrid:
     and then converting that dictionary back into a dense clearance grid.
     """
 
-    def __init__(self, bounds, states, stamp, velocity_indices=None, velocities=None, velocity_valid=None):
+    def __init__(self, bounds, states, stamp, velocity_indices=None, velocities=None, velocity_valid=None,
+                 observed_at=None):
+        self.observed_at = observed_at
         self.velocity_indices = velocity_indices
         self.velocities = velocities
         self.velocity_valid = velocity_valid
-        for values in (velocity_indices, velocities, velocity_valid):
+        for values in (velocity_indices, velocities, velocity_valid, observed_at):
             if values is not None:
                 values.setflags(write=False)
         self.bounds = bounds
@@ -59,7 +61,11 @@ class GridSettings:
 
 class OccupancyMap:
 
-    def __init__(self):
+    def __init__(self, mover_memory_s=0.6):
+        if type(mover_memory_s) not in (float, int) or not math.isfinite(mover_memory_s) or mover_memory_s <= 0:
+            raise ValueError('mover_memory_s must be finite and positive')
+        self.mover_memory_s = mover_memory_s
+        self._movers = None
         self.settings = GridSettings()
         self.bounds = None
         self._memory_grid = None
@@ -119,7 +125,7 @@ class OccupancyMap:
             raise ValueError('invalid occupancy payload length')
         raw = base64.b64decode(data['states'], validate=True)
         states = np.frombuffer(raw, dtype=np.uint8)
-        if states.size != count or not np.all((states == 1) | (states == 2)):
+        if states.size != count or np.any(states > 2) or (version == 1 and np.any(states == 0)):
             raise ValueError('incomplete occupancy')
         velocity_indices, velocities, velocity_valid = (None, None, None)
         if version == 2:
@@ -154,19 +160,43 @@ class OccupancyMap:
         else:
             self.bounds = tuple(((min(a, c), max(b, d)) for (a, b), (c, d) in zip(self.bounds, bounds)))
 
+        self._update_memory(grid, self.bounds)
+
+    def _update_memory(self, grid, memory_bounds):
         # Keep the dense remembered view ready for search. Rebuilding it from
         # Python cell keys in the command loop costs ~95 ms on a course-sized map.
         # Publish a new immutable grid so readers retain a coherent old snapshot.
-        memory_bounds = self.bounds
         memory_shape = tuple(hi - lo + 1 for lo, hi in memory_bounds)
         memory_states = np.zeros(memory_shape, dtype=np.uint8)
+        observed_at = np.full(memory_shape, -np.inf)
+        movers = np.zeros(memory_shape, dtype=np.bool_)
+
         def region(source_bounds):
             return tuple(slice(lo - base, hi - base + 1)
                          for (lo, hi), (base, _end) in zip(source_bounds, memory_bounds))
+
         if self._memory_grid is not None:
-            memory_states[region(self._memory_grid.bounds)] = self._memory_grid.states
-        memory_states[region(bounds)] = grid.states
-        self._memory_grid = EvidenceGrid(self.bounds, memory_states, stamp)
+            old = region(self._memory_grid.bounds)
+            memory_states[old] = self._memory_grid.states
+            observed_at[old] = self._memory_grid.observed_at
+            movers[old] = self._movers
+
+        current = region(grid.bounds)
+        seen = grid.states != 0
+        np.copyto(memory_states[current], grid.states, where=seen)
+        np.copyto(observed_at[current], grid.stamp, where=seen)
+
+        # The wire carries velocities, not identities. Keep a known moving cell
+        # transient through a pause until it is observed free or expires.
+        movers[current][grid.states == 1] = False
+        if grid.velocity_indices is not None:
+            moving = np.any(grid.velocities != 0, axis=1)
+            movers[current] |= moving[grid.velocity_indices]
+        expired = movers & (observed_at <= grid.stamp - self.mover_memory_s)
+        memory_states[expired] = 0
+        movers[expired] = False
+        self._movers = movers
+        self._memory_grid = EvidenceGrid(memory_bounds, memory_states, grid.stamp, observed_at=observed_at)
 
     @staticmethod
     def _decode_velocities(data, shape, states):
@@ -194,8 +224,10 @@ class OccupancyMap:
             raise ValueError('invalid reserved velocity entries')
         if indices.size != count or np.any(indices >= len(samples)):
             raise ValueError('invalid velocity reference')
-        if np.any(indices[states == 1] != 0):
-            raise ValueError('free cells must have zero velocity')
+        if np.any(indices[states != 2] != 0):
+            raise ValueError('only occupied cells may reference velocity')
+        if np.any(states == 0) and np.any(np.bincount(indices, minlength=len(samples))[2:] == 0):
+            raise ValueError('occluded grid contains unused velocity samples')
         return (indices.reshape(shape).copy(), np.array(vectors, dtype=np.float32),
                 np.array(valid, dtype=np.bool_))
 

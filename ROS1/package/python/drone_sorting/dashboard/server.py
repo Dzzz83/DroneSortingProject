@@ -19,7 +19,7 @@ def add_workspace(app, assets):
         headers = {"Cache-Control": "no-cache", "X-Frame-Options": "DENY"}
         return web.FileResponse(assets / "workspace.html", headers=headers)
 
-    for route in ("/history", "/comparison", "/analysis", "/diagnostics"):
+    for route in ("/history", "/comparison", "/analysis", "/diagnostics", "/ppo"):
         app.router.add_get(route, workspace)
     app.router.add_static("/assets/", str(assets), show_index=False)
 

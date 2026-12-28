@@ -20,6 +20,7 @@ namespace DroneSorting.PPO
         /// episode (counted from the last env.reset) use the same layout every run.
         /// </summary>
         public static int EvalSeed { get; private set; }
+
         public static int EvaluationStage { get; private set; }
 
         private readonly List<AvoidanceArena> arenas = new List<AvoidanceArena>();
@@ -42,6 +43,21 @@ namespace DroneSorting.PPO
                 Random.InitState(17);
             }
 
+            else
+            {
+                arenaSize = 64f;
+                arenaSpacing = 72f;
+            }
+            // PPO_MISSION_ARENAS=n: the last n arenas fly the exported TwoWarehouseDelivery course.
+            int missions = 0;
+            string configured = System.Environment.GetEnvironmentVariable("PPO_MISSION_ARENAS");
+            if (!policyPilot && configured != null && (!int.TryParse(configured, out missions) || missions < 0 || missions > arenaCount))
+                throw new System.InvalidOperationException("PPO_MISSION_ARENAS must be 0 to the arena count.");
+            // PPO_DRILL_ARENAS=n: the last n of those only practise meeting the second truck.
+            int drills = 0;
+            configured = System.Environment.GetEnvironmentVariable("PPO_DRILL_ARENAS");
+            if (!policyPilot && configured != null && (!int.TryParse(configured, out drills) || drills < 0 || drills > missions))
+                throw new System.InvalidOperationException("PPO_DRILL_ARENAS must be 0 to PPO_MISSION_ARENAS.");
             int columns = Mathf.CeilToInt(Mathf.Sqrt(arenaCount));
             for (int i = 0; i < arenaCount; i++)
             {
@@ -51,6 +67,14 @@ namespace DroneSorting.PPO
                 var arena = go.AddComponent<AvoidanceArena>();
                 arena.size = arenaSize;
                 arena.index = i;
+                if (i >= arenaCount - missions)
+                {
+                    arena.mission = true;
+                    arena.drill = i >= arenaCount - drills;
+                    arena.buildsMission = i == arenaCount - missions;
+                    arena.size = MissionLayout.Size;
+                    go.transform.localPosition = new Vector3(-128f, 0f, 64f); // one shared copy, clear of the grid
+                }
                 arena.Build(policyPilot);
                 arenas.Add(arena);
             }

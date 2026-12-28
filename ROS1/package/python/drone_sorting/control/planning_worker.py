@@ -11,8 +11,10 @@ from drone_sorting.mapping.heuristic_planner import HeuristicPlanner
 from drone_sorting.mapping.local_goals import LocalGoalPlanner
 from drone_sorting.mapping.local_planner import LocalPlanner, PlanResult
 from drone_sorting.mapping.occupancy import apply_motion_hazard
+from drone_sorting.mapping.transformer import TransformerPlanner
 from drone_sorting.mapping.ppo_planner import PpoPlanner
 from drone_sorting.mapping.ppo_move_wait import MoveWaitPlanner
+from drone_sorting.mapping.ppo_traffic import TrafficPpoPlanner
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,8 @@ class PlanningRequest:
     envelope: Any
     reactive_generation: int
     paused: bool
+    travel_speed: Optional[float] = None
+    queue_seconds: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -41,16 +45,18 @@ class PlanningCompletion:
     planner: Any
     stats: Optional[dict]
     started_wall: float
+    ppo_visual: Optional[dict] = None
 
 
 class PlanningEngine:
     """Mutable planner state belongs exclusively to the worker thread."""
 
-    def __init__(self, algorithm, tuning, speed, max_expansions):
+    def __init__(self, algorithm, tuning, speed, max_expansions, ppo_visual=False):
         self.algorithm = algorithm
         self.tuning = dict(tuning)
         self.speed = speed
         self.max_expansions = max_expansions
+        self.ppo_visual = bool(ppo_visual)
         self.planner = None
         self.assembly = None
         self.generation = None
@@ -74,13 +80,24 @@ class PlanningEngine:
         if self.planner is None or self.assembly != assembly:
             if self.algorithm == 'heuristic':
                 self.planner = HeuristicPlanner(local_map, request.envelope, self.tuning)
+            elif self.algorithm == 'transformer':
+                started = time.perf_counter()
+                self.planner = TransformerPlanner(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
+                startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'ppo':
                 started = time.perf_counter()
-                contract = self.tuning.get('contract', 'round6')
-                if contract not in ('round6', 'shared_move_wait_v1', 'shared_move_wait_v2'):
+                contract = str(self.tuning.get('contract', 'traffic_v1'))
+                planner_types = {
+                    'shared_move_wait_v1': MoveWaitPlanner,
+                    'shared_move_wait_v2': MoveWaitPlanner,
+                    'traffic_v1': TrafficPpoPlanner,
+                }
+                if contract not in planner_types:
                     raise ValueError('Unknown PPO contract')
-                planner_type = MoveWaitPlanner if contract != 'round6' else PpoPlanner
-                self.planner = planner_type(local_map, request.envelope, {**self.tuning, 'speed': self.speed})
+                planner_type = planner_types[contract]
+                self.planner = planner_type(
+                    local_map, request.envelope,
+                    {**self.tuning, 'speed': self.speed, 'visual': self.ppo_visual})
                 startup_seconds = time.perf_counter() - started
             elif self.algorithm == 'dstar_lite':
                 self.planner = LocalGoalPlanner(DStarLite(local_map, request.envelope, self.max_expansions), radius=4.)
@@ -93,7 +110,9 @@ class PlanningEngine:
             # A canceled speculative call may have advanced local-goal/visited
             # bookkeeping from a join point that was never reached. Retain grid
             # memory across ordinary STOP, but discard state from canceled work.
-            if reactive:
+            if isinstance(planner, TrafficPpoPlanner):
+                planner.cancel()
+            elif reactive:
                 if isinstance(planner, MoveWaitPlanner) and planner.recovery_enabled and planner.destination == request.goal:
                     recovery, heading = planner.recovery, planner.heading
                     planner.reset()
@@ -132,6 +151,11 @@ class PlanningEngine:
         started = time.perf_counter()
         if isinstance(planner, MoveWaitPlanner) and request.paused:
             planner.pause()
+        if isinstance(planner, PpoPlanner) and request.travel_speed is not None:
+            planner.speed = request.travel_speed
+        if isinstance(planner, (TrafficPpoPlanner, TransformerPlanner)):
+            planner.queue_seconds = request.queue_seconds
+            planner.evidence_age = request.requested_time - local_map.stamp
         if isinstance(planner, PpoPlanner):
             result = planner.plan(request.anchor, request.goal, request.plan_time, evidence, physical=request.physical)
         else:
@@ -149,7 +173,11 @@ class PlanningEngine:
                          smoothing_seconds=result.smoothing_seconds)
         else:
             display = copy(planner)
-        return PlanningCompletion(request, result, seconds, startup_seconds, display, stats, started)
+        ppo_visual = None
+        if self.ppo_visual and isinstance(planner, PpoPlanner) and planner.last_visual is not None:
+            ppo_visual = copy(planner.last_visual)
+            ppo_visual['slice_probs'] = list(ppo_visual['slice_probs'])
+        return PlanningCompletion(request, result, seconds, startup_seconds, display, stats, started, ppo_visual)
 
 
 class PlanningWorker:

@@ -1,8 +1,8 @@
-"""Fixed-seed evaluation of DroneAvoidance policies in the Unity editor.
+"""Fixed-seed evaluation of TrafficAvoidance policies in the Unity editor.
 
 Every policy flies the same layouts: with the "eval_seed" parameter set, arena i's
 k-th episode after env.reset() always gets the same flight height, obstacles,
-start, goal, heading and speed. Models from round 5 on fit. Actions are deterministic (no sampling),
+start, goal, heading and speed. Actions are deterministic (no sampling),
 so a policy's result is repeatable and differences between policies come from the
 policies alone.
 
@@ -47,11 +47,10 @@ def onnx_policy(path: str, pilot: bool = False) -> Policy:
 
         return act_pilot
     sess = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
-    size = sess.get_inputs()[0].shape[-1]  # round 5 models use the first 21 values
 
     def act(observations: List[np.ndarray]) -> ActionTuple:
         obs = observations[0]
-        out = sess.run(["deterministic_continuous_actions"], {"obs_0": obs[:, :size].astype(np.float32)})[0]
+        out = sess.run(["deterministic_continuous_actions"], {"obs_0": obs.astype(np.float32)})[0]
         return ActionTuple(continuous=np.clip(out, -1.0, 1.0))
 
     return act
@@ -80,6 +79,8 @@ def run_policy(env: UnityEnvironment, behavior: str, policy: Policy, per_arena: 
             if k < per_arena:
                 if terminal_steps.interrupted[i]:
                     outcome = "timeout"
+                elif terminal_steps.reward[i] < -1.:  # only a traffic contact costs this much
+                    outcome = "contact"
                 else:
                     outcome = "goal"
                 records.append({
@@ -105,12 +106,12 @@ def wilson(successes: int, n: int, z: float = 1.96) -> Tuple[float, float]:
 
 def summarize(label: str, records: List[dict]) -> None:
     n = len(records)
-    counts = {o: sum(r["outcome"] == o for r in records) for o in ("goal", "timeout")}
+    counts = {o: sum(r["outcome"] == o for r in records) for o in ("goal", "timeout", "contact")}
     lo, hi = wilson(counts["goal"], n)
     goal_times = [r["seconds"] for r in records if r["outcome"] == "goal"]
     mean_time = f"{np.mean(goal_times):.1f} s" if goal_times else "-"
     print(f"{label}: {n} episodes | goal {counts['goal'] / n:.1%} (95% CI {lo:.1%}-{hi:.1%}) | "
-          f"timeout {counts['timeout'] / n:.1%} | "
+          f"timeout {counts['timeout'] / n:.1%} | contact {counts['contact'] / n:.1%} | "
           f"mean time to goal {mean_time}")
 
 
@@ -134,11 +135,11 @@ def compare(label_a: str, a: List[dict], label_b: str, b: List[dict]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("models", nargs="+", help="ML-Agents ONNX files")
+    parser.add_argument("models", nargs="+", help="ML-Agents ONNX files (default behavior TrafficAvoidance)")
     parser.add_argument("--seed", type=int, default=1, help="evaluation layout set (non-zero)")
     parser.add_argument("--episodes-per-arena", type=int, default=14)  # 36 arenas: 504 layouts
     parser.add_argument("--pilot", action="store_true", help="Experimental turn + Move/Wait policy")
-    parser.add_argument("--behavior", default="DroneAvoidance")
+    parser.add_argument("--behavior", default="TrafficAvoidance")
     parser.add_argument("--port", type=int, default=5004)
     parser.add_argument("--time-scale", type=float, default=20.0)
     parser.add_argument("--csv", help="write one row per episode")
@@ -146,7 +147,7 @@ def main() -> None:
     if args.seed == 0:
         parser.error("--seed must be non-zero; 0 means unseeded training layouts")
 
-    if args.pilot and args.behavior == "DroneAvoidance":
+    if args.pilot and args.behavior == "TrafficAvoidance":
         args.behavior = "DronePolicyPilot"
     params = EnvironmentParametersChannel()
     engine = EngineConfigurationChannel()

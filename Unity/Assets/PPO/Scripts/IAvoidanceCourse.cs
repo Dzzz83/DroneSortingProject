@@ -4,10 +4,7 @@ namespace DroneSorting.PPO
 {
     public enum AvoidanceOutcome { Goal, Timeout, Contact }
 
-    /// <summary>
-    /// What a DroneAvoidanceAgent flies in: gives each episode a start and goal, and
-    /// hears how it ended. Implemented by the training arena and the warehouse demo.
-    /// </summary>
+    /// <summary>Provides episode routes and records training outcomes.</summary>
     public interface IAvoidanceCourse
     {
         /// <summary>Set up the next episode.</summary>

@@ -5,6 +5,7 @@ bounding envelope is explicitly free. Unknown and occupied are both non-traversa
 This planner does not publish ROS commands or access Unity geometry.
 """
 from dataclasses import dataclass
+from typing import Optional
 import heapq
 import itertools
 import math
@@ -42,6 +43,7 @@ class PlanResult:
     expanded: int = 0
     raw_path: tuple = ()
     smoothing_seconds: float = 0.
+    desired_speed: Optional[float] = None
 
 
 def grid_result(entry, centers, exit_path, expanded, sweep_free):
