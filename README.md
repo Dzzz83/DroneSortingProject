@@ -87,6 +87,15 @@ trained for 0.6–2.0 m/s. Enable `ppo_visual:=true`
 to see direction percentages. They show the policy's steering distribution.
 ROS checks clearance before authorizing movement.
 
+The experimental `ppo_approach_wait:=true` option retains a locally observed
+approach target and requests a bounded wait for transient traffic instead of
+immediately bypassing it. It applies only to `traffic_v1` and defaults to false.
+Coupled doorway trials still detoured; keep this mode disabled for the
+[clear-doorway comparison](docs/PLAN.md). Waits use the existing STOP and emergency checks;
+a continuous wait is limited by `ppo/stall_s` (30 seconds by default).
+The trial runner enables it with `--ppo-approach-wait` and records the option
+in the trial configuration.
+
 **Transformer — 1.4 m/s**
 
 ```bash

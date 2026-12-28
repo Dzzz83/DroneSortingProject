@@ -24,6 +24,7 @@ parser.add_argument('--profile', choices=('constant', 'dynamic'), default='const
 parser.add_argument('--speed', type=float, required=True)
 parser.add_argument('--project', type=Path, default=Path('Unity'))
 parser.add_argument('--diagnostics', action='store_true', help='Enable live planner inspection')
+parser.add_argument('--ppo-approach-wait', action='store_true', help='Test bounded Round 7 traffic waits and retained approach targets')
 parser.add_argument('--record', action='store_true', help='Queue closed metrics for local PostgreSQL')
 parser.add_argument('--developer', default='local')
 parser.add_argument('--experiment', type=uuid.UUID)
@@ -32,6 +33,8 @@ parser.add_argument('--run-id', type=uuid.UUID)
 args = parser.parse_args()
 if args.timeout <= 0:
     parser.error('timeout must be positive')
+if args.ppo_approach_wait and args.algorithm != 'ppo':
+    parser.error('--ppo-approach-wait requires ppo')
 if args.algorithm == 'transformer' and args.speed < 1.2:
     parser.error('Transformer requires at least 1.2 m/s')
 if args.algorithm == 'ppo' and args.speed < .6:
@@ -89,7 +92,7 @@ hashes = {os.path.relpath(path, root): hashlib.sha256(path.read_bytes()).hexdige
     # The history schema stores a single digest. Hash the two networks in inference order.
     model_sha256=hashlib.sha256(b''.join(path.read_bytes() for path in models)).hexdigest(),
     dirty=bool(subprocess.check_output(['git', 'status', '--porcelain'])),
-    observer_report=True,
+    observer_report=True, ppo_approach_wait=args.ppo_approach_wait,
     head=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
     tuning=(root / 'ROS1/package/config/navigation.yaml').read_text(), unity='6000.6.0f1'), indent=2))
 ros_pid = output / 'roslaunch.pid'
@@ -127,10 +130,10 @@ with (output / 'ros.log').open('w') as roslog:
             'source /opt/ros/noetic/setup.bash; source "$1/devel/setup.bash"; '
             'export ROS_MASTER_URI=http://127.0.0.1:11311 ROS_IP=127.0.0.1; unset ROS_HOSTNAME; '
             'if [ "$3" = ppo ] || [ "$3" = transformer ]; then export PYTHONPATH="$4:$PYTHONPATH"; fi; '
-            'export WAREHOUSE_TRIAL="$6"; echo $$ > "$2"; exec roslaunch drone_sorting warehouse.launch motion_profile:="$8" algorithm:="$3" speed:="$5" dashboard:=true diagnostics:="$7"',
+            'export WAREHOUSE_TRIAL="$6"; echo $$ > "$2"; exec roslaunch drone_sorting warehouse.launch motion_profile:="$8" algorithm:="$3" speed:="$5" dashboard:=true diagnostics:="$7" ppo_approach_wait:="$9"',
             'bash', str(root / 'ROS1/build/linux-camera-workspace'), str(ros_pid),
             algorithm, str(root / 'ROS1/build/ppo-deps'), str(args.speed), str(output),
-            str(args.diagnostics).lower(), args.profile], stdout=roslog, stderr=subprocess.STDOUT)
+            str(args.diagnostics).lower(), args.profile, str(args.ppo_approach_wait).lower()], stdout=roslog, stderr=subprocess.STDOUT)
         for _ in range(40):
             if ros.poll() is not None:
                 raise RuntimeError('ROS launch exited before the endpoint was ready')

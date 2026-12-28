@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -102,6 +103,110 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(planner.decision_due(1.))
         planner.plan((0., .1, 2.8), (0., 30., 2.8), 1.05, None)
         self.assertIs(planner.memory, memory)
+
+    def test_wait_retains_approach_and_trip_then_resumes_after_crossing(self):
+        # A lateral mover crosses the northward approach without threatening
+        # the current hover. Round 7 would otherwise steer to bypass it.
+        crossing = yard(((10, 14), (8, 12)), velocity=(-1.5, 0., 0.))
+        planner = self.planner(yard(), approach_wait=True)
+        start, goal = (0., 0., 2.8), (0., 30., 2.8)
+        planner.plan(start, goal, 1., None)
+        memory, heading = planner.memory, planner.heading
+        planner.map.current = crossing
+        result = planner.plan(start, goal, 1.1, None)
+        self.assertEqual((result.state, result.reason), ('HOLD', 'ppo_wait'))
+        target = planner.approach_target
+        self.assertIsNotNone(target)
+        wait_review = planner.approach_review
+        self.assertEqual(target[:2], (0., 3.))
+        planner.cancel()
+        self.assertEqual(planner.approach_target, target)
+        self.assertIs(planner.memory, memory)
+        self.assertEqual(planner.heading, heading)
+        self.assertEqual(planner.plan(start, goal, 2., None).reason, 'ppo_wait')
+        planner.map.current = yard()
+        result = planner.plan(start, goal, 3., None)
+        self.assertEqual(result.state, 'READY')
+        self.assertTrue(wait_review['waiting'])
+        self.assertFalse(planner.approach_review['waiting'])
+        self.assertEqual(planner.policy_review['steering_target'], list(target))
+        self.assertIs(planner.memory, memory)
+        self.assertEqual(planner.destination, goal)
+        self.assertAlmostEqual(planner.policy_review['input'][40], 3. / 20.)
+        self.assertEqual(planner.memory.best, 30.)
+
+    def test_persistent_crossing_has_a_bounded_wait(self):
+        planner = self.planner(yard(((10, 14), (8, 12)), velocity=(-1.5, 0., 0.)), approach_wait=True)
+        start, goal = (0., 0., 2.8), (0., 30., 2.8)
+        self.assertEqual(planner.plan(start, goal, 1., None).reason, 'ppo_wait')
+        result = planner.plan(start, goal, 31., None)
+        self.assertEqual((result.state, result.reason), ('FAILED', 'ppo_traffic_wait_timeout'))
+
+    def test_short_visible_route_waits_without_creating_an_already_reached_target(self):
+        planner = self.planner(yard(((10, 14), (8, 12)), velocity=(-1.5, 0., 0.)), approach_wait=True)
+        start, goal = (0., 0., 2.8), (0., 30., 2.8)
+        blocked = np.r_[np.zeros(16), 1., np.zeros(5)]
+        with patch('drone_sorting.mapping.ppo_traffic.free_travel', return_value=np.ones(16)), \
+                patch('drone_sorting.mapping.ppo_traffic.predictions', return_value=blocked), \
+                patch.object(ObservedClearance, 'sweep_free', side_effect=lambda a, b: math.dist(a, b) <= 1.):
+            self.assertEqual(planner.plan(start, goal, 1., None).reason, 'ppo_wait')
+            self.assertIsNone(planner.approach_target)
+            self.assertEqual(planner.plan(start, goal, 1., None).reason, 'ppo_wait')
+            self.assertIsNone(planner.approach_target)
+        # The crossing clears and reveals enough approach for a useful target.
+        # Retain the intention to guide after the wait even without a prior target.
+        planner.map.current = yard()
+        self.assertEqual(planner.plan(start, goal, 2., None).state, 'READY')
+        self.assertEqual(planner.approach_target, (0., 3., 2.8))
+        self.assertEqual(planner.policy_review['steering_target'], [0., 3., 2.8])
+
+    def test_sampled_travel_cannot_create_a_target_without_continuous_clearance(self):
+        planner = self.planner(yard(((10, 14), (8, 12)), velocity=(-1.5, 0., 0.)), approach_wait=True)
+        blocked = np.r_[np.zeros(16), 1., np.zeros(5)]
+        with patch('drone_sorting.mapping.ppo_traffic.free_travel', return_value=np.full(16, 3.)), \
+                patch('drone_sorting.mapping.ppo_traffic.predictions', return_value=blocked), \
+                patch.object(ObservedClearance, 'sweep_free', return_value=False):
+            self.assertEqual(planner.plan((0., 0., 2.8), (0., 30., 2.8), 1., None).reason, 'ppo_wait')
+            self.assertIsNone(planner.approach_target)
+
+    def test_threatened_hover_does_not_request_intentional_wait(self):
+        planner = self.planner(yard(((-4, 4), (18, 22))), approach_wait=True)
+        result = planner.plan((0., 0., 2.8), (0., 30., 2.8), 1., None)
+        self.assertNotEqual(result.reason, 'ppo_wait')
+
+    def test_unknown_approach_invalidates_target_and_destination_reset_clears_it(self):
+        planner = self.planner(yard(((10, 14), (8, 12)), velocity=(-1.5, 0., 0.)), approach_wait=True)
+        start, goal = (0., 0., 2.8), (0., 30., 2.8)
+        planner.plan(start, goal, 1., None)
+        changed = yard()
+        # Unknown cells at the target, outside the current loaded envelope.
+        states = changed.states.copy()
+        states[:, 34:, :] = 0
+        changed = grid((-24, -24, -1), states, np.zeros(states.shape, np.uint16),
+                       [(0., 0., 0.), (0., 0., 0.)])
+        planner.map.current = changed
+        planner.plan(start, goal, 2., None)
+        self.assertIsNone(planner.approach_target)
+        planner.map.current = yard(((10, 14), (8, 12)), velocity=(-1.5, 0., 0.))
+        planner.plan(start, goal, 3., None)
+        self.assertIsNotNone(planner.approach_target)
+        planner.plan(start, (0., -30., 2.8), 4., None)
+        self.assertIsNone(planner.approach_target)
+
+    def test_queue_tip_does_not_consume_approach_or_reset_final_goal_history(self):
+        planner = self.planner(yard(((10, 14), (8, 12)), velocity=(-1.5, 0., 0.)), approach_wait=True)
+        start, goal = (0., 0., 2.8), (0., 30., 2.8)
+        planner.plan(start, goal, 1., None)
+        target = planner.approach_target
+        planner.map.current = yard()
+        planner.plan((0., 2.2, 2.8), goal, 2., None, physical=start)
+        self.assertEqual(planner.approach_target, target)
+        self.assertEqual(planner.memory.best, 30.)
+        memory = planner.memory
+        planner.plan((0., 2.3, 2.8), goal, 2.2, None, physical=(0., 2.1, 2.8))
+        self.assertIsNone(planner.approach_target)
+        self.assertIs(planner.memory, memory)
+        self.assertAlmostEqual(planner.memory.best, 27.9)
 
     def test_refuses_speeds_it_never_trained_for(self):
         for speed in (.4, 2.5):

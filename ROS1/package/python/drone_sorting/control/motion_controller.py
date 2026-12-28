@@ -79,6 +79,10 @@ class MotionController:
                 if contract not in ('shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
                     raise ValueError('Invalid PPO contract')
                 self.tuning['contract'] = contract
+                approach_wait = rospy.get_param('~ppo_approach_wait', False)
+                if type(approach_wait) is not bool or (approach_wait and contract != 'traffic_v1'):
+                    raise ValueError('ppo_approach_wait requires a boolean and traffic_v1')
+                self.tuning['approach_wait'] = approach_wait
                 if contract == 'traffic_v1':
                     default_speed = 1.6
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
@@ -97,7 +101,12 @@ class MotionController:
         self._clearance_cache = {}
         self._hazard_clearance_grid = None
         self._hazard_clearance_cache = {}
-        self.map = OccupancyMap(read_float('mover_memory_s', 0.6, positive=True))
+        # Learned policies consume the rolling grid. Rebuilding the full search
+        # map under the feedback lock can exhaust the queued flight time.
+        self.map = OccupancyMap(
+            read_float('mover_memory_s', 0.6, positive=True),
+            keep_search_memory=algorithm not in ('ppo', 'transformer'),
+        )
         self.execution = TrajectoryExecution()
         destination = read_float_list('destination', [34.0, 143.5, 2.8])
         if destination is None:
@@ -657,6 +666,17 @@ class MotionController:
                 turn_review = getattr(completion.planner, 'turn_review', None)
                 if turn_review is not None:
                     call['turn_review'] = turn_review
+                policy_review = getattr(completion.planner, 'policy_review', None)
+                if (policy_review is not None
+                        and policy_review['simulation_time'] == completion.request.plan_time):
+                    call['policy_review'] = policy_review
+                approach_target = getattr(completion.planner, 'approach_target', None)
+                approach_review = getattr(completion.planner, 'approach_review', None)
+                if approach_review is not None:
+                    call['approach_review'] = approach_review
+                if approach_target is not None:
+                    call['approach_target'] = approach_target
+                    call['traffic_wait_started'] = completion.planner.wait_started
             rospy.loginfo('Planning call: %s', json.dumps(call))
             if self.plan_request == completion.request:
                 self.plan_completion = completion

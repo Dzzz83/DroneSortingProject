@@ -86,6 +86,7 @@ class PpoPlanner:
     def reset(self):
         self.decisions = 0
         self.last_inputs = None
+        self.policy_review = None
         self.last_visual = None
         self.destination = None
         self.heading = None
@@ -136,11 +137,23 @@ class PpoPlanner:
             self.heading = math.atan2(dy, dx)
         if self.decision_due(now):
             pre_heading = self.heading
-            bearing = wrap(math.atan2(dy, dx) - pre_heading)
+            steering_target = self.steering_target(start, destination)
+            sx, sy = steering_target[0] - start[0], steering_target[1] - start[1]
+            bearing = wrap(math.atan2(sy, sx) - pre_heading)
             self.memory.record(physical, math.dist(physical[:2], destination[:2]))
             trail = self.memory.features(start, pre_heading, distance)
-            vector = self.inputs(clearance, current, start, physical, bearing, distance, trail)
+            vector = self.inputs(clearance, current, start, physical, bearing, math.hypot(sx, sy), trail)
             turn, distribution = self._evaluate_policy(vector)
+            # Replace the record at inference only. Worker completion snapshots
+            # retain the exact input, even after the next decision is evaluated.
+            self.policy_review = dict(
+                simulation_time=now, input=vector.tolist(),
+                pre_heading_rad=pre_heading, action=float(turn),
+                anchor=list(start), physical=list(physical), goal=list(destination),
+                steering_target=list(steering_target),
+                grid_sequence=self.map.sequence, occupancy_stamp=current.stamp,
+                speed=self.speed, queue_seconds=self.queue_seconds,
+            )
             # Unity turns clockwise for positive actions; ROS heading is counter-clockwise.
             self.heading = wrap(pre_heading - turn * MAX_TURN_RATE * self.period)
             self.last_turn = turn
@@ -152,6 +165,9 @@ class PpoPlanner:
         end = (start[0] + self.segment * math.cos(self.heading),
                start[1] + self.segment * math.sin(self.heading), start[2])
         return PlanResult('READY', 'ppo_step', (start, end))
+
+    def steering_target(self, start, destination):
+        return destination
 
     def _evaluate_policy(self, vector):
         if self.visual and hasattr(self.policy, 'predict_distribution'):

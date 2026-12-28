@@ -50,6 +50,15 @@ class WarehouseLaunchTests(unittest.TestCase):
         self.assertEqual(model.name, 'ppo_traffic.onnx')
         self.assertTrue(model.is_file())
 
+    def test_ppo_approach_wait_is_explicit_and_preserves_speed_and_contract(self):
+        baseline = self.resolve(['algorithm:=ppo'])
+        enabled = self.resolve(['algorithm:=ppo', 'ppo_approach_wait:=true'])
+        self.assertFalse(baseline.params['/motion_controller/ppo_approach_wait'].value)
+        self.assertTrue(enabled.params['/motion_controller/ppo_approach_wait'].value)
+        for key, value in baseline.params.items():
+            if key != '/motion_controller/ppo_approach_wait':
+                self.assertEqual(enabled.params[key].value, value.value)
+
     def test_transformer_uses_both_networks_and_supported_speed(self):
         result = self.resolve(['algorithm:=transformer', 'motion_profile:=constant'])
         self.assertEqual(result.params['/motion_controller/speed'].value, 1.4)

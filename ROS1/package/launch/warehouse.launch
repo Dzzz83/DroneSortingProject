@@ -2,6 +2,7 @@
     <arg name="diagnostics" default="false" />
     <arg name="dashboard" default="false" />
     <arg name="ppo_visual" default="false" />
+    <arg name="ppo_approach_wait" default="false" />
     <arg name="algorithm" default="astar" />
     <arg name="ppo_contract" default="traffic_v1" />
     <arg name="ppo_model" default="$(find drone_sorting)/models/ppo_traffic.onnx" />
@@ -14,6 +15,7 @@
         <rosparam command="load" file="$(find drone_sorting)/config/navigation.yaml" />
         <param name="diagnostics" value="$(arg diagnostics)" />
         <param name="ppo_visual" value="$(arg ppo_visual)" />
+        <param name="ppo_approach_wait" value="$(arg ppo_approach_wait)" />
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
         <param name="motion_profile" value="$(arg motion_profile)" />

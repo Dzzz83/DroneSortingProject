@@ -1,28 +1,33 @@
-# Dynamic speed comparison
+# Command starvation during loaded flight
 
 ## Task
 
-Use [the active plan](PLAN.md) to evaluate constant and dynamic profiles
-on the same integrated ROS and Unity revision. The target branch is
-`feat/dynamic_speed`. Keep promotion to `milestone3` separate.
+Verify the PPO command refill change before restarting any scored work.
+See the [investigation](DEBUG.md#loaded-command-starvation) for the scope
+of the repair, evidence and remaining uncertainty.
 
 ## Next action
 
-Confirm the integration PR is merged before running checks or flights.
-Use the [paired benchmark](../README.md#paired-speed-benchmark) and
-[shared movement contract](../README.md#shared-movement). Before launching,
-look for an existing batch under `ROS1/build/dynamic-speed-*/` and check
-its service and manifest. Never start a duplicate. Review completed runs
-from the saved evidence, including actual crossing encounters, contact,
-load retention and stopped arrival.
+Check the host user service `refill-verify-01` and
+`ROS1/build/refill-verify-01/job.log` before considering any new flights.
+The validation schedule includes three PPO flights per profile and one
+dynamic A* control. Check each trial against [the gates](PLAN.md#3-fix-and-verify).
+Compare peak feedback lock waits and refill delays in navigation observations
+with `refill-probe-01/dynamic-*`. Investigate any rejection before retrying.
 
-The experimental recovery batch and the separate post-fix Transformer
-rerun used older traffic. The [investigations](DEBUG.md) explain the turn
-failure and Wait crossing. Check actual avoidance and restart behavior
-under the updated forklift timing. Do not count old runs in the comparison.
+Keep the interrupted scored batch paused. Preserve its six accepted attempts
+and both [rejected traces](PLAN.md#current-progress). A future scored comparison
+requires a fresh matrix because the source changed.
+
+Use the isolated `ROS1/build/yard-split-20261228/Unity` project for fresh
+diagnostic runs. The reorganized course exists only in ignored build output.
+The original scene remains unchanged. The earlier doorway experiment is
+closed. Do not rerun either batch launcher. Host execution is needed for Unity
+licensing and Noetic Distrobox IPC.
 
 ## Preserve
 
-Leave the detached two-warehouse-ros-fixes worktree, ignored flight
-evidence, frozen sources and models intact. Keep [PPO training](PLAN_A.md)
-stages 3–6 paused. No training, deployment or holdout evaluation.
+Stay on `feat/dynamic_speed` at `ae57832`. Preserve uncommitted work, especially
+existing edits to `motion_controller.py`, untracked `docs/GEMINI_PROMPT.md`,
+the detached `two-warehouse-ros-fixes` worktree at `f52945c`, frozen models and
+trial evidence. Keep training stages 3–6 paused and holdouts sealed.

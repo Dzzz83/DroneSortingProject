@@ -1,5 +1,8 @@
 # PPO navigation efficiency
 
+This paused investigation concerns Move/Wait v2, separate from the current
+[Round 7 doorway-obstacle comparison](PLAN.md).
+
 **Analysis complete. Stop for review.** The [efficiency review](DEBUG.md#navigation-efficiency-review)
 identifies sustained recovery after blockage as the priority. Successful
 blocked flights at 400,030 steps traveled a median 1.71 times the estimated
@@ -11,7 +14,7 @@ no net arrival gain on six selected trips. Keep local goals experimental.
 Use the 1 m handoff as a comparison point and check whether PPO follows
 the next leg after clearing a corner.
 
-## Agreed direction after [shared movement](PLAN.md)
+## Paused recovery direction
 
 Keep PPO horizontal. A dedicated selector knows the destination and gives
 PPO one directly visible target with a clear loaded sweep. Start with

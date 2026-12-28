@@ -61,9 +61,10 @@ class GridSettings:
 
 class OccupancyMap:
 
-    def __init__(self, mover_memory_s=0.6):
+    def __init__(self, mover_memory_s=0.6, *, keep_search_memory=True):
         if type(mover_memory_s) not in (float, int) or not math.isfinite(mover_memory_s) or mover_memory_s <= 0:
             raise ValueError('mover_memory_s must be finite and positive')
+        self._keep_search_memory = keep_search_memory
         self.mover_memory_s = mover_memory_s
         self._movers = None
         self.settings = GridSettings()
@@ -160,7 +161,8 @@ class OccupancyMap:
         else:
             self.bounds = tuple(((min(a, c), max(b, d)) for (a, b), (c, d) in zip(self.bounds, bounds)))
 
-        self._update_memory(grid, self.bounds)
+        if self._keep_search_memory:
+            self._update_memory(grid, self.bounds)
 
     def _update_memory(self, grid, memory_bounds):
         # Keep the dense remembered view ready for search. Rebuilding it from

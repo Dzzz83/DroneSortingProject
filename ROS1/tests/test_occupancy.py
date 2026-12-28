@@ -103,6 +103,24 @@ def occluded_snapshot(sequence, stamp, cells=(), origin=None):
 
 
 class OcclusionTests(unittest.TestCase):
+    def test_local_evidence_and_motion_hazards_match_without_search_memory(self):
+        search = OccupancyMap()
+        local = OccupancyMap(keep_search_memory=False)
+        left, right = (3, 4, 12), (4, 4, 12)
+        for grid in (search, local):
+            grid.ingest(occluded_snapshot(1, 100., [(left, 2, 2), (right, 1, 0)]), 100.)
+            grid.ingest(occluded_snapshot(2, 100.1, [(left, 2, 2), (right, 2, 2)]), 100.1)
+        self.assertIsNone(local.memory())
+        for field in ('states', 'velocity_indices', 'velocities', 'velocity_valid'):
+            np.testing.assert_array_equal(getattr(local.current, field), getattr(search.current, field))
+        expected = search.motion_hazard(2., 4.)
+        actual = local.motion_hazard(2., 4.)
+        self.assertIsNotNone(expected)
+        self.assertIsNotNone(actual)
+        np.testing.assert_array_equal(actual[0], expected[0])
+        self.assertEqual(actual[1:], expected[1:])
+
+
     def test_memory_retains_last_observation_until_revealed_or_reset(self):
         local = OccupancyMap()
         wall, aisle = (3, 2, 1), (8, 9, 10)
