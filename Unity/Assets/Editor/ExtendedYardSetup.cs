@@ -158,7 +158,7 @@ public static class ExtendedYardSetup
             views.yardPosition += new Vector3(5, 12, 2);
             EditorUtility.SetDirty(views);
 
-            ValidateLayout();
+            ValidateGeometry(SecondStart);
             EditorSceneManager.MarkSceneDirty(yard.scene);
             Undo.CollapseUndoOperations(group);
             Selection.activeGameObject = boxObject;
@@ -174,6 +174,17 @@ public static class ExtendedYardSetup
 
     [MenuItem("Drone Delivery/Validate Extended Yard")]
     public static void ValidateLayout()
+    {
+        ValidateGeometry(new Vector3(30.5f, 2.2321763f, 93.4f));
+        var walker = UnityEngine.Object.FindFirstObjectByType<DoorCrossing>();
+        Require(walker && walker.entrance == Find("Yard worker crossing").transform &&
+            Near(walker.transform.position.z, 74f) && Near(walker.entrance.position.z, 74.36f),
+            "yard worker crossing");
+        Require(Near(Find(FirstCollider).transform.position.z, 82f), "first forklift lane");
+    }
+
+    // The one-time extension tool checks its original layout before the yard is rearranged.
+    static void ValidateGeometry(Vector3 expectedSecondStart)
     {
         RequireScene();
         Physics.SyncTransforms();
@@ -194,7 +205,7 @@ public static class ExtendedYardSetup
         Require(first.travel == new Vector3(4,0,0) && Near(first.reverseRange,14f) && first.stopAtEnd &&
             second.travel == SecondTravel && second.stopAtEnd && Near(first.forkliftSpeed,2.5f) &&
             Near(second.forkliftSpeed,2.7f) && Near(second.turnRadius,4f) &&
-            Vector3.Distance(second.collisionBox.bounds.center, SecondStart) < .03f &&
+            Vector3.Distance(second.collisionBox.bounds.center, expectedSecondStart) < .03f &&
             second.collisionBox.enabled && !second.collisionBox.isTrigger && !second.gameObject.isStatic,
             "longitudinal movement settings and start");
         Require(Near(Find("Warehouse B").transform.position.z,198.5f) &&
