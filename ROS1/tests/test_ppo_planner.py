@@ -238,6 +238,33 @@ class PlannerTests(unittest.TestCase):
         planner.plan((2., 4., 3.), (6., 4., 3.), 100.1, None)
         self.assertEqual(planner.decisions, 2)
 
+    def test_policy_review_preserves_exact_input_and_decision_context(self):
+        captured = []
+        planner = self.planner(.5)
+        planner.policy = lambda values: captured.append(values.copy()) or .5
+        start, physical, goal = (2.2, 4., 3.), (2., 4., 3.), (6., 4., 3.)
+        planner.queue_seconds = .2
+        planner.plan(start, goal, 100., None, physical=physical)
+        review = planner.policy_review
+        np.testing.assert_array_equal(review['input'], captured[0])
+        self.assertEqual(len(review['input']), 61)
+        self.assertEqual(review['anchor'], list(start))
+        self.assertEqual(review['physical'], list(physical))
+        self.assertEqual(review['goal'], list(goal))
+        self.assertEqual(review['grid_sequence'], planner.map.sequence)
+        self.assertEqual(review['occupancy_stamp'], planner.map.current.stamp)
+        self.assertEqual(review['pre_heading_rad'], 0.)
+        self.assertEqual(review['action'], .5)
+        self.assertEqual(review['queue_seconds'], .2)
+        planner.plan(start, goal, 100.05, None, physical=physical)
+        self.assertIs(planner.policy_review, review)
+        planner.plan(start, goal, 100.1, None, physical=physical)
+        self.assertIsNot(planner.policy_review, review)
+        self.assertEqual(review['simulation_time'], 100.)
+        self.assertEqual(review['pre_heading_rad'], 0.)
+        planner.reset()
+        self.assertIsNone(planner.policy_review)
+
     def test_turn_budget_and_trail_follow_feedback_across_pauses_and_trips(self):
         planner = self.planner(1.)
         start, goal = (2., 4., 3.), (6., 4., 3.)
@@ -373,7 +400,7 @@ class SteeringProtocolTests(unittest.TestCase):
 
 class ControllerTests(unittest.TestCase):
 
-    def test_ppo_controller_issues_a_level_diagonal(self):
+    def moving_controller(self):
         from test_occupancy import snapshot
         from drone_sorting.control.motion_controller import MotionController
         params = {'~destination': [6.0, 6.0, 3.0], '~algorithm': 'ppo', '~motion_profile': 'constant',
@@ -398,6 +425,32 @@ class ControllerTests(unittest.TestCase):
         node.update(100.0)
         node.publisher.reset_mock()
         self.assertEqual(node.update(100.0), 'MOVING')
+        self.addCleanup(node.close)
+        return node
+
+    def test_refill_does_not_wait_for_search_memory(self):
+        from test_occupancy import snapshot
+
+        node = self.moving_controller()
+        first = json.loads(node.publisher.publish.call_args_list[0].args[0].data)
+        node.execution.receive_status(json.dumps(dict(
+            node.execution.status, simulation_time=1.04, stamp_ms=100040,
+            stopped=False, sequence=node.execution.stream.sequence, queued_segments=2,
+            position=first['end'])), 100.04, session='test')
+        node.receive_grid(String(json.dumps(snapshot(2, stamp=100.04))))
+        node.publisher.reset_mock()
+        # Model a 140 ms stall without sleeping or relying on host scheduling.
+        with patch('rospy.get_time', return_value=100.04) as clock:
+            def slow_search_memory(*args):
+                clock.return_value += .14
+
+            with patch.object(node.map, '_update_memory', side_effect=slow_search_memory):
+                self.assertEqual(node.update(), 'MOVING')
+        self.assertEqual(node.map.sequence, 2)
+        self.assertFalse(json.loads(node.publisher.publish.call_args.args[0].data)['stop'])
+
+    def test_ppo_controller_issues_a_level_diagonal(self):
+        node = self.moving_controller()
         packet = json.loads(node.publisher.publish.call_args[0][0].data)
         self.assertTrue(packet['steering'])
         self.assertEqual(packet['start']['z'], packet['end']['z'])
@@ -405,7 +458,12 @@ class ControllerTests(unittest.TestCase):
         self.assertGreater(packet['end']['y'], packet['start']['y'])
         # Consuming a short route before the next decision must not reset its clock.
         node.route = ()
-        node.execution.status['simulation_time'] = 1.08
+        # Report the first queued leg completed, keeping the chain live.
+        first = json.loads(node.publisher.publish.call_args_list[0].args[0].data)
+        node.execution.receive_status(json.dumps(dict(
+            node.execution.status, simulation_time=1.08, stamp_ms=100115,
+            stopped=False, sequence=node.execution.stream.sequence, queued_segments=2,
+            position=first['end'])), 100.12, session='test')
         node.update(100.12)
         self.assertEqual(node.planner.decisions, 1)
         node.execution.status['simulation_time'] = 1.1

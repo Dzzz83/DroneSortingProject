@@ -66,7 +66,7 @@ class MoveWaitPlanner(PpoPlanner):
         trail = self.memory.features(physical, self.heading, distance)
         vector = np.concatenate((np.asarray((math.sin(bearing), math.cos(bearing),
             min(distance / 20., 1.), math.cos(self.heading), math.sin(self.heading),
-            (self.speed - .3) / 1.7, velocity[0] / 2., velocity[1] / 2.,
+            (max(.3, self.speed) - .3) / 1.7, velocity[0] / 2., velocity[1] / 2.,
             self.last_turn, self.last_move), dtype=np.float32), trail)).astype(np.float32)
         if self.recovery_enabled:
             self.recovery.record(physical, -self.heading, now, distance)

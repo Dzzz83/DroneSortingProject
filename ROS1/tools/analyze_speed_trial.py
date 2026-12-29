@@ -8,13 +8,18 @@ from pathlib import Path
 from verify_warehouse import analyze
 
 
-def analyze_constant(folder, result, observations, requested):
+def analyze_shared(folder, result, observations, requested, profile):
     """Compare commands with independently recorded movement in Unity seconds."""
     commands = [row['data'] for row in observations if row['kind'] == 'command']
     navigation = [row['data'] for row in observations if row['kind'] == 'navigation']
     trace = [json.loads(json.loads(line)['trajectory'])
              for line in (folder / 'physical.jsonl').read_text().splitlines()]
     violations = set()
+    dynamic = profile == 'dynamic'
+    profiles = {s.get('motion_profile') for s in navigation if 'motion_profile' in s}
+    observed = next(iter(profiles)) if len(profiles) == 1 else None
+    if (profiles or dynamic) and observed != profile:
+        violations.add('navigation_profile_mismatch')
     heading = None
     turns = moves = 0
     sequence = None
@@ -27,10 +32,13 @@ def analyze_constant(folder, result, observations, requested):
             violations.add('missing_or_reordered_command')
         sequence = packet['sequence']
         moves += 1
-        if packet.get('profile') or packet['speed'] != requested:
+        valid_speed = 0 < packet['speed'] <= requested if dynamic else packet['speed'] == requested
+        if packet.get('profile') or packet.get('dynamic', False) != dynamic or not valid_speed:
             violations.add('wrong_speed_or_profile')
         dx, dy, dz = (packet['end'][axis] - packet['start'][axis] for axis in 'xyz')
-        if dz == 0:
+        if packet.get('emergency'):
+            heading = None
+        elif dz == 0:
             angle = math.atan2(dy, dx)
             if heading is not None and math.cos(angle - heading) < math.cos(math.radians(1)):
                 turns += 1
@@ -50,8 +58,12 @@ def analyze_constant(folder, result, observations, requested):
             speeds.append(distance / dt)
     peak = max(speeds, default=0.)
     reported = max(sample['actual_speed'] for sample in trace)
-    if (not 0 < requested <= 2 or not math.isclose(reported, requested, abs_tol=.001)
-            or not math.isclose(peak, requested, abs_tol=.02)):
+    if dynamic:
+        measured = 0 < reported <= requested + .001 and 0 < peak <= requested + .02
+    else:
+        measured = (math.isclose(reported, requested, abs_tol=.001)
+                    and math.isclose(peak, requested, abs_tol=.02))
+    if not 0 < requested <= 2 or not measured:
         violations.add('measured_speed_mismatch')
     expected = {'', 'initial', 'requested_stop', 'chain_complete', 'command_starvation'}
     rejected = {sample['stop_reason'] for sample in trace} - expected
@@ -65,6 +77,8 @@ def analyze_constant(folder, result, observations, requested):
     recorder = folder / 'result.txt'
     arrived = recorder.is_file() and recorder.read_text().strip() == 'ARRIVED'
     result.update(
+        observed_profile=observed,
+        emergency_commands=sum(bool(c.get('emergency')) for c in commands),
         requested_speed_m_s=requested, peak_reported_speed_m_s=reported,
         peak_sampled_simulation_speed_m_s=peak,
         moving_speed_m_s=result['applied_distance_m'] / moving_seconds if moving_seconds else None,
@@ -88,8 +102,9 @@ def analyze_speed_trial(folder):
         # Earlier constant-chain trials stored the profile only in navigation status.
         profile = next((row['data'].get('motion_profile') for row in observations
                         if row['kind'] == 'navigation'), None)
-        if settings.get('motion_profile', profile) == 'constant':
-            return analyze_constant(folder, result, observations, settings['speed'])
+        profile = settings.get('motion_profile', profile)
+        if profile in ('constant', 'dynamic'):
+            return analyze_shared(folder, result, observations, settings['speed'], profile)
     statuses = [row['data'] for row in observations if row['kind'] == 'trajectory']
     commands = [row['data'] for row in observations if row['kind'] == 'command']
     profiles = [packet for packet in commands if packet.get('profile') == 'linear_speed_v1']

@@ -252,7 +252,7 @@ public static class WarehouseVerification
     {
         public string session;
         public int reset_sequence,sequence;
-        public bool stop,restart,steering;
+        public bool stop,restart,steering,dynamic,emergency;
         public long issued_ms,expires_ms;
         public float speed=.4f;
         public string profile;
@@ -281,7 +281,7 @@ public static class WarehouseVerification
         {
             packet.start = packet.end;
             packet.end += delta;
-            packet.steering = delta.z == 0;
+            packet.steering = !packet.emergency && delta.z == 0;
             packet.sequence++;
             Send();
             packet.restart = false;
@@ -328,6 +328,45 @@ public static class WarehouseVerification
         Move(Vector3.forward * .03f);
         Expect(anchor, true);
 
+        Stop();
+        packet.dynamic = true;
+        Move(Vector3.right * .00000064f); // Collapses at warehouse coordinates.
+        Expect(anchor, true);
+        Stop();
+        Move(Vector3.right * .000008f);
+        Vector3 corner = packet.end;
+        Move(Vector3.up * .04f);
+        commands.AdvanceTrajectory(.01f, now + 10);
+        if (Position().x != corner.x || Position().y <= anchor.y)
+            throw new InvalidOperationException("Lost a representable corner.");
+        Stop();
+        anchor = Position();
+        packet.speed = .5f;
+        Move(Vector3.right * .02f);
+        packet.speed = 2f;
+        Move(Vector3.up * .08f);
+        commands.AdvanceTrajectory(.06f, now + 60);
+        Expect(anchor + new Vector3(.02f, .04f, 0), false);
+        Stop(); // Interrupt the turn and restart only from the measured pose.
+        anchor = Position();
+        commands.AdvanceTrajectory(.1f, now + 160);
+        Expect(anchor, true);
+        packet.emergency = true;
+        Move(new Vector3(.06f, 0, .08f));
+        commands.AdvanceTrajectory(.025f, now + 25);
+        Expect(anchor + new Vector3(.03f, 0, .04f), false);
+        Stop();
+        anchor = Position();
+        packet.speed = 2.01f;
+        Move(Vector3.right * .04f);
+        Expect(anchor, true);
+        Stop();
+        packet.speed = .1f;
+        Move(Vector3.right * .04f); // Cannot finish before expiry.
+        Expect(anchor, true);
+        if (course.CollisionObserved || !course.drone.HasPackage)
+            throw new InvalidOperationException("Shared motion lost the load or made contact");
+        packet.speed = 2f;
         float right = 0;
         foreach (var box in course.GetComponent<LocalOccupancyPublisher>().Geometry())
             right = Mathf.Max(right, box.bounds[3]);
@@ -335,7 +374,7 @@ public static class WarehouseVerification
         wall.transform.localScale = new Vector3(.01f, 5, 5);
         wall.transform.position = course.drone.transform.position + Vector3.right * (right + .03f);
         Stop();
-        Move(Vector3.right * .08f);
+        Move(new Vector3(.08f, 0, .06f));
         commands.AdvanceTrajectory(.05f, now + 190);
         Expect(anchor, true);
         if (!course.CollisionObserved || course.ContactName != wall.name)

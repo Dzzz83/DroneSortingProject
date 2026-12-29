@@ -86,3 +86,80 @@ class OccupancyMemorySnapshotTests(unittest.TestCase):
             self.assertEqual(current.get(cell), state)
         with self.assertRaises(ValueError):
             previous.states[0, 0, 0] = 2
+
+
+def occluded_snapshot(sequence, stamp, cells=(), origin=None):
+    """Sparse visible cells supplied as (local index, occupancy, velocity index)."""
+    states = np.zeros((32, 32, 24), dtype=np.uint8)
+    indices = np.zeros(states.shape, dtype='<u2')
+    samples = [dict(x=0., y=0., z=0., valid=True), dict(x=0., y=0., z=0., valid=False)]
+    for cell, state, index in cells:
+        states[cell], indices[cell] = state, index
+    if np.any(indices == 2):
+        samples.append(dict(x=1., y=0., z=0., valid=True))
+    return snapshot(sequence, version=2, stamp=stamp, origin=origin or [0, 0, 0],
+                    states=base64.b64encode(states.tobytes()).decode(),
+                    velocity_indices=base64.b64encode(indices.tobytes()).decode(), velocities=samples)
+
+
+class OcclusionTests(unittest.TestCase):
+    def test_local_evidence_and_motion_hazards_match_without_search_memory(self):
+        search = OccupancyMap()
+        local = OccupancyMap(keep_search_memory=False)
+        left, right = (3, 4, 12), (4, 4, 12)
+        for grid in (search, local):
+            grid.ingest(occluded_snapshot(1, 100., [(left, 2, 2), (right, 1, 0)]), 100.)
+            grid.ingest(occluded_snapshot(2, 100.1, [(left, 2, 2), (right, 2, 2)]), 100.1)
+        self.assertIsNone(local.memory())
+        for field in ('states', 'velocity_indices', 'velocities', 'velocity_valid'):
+            np.testing.assert_array_equal(getattr(local.current, field), getattr(search.current, field))
+        expected = search.motion_hazard(2., 4.)
+        actual = local.motion_hazard(2., 4.)
+        self.assertIsNotNone(expected)
+        self.assertIsNotNone(actual)
+        np.testing.assert_array_equal(actual[0], expected[0])
+        self.assertEqual(actual[1:], expected[1:])
+
+
+    def test_memory_retains_last_observation_until_revealed_or_reset(self):
+        local = OccupancyMap()
+        wall, aisle = (3, 2, 1), (8, 9, 10)
+        local.ingest(occluded_snapshot(1, 100., [(wall, 2, 0), (aisle, 1, 0)]), 100.)
+        local.ingest(occluded_snapshot(2, 110.), 110.)
+        self.assertIsNone(local.current.get(wall))
+        self.assertEqual(local.memory().get(wall), 'occupied')
+        self.assertEqual(local.memory().get(aisle), 'free')
+        self.assertEqual(local.memory().observed_at[wall], 100.)
+        self.assertIsNone(local.memory().get((0, 0, 0)))
+        local.ingest(occluded_snapshot(3, 111., [(wall, 1, 0), (aisle, 2, 0)]), 111.)
+        self.assertEqual(local.memory().get(wall), 'free')
+        self.assertEqual(local.memory().get(aisle), 'occupied')
+        for change in (dict(session='new'), dict(reset_sequence=2), dict(loaded=False)):
+            fresh = OccupancyMap()
+            fresh.ingest(snapshot(), 100.)
+            fresh.ingest(dict(occluded_snapshot(2, 101.), **change), 101.)
+            self.assertIsNone(fresh.memory().get(aisle))
+
+    def test_paused_mover_expires_even_outside_current_grid(self):
+        local = OccupancyMap(mover_memory_s=.5)
+        cell = (1, 2, 3)
+        local.ingest(occluded_snapshot(1, 100., [(cell, 2, 2)]), 100.)
+        local.ingest(occluded_snapshot(2, 100.25, [(cell, 2, 0)]), 100.25)
+        local.ingest(occluded_snapshot(3, 100.74), 100.74)
+        before = local.memory()
+        local.ingest(occluded_snapshot(4, 100.75, origin=[-32, 0, 0]), 100.75)
+        self.assertIsNone(local.memory().get(cell))
+        self.assertEqual(before.get(cell), 'occupied')
+        self.assertEqual(before.observed_at[cell], 100.25)
+
+    def test_unknown_cannot_disclose_velocity_or_replace_valid_snapshot(self):
+        local = OccupancyMap()
+        local.ingest(snapshot(), 100.)
+        for state, index in ((0, 2), (0, 1), (3, 0)):
+            with self.assertRaises(ValueError):
+                local.ingest(occluded_snapshot(2, 100., [((1, 2, 3), state, index)]), 100.)
+        data = occluded_snapshot(2, 100.)
+        data['velocities'].append(dict(x=1., y=0., z=0., valid=True))
+        with self.assertRaises(ValueError):
+            local.ingest(data, 100.)
+        self.assertEqual(local.sequence, 1)

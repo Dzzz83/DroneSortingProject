@@ -3,6 +3,7 @@
 import json
 import math
 import unittest
+from drone_sorting.control.trajectory_execution import QueuedPiece
 
 from drone_sorting.control.approved_trajectory import InsufficientTrajectoryTime
 from drone_sorting.control.path_approval import PathApproval
@@ -135,13 +136,13 @@ class TrajectoryExecutionTests(unittest.TestCase):
         bend = (44.35307430020944, 109.95459106511065, 2.8)
         tip = (44.39324519900196, 110.02377414750947, 2.8)
         self.execution.status = dict(sequence=1205, queued_segments=2)
-        self.execution.steering_queue = [(1204, bend, 100.2), (1205, tip, 100.2)]
+        self.execution.steering_queue = [QueuedPiece(1204, bend, 100.2, 2., 100.), QueuedPiece(1205, tip, 100.2, 2., 100.)]
         available = self.execution.available_lead(physical, tip)
         self.assertLess(available, .08)
         self.assertGreater(available, .07999)
         self.assertAlmostEqual(available + math.dist(physical, bend) + math.dist(bend, tip), .24)
         # A folded queue cannot use the shorter direct distance to its tip.
-        self.execution.steering_queue[0] = (1204, (44.5, 110., 2.8), 100.2)
+        self.execution.steering_queue[0] = QueuedPiece(1204, (44.5, 110., 2.8), 100.2, 2., 100.)
         self.assertEqual(self.execution.available_lead(physical, tip), 0.)
 
     def test_approval_from_previous_run_cannot_reset_execution_backwards(self):
@@ -150,6 +151,70 @@ class TrajectoryExecutionTests(unittest.TestCase):
             self.execution.prepare_movement(
                 (0, 0, 3), (0, 0, 3), (.1, 0, 3), 1, 100, PathApproval(100, 100, 1))
         self.assertEqual(json.loads(self.execution.request_stop(2, 100, force=True))["reset_sequence"], 2)
+
+    def test_delayed_astar_feedback_cannot_resume_a_drained_chain(self):
+        execution = self.execution
+        execution.stream.sequence = 777
+        execution.stream.in_motion = True
+        execution.needs_confirmed_stop = False
+        speed = .11542885149
+        tip = (.03 + .005086475 + .04 * speed, 0., 3.)
+        execution.steering_queue = [QueuedPiece(777, tip, 100.609, speed, 100.409)]
+        self.report(776, 100.409, stopped=False, stamp_ms=100402, queued_segments=1)
+        self.assertAlmostEqual(execution.refill_duration(100.409, (.03, 0., 3.), True), .036, places=3)
+        self.assertTrue(execution.check_readiness(1, 100.46).is_ready)
+        self.report(777, 100.489, stopped=False, stamp_ms=100475, queued_segments=1,
+                    position=dict(x=tip[0] - .00127, y=0., z=3.))
+        self.report(777, 100.489, stopped=False, stamp_ms=100447, queued_segments=1)
+        stop = json.loads(execution.check_readiness(1, 100.489).stop_message)
+        self.assertTrue(stop['stop'])
+        self.assertEqual(stop['sequence'], 778)
+        self.assertFalse(execution.check_readiness(1, 100.5).is_ready)
+        self.report(778, 100.562)
+        self.assertEqual(execution.check_readiness(1, 100.562).confirmed_stop_position, (.03, 0, 3))
+
+    def test_transformer_collapsed_piece_does_not_consume_sequence(self):
+        stream = self.execution.stream
+        start = (36.75374596731372, 94.36852399912269, 2.8)
+        end = (36.75374659971175, 94.36852393265498, 2.8)
+        with self.assertRaises(ValueError):
+            stream.move(start, end, 1, 2., 100., dict(stamp=100., observation_stamp=100.))
+        self.assertEqual(stream.sequence, 0)
+
+    def test_dynamic_queue_uses_each_speed_and_requires_capability(self):
+        execution = self.execution
+        execution.check_readiness(1, 100.)
+        self.report(1)
+        execution.check_readiness(1, 100.)
+        def move(start, end, speed):
+            return execution.prepare_movement(
+                start, (.03, 0., 3.), end, speed, 100., PathApproval(100., 100., 1),
+                dynamic=True, steering=True)
+        start, bend = (.03, 0., 3.), (.07, 0., 3.)
+        with self.assertRaises(ValueError):
+            move(start, bend, .5)
+        self.report(1, shared_motion_v1=True)
+        self.assertTrue(json.loads(move(start, bend, .5))['dynamic'])
+        # 80 ms at .5 m/s leaves only 40 ms at the new speed.
+        with self.assertRaises(InsufficientTrajectoryTime):
+            move(bend, (.07, .10, 3.), 2.)
+        move(bend, (.07, .08, 3.), 2.)
+        self.assertAlmostEqual(sum(t for _, _, t in execution.queued_legs(start)), .12)
+        self.report(3, 100.1, queued_segments=1, stopped=False, shared_motion_v1=True)
+        self.assertAlmostEqual(execution.response_s, .1)
+        with self.assertRaises(InsufficientTrajectoryTime):
+            move((.07, .08, 3.), (.07, .15, 3.), 1.)
+
+    def test_delayed_stop_recovers_only_after_fresh_feedback(self):
+        execution = self.execution
+        execution.check_readiness(1, 100.)
+        self.report(1, 100.3)
+        execution.check_readiness(1, 100.3)
+        self.assertAlmostEqual(execution.response_time(100.3), .3)
+        self.report(1, 100.2)  # reordering cannot retire the delay
+        self.assertAlmostEqual(execution.response_time(100.3), .3)
+        self.report(1, 100.55)
+        self.assertAlmostEqual(execution.response_time(100.55), .08)
 
     def test_invalid_speed_is_rejected_before_execution_time_division(self):
         for speed in (0, -1, float('nan'), float('inf')):

@@ -9,12 +9,22 @@ public interface IObstacleVelocity
     Vector3 VelocityAt(Vector3 worldPoint);
 }
 
-/// <summary>Shared ideal 3D evidence for warehouse transport and training observations.</summary>
+/// <summary>Shared local 3D evidence for warehouse transport and training observations.</summary>
 public sealed class LocalVoxelCapture
 {
     public const float Resolution = .25f;
     public const int Height = 24;
     readonly Collider[] overlaps = new Collider[128];
+    readonly bool occluded;
+
+    public LocalVoxelCapture() : this(Environment.GetEnvironmentVariable("DRONE_VISIBILITY") switch
+    {
+        null or "occluded" => true,
+        "ideal" => false,
+        _ => throw new InvalidOperationException("DRONE_VISIBILITY must be occluded or ideal.")
+    }) { }
+
+    public LocalVoxelCapture(bool occluded) => this.occluded = occluded;
 
     [Serializable]
     public class Velocity
@@ -23,6 +33,7 @@ public sealed class LocalVoxelCapture
         public bool valid = true;
     }
 
+    [Serializable]
     public sealed class Grid
     {
         public int[] origin, shape;
@@ -102,6 +113,7 @@ public sealed class LocalVoxelCapture
             if (unknown) grid.velocityIndices[index] = 1;
         }
         grid.velocities = velocities.ToArray();
+        if (occluded) VoxelVisibility.Filter(grid, root);
         return grid;
     }
 

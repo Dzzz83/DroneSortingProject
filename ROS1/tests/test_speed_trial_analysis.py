@@ -61,6 +61,20 @@ class SpeedTrialAnalysisTests(unittest.TestCase):
                     self.assertEqual(result['accepted'], accepted)
                     self.assertEqual(result['status_samples'], {'waiting_for_queue': 1})
 
+            navigation['motion_profile'] = 'dynamic'
+            (folder / 'configuration.json').write_text(json.dumps(dict(speed=.6, motion_profile='dynamic')))
+            for speed, dynamic, elapsed, accepted in ((.4, True, .06, True), (.7, True, .06, False),
+                                                       (.4, False, .06, False), (.4, True, .02, False)):
+                rows[-1]['data'] = dict(command, speed=speed, dynamic=dynamic)
+                (folder / 'observations.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                for index, item in enumerate(trace):
+                    sample = json.loads(item['trajectory'])
+                    sample.update(simulation_time=(0., elapsed, elapsed + 2.)[index],
+                                  actual_speed=.4 if index == 0 else 0., starvation_count=0)
+                    item['trajectory'] = json.dumps(sample)
+                (folder / 'physical.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in trace))
+                self.assertEqual(analyze_speed_trial(folder)['accepted'], accepted)
+
     def test_arrival_with_continuous_bounded_profile_is_accepted(self):
         self.assertTrue(self.analyze()['accepted'])
 

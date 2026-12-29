@@ -8,7 +8,8 @@ import time
 from types import SimpleNamespace
 import rospy
 from std_msgs.msg import String, Bool
-from drone_sorting.control.approved_trajectory import ApprovedTrajectoryStream, InsufficientTrajectoryTime
+from drone_sorting.control.approved_trajectory import ApprovedTrajectoryStream, InsufficientTrajectoryTime, unity_distance
+from drone_sorting.control.movement_safety import Traffic, normal_speed
 from drone_sorting.control.diagnostics import Diagnostics
 from drone_sorting.control.axial_motion import axial_direction
 from drone_sorting.control.path_approval import PathApproval
@@ -78,25 +79,43 @@ class MotionController:
                 if contract not in ('shared_move_wait_v1', 'shared_move_wait_v2', 'traffic_v1'):
                     raise ValueError('Invalid PPO contract')
                 self.tuning['contract'] = contract
+                approach_wait = rospy.get_param('~ppo_approach_wait', False)
+                if type(approach_wait) is not bool or (approach_wait and contract != 'traffic_v1'):
+                    raise ValueError('ppo_approach_wait requires a boolean and traffic_v1')
+                self.tuning['approach_wait'] = approach_wait
                 if contract == 'traffic_v1':
                     default_speed = 1.6
         rospy.loginfo('Navigation algorithm: %s, tuning: %s', self.algorithm, self.tuning)
         self.envelope = None
-        self.tight_envelope = None
         self._escape_mode = False
-        self._recent_motion_time = -math.inf
+        self.traffic_grid = None
+        self.traffic = None
+        self.escape_grid = None
+        self.escape_speed = 0.
+        self.desired_speed = None
+        self.command_speed = 0.
+        self.speed_reason = 'idle'
+        self.last_intervention = None
+        self.requested_action = 'hold'
         self._clearance_cache_grid = None
         self._clearance_cache = {}
         self._hazard_clearance_grid = None
         self._hazard_clearance_cache = {}
-        self.map = OccupancyMap()
+        # Learned policies consume the rolling grid. Rebuilding the full search
+        # map under the feedback lock can exhaust the queued flight time.
+        self.map = OccupancyMap(
+            read_float('mover_memory_s', 0.6, positive=True),
+            keep_search_memory=algorithm not in ('ppo', 'transformer'),
+        )
         self.execution = TrajectoryExecution()
         destination = read_float_list('destination', [34.0, 143.5, 2.8])
         if destination is None:
             raise ValueError('Destination is required')
         self.goal = tuple(destination)
         self.run_observation = RunObservation('navigation', self.goal, avoidance_mode='occupancy')
-        self.speed = read_float('speed', default_speed)
+        self.motion_profile = rospy.get_param('~motion_profile', 'constant')
+        self.dynamic = self.motion_profile == 'dynamic'
+        self.speed = read_float('speed', 2. if self.dynamic else default_speed)
         if (
             len(self.goal) != 3
             or not all((math.isfinite(v) for v in self.goal))
@@ -104,11 +123,10 @@ class MotionController:
             or (not 0 < self.speed <= 2.0)
         ):
             raise ValueError('Invalid navigation goal or speed')
-        if self.algorithm == 'transformer' and self.speed < 1.2:
+        if not self.dynamic and self.algorithm == 'transformer' and self.speed < 1.2:
             raise ValueError('Transformer requires 1.2 to 2.0 m/s')
-        self.motion_profile = rospy.get_param('~motion_profile', 'constant')
-        if self.motion_profile != 'constant':
-            raise ValueError('Warehouse navigation requires constant motion')
+        if self.motion_profile not in ('constant', 'dynamic'):
+            raise ValueError('Invalid motion profile')
         self.loaded_trial = read_bool('loaded_navigation', True)
         self.ppo_visual = read_bool('ppo_visual', False) and self.algorithm == 'ppo'
         self.pending = None
@@ -116,7 +134,7 @@ class MotionController:
         self.wake = threading.Event()
         self.planning_worker = PlanningWorker(
             PlanningEngine(
-                self.algorithm, self.tuning, self.speed, self.dstar_max_expansions,
+                self.algorithm, self.tuning, 2. if self.dynamic else self.speed, self.dstar_max_expansions,
                 ppo_visual=self.ppo_visual),
             self.wake)
         self.plan_request = None
@@ -242,7 +260,11 @@ class MotionController:
         # Blocked sides are active recovery time in the existing heuristic.
         self.cancel_planning(pause=reason not in ('heuristic_sides_blocked', 'ppo_wait', 'transformer_wait'))
         self.route = ()
+        if reason in ('ppo_wait', 'transformer_wait', 'requested_wait'):
+            self.requested_action = 'wait'
+        self.speed_reason = reason
         self._escape_mode = False
+        self.command_speed = 0.
         self.send(self.execution.request_stop(self.map.reset_sequence, now))
         return reason
 
@@ -327,10 +349,14 @@ class MotionController:
         self.send(readiness.stop_message)
         if readiness.confirmed_stop_position is not None:
             self.cancel_planning()
+            self._escape_mode = False
+            self.command_speed = 0.
             self.command = readiness.confirmed_stop_position
             self.route = ()
             self.last_plan = -math.inf
         if not readiness.is_ready or self.command is None:
+            self.command_speed = 0.
+            self._escape_mode = False
             self.cancel_planning()
             return 'awaiting_confirmed_stop'
         feedback = self.execution.status
@@ -338,6 +364,8 @@ class MotionController:
             return self.hold(now, 'feedback_unavailable')
         if feedback.get('constant_chain_v1') is not True:
             return self.hold(now, 'constant_chain_unavailable')
+        if self.dynamic and feedback.get('shared_motion_v1') is not True:
+            return self.hold(now, 'shared_motion_unavailable')
         physical = tuple((feedback['position'][axis] for axis in 'xyz'))
         if self.terminal:
             return self.hold(now, self.terminal)
@@ -358,13 +386,6 @@ class MotionController:
             if request.requires_package and (not self.map.loaded):
                 return self.hold(now, 'required_package_missing')
             target = request.target
-        if (not self.execution.stream.in_motion and math.dist(physical, target) < .025
-                and math.dist(self.command, target) < .025):
-            if feedback['stopped'] and feedback.get('queued_segments') == 0:
-                if self.loaded_trial:
-                    self.terminal = 'ARRIVED'
-                return 'ARRIVED'
-            return self.hold(now, 'stopping_at_goal')
         if self.geometry != self.map.boxes:
             boxes = self.map.boxes
             envelope = VehicleEnvelope(
@@ -374,12 +395,6 @@ class MotionController:
                 max((b[5] for b in boxes)) + 0.25,
             )
             self.envelope = envelope
-            self.tight_envelope = VehicleEnvelope(
-                max((max(abs(b[0]), abs(b[3])) for b in boxes)) + 0.05,
-                max((max(abs(b[1]), abs(b[4])) for b in boxes)) + 0.05,
-                max((-b[2] for b in boxes)) + 0.05,
-                max((b[5] for b in boxes)) + 0.05,
-            )
             self.geometry = boxes
             self.route = ()
             self._escape_mode = False
@@ -390,6 +405,21 @@ class MotionController:
                 self.route_target = target
                 return self.hold(now, 'target_changed')
             self.route_target = target
+        if self.traffic_grid is not self.map.current:
+            self.traffic = Traffic(self.map.current, self.envelope, self.map.settings.resolution)
+            self.traffic_grid = self.map.current
+        interruption = self._supervise(now, physical)
+        if interruption:
+            return self.hold(now, interruption)
+        if self._escape_mode:
+            return self._advance(now, physical, target, feedback, received)
+        if (not self.execution.stream.in_motion and math.dist(physical, target) < .025
+                and math.dist(self.command, target) < .025):
+            if feedback['stopped'] and feedback.get('queued_segments') == 0:
+                if self.loaded_trial:
+                    self.terminal = 'ARRIVED'
+                return 'ARRIVED'
+            return self.hold(now, 'stopping_at_goal')
         # Preserve the applied float32 altitude for fixed-height connectors.
         if abs(self.command[2] - target[2]) < 1e-5:
             goal = (target[0], target[1], self.command[2])
@@ -422,64 +452,36 @@ class MotionController:
         vertical = goal[:2] == self.command[:2] and goal[2] != self.command[2]
         if vertical:
             self.ppo_visual_state = None
+            self.requested_action = 'altitude'
+            self.desired_speed = None
             self.route = (self.command, goal)
         else:
             reactive = self.algorithm in ('heuristic', 'ppo', 'transformer')
             hazard = None
-            in_hazard = False
-            margin_grazed = False
             if self.algorithm in ('astar', 'dstar_lite', 'heuristic') and self.envelope is not None:
                 hazard = self.map.motion_hazard(
                     self.command[2] - self.envelope.below,
                     self.command[2] + self.envelope.above,
                 )
-                if hazard is not None:
-                    self._recent_motion_time = now
-                    raw_haz_clr = self._hazard_clearance(hazard, keep_clear=None)
-                    in_hazard = raw_haz_clr is not None and not raw_haz_clr.volume_free(self.command)
-                full_clr = self._current_clearance()
-                margin_grazed = (
-                    full_clr is not None
-                    and not full_clr.volume_free(self.command)
-                    and now - self._recent_motion_time <= 2.0
-                )
-            if in_hazard or margin_grazed:
-                if not self._escape_mode and math.dist(physical, self.command) > 0.02:
-                    self._escape_mode = True
-                    return self.hold(now, 'hazard_escape_stop')
-                escape = self._hazard_escape(self.command, goal, hazard)
-                if escape is not None:
-                    self.plan_request = self.plan_completion = None
-                    self.planning_worker.cancel_pending()
-                    self.route = escape
-                    self._escape_mode = True
-                    self.last_plan = plan_time
-                    needs_route = False
-                else:
-                    needs_route = True
-            else:
-                if self._escape_mode:
-                    self._escape_mode = False
-                    self.route = ()
-                route_threatened = (
-                    self.algorithm in ('astar', 'dstar_lite', 'heuristic')
-                    and len(self.route) >= 2
-                    and not self._route_clear_ahead(self.command, self.route, lookahead_m=3.5, hazard=hazard)
-                )
-                if self.algorithm == 'heuristic' and len(self.route) >= 2 and now - self.last_plan >= 0.25:
-                    decision_due = True
-                if (route_threatened or decision_due) and self.plan_request is not None and self.plan_request.anchor != self.command:
-                    self.plan_request = self.plan_completion = None
-                    self.planning_worker.cancel_pending()
-                needs_route = (len(self.route) < 2 or decision_due or route_threatened
-                               or (reactive and self.plan_request is not None))
+            route_threatened = (
+                self.algorithm in ('astar', 'dstar_lite', 'heuristic')
+                and len(self.route) >= 2
+                and not self._route_clear_ahead(self.command, self.route, lookahead_m=3.5, hazard=hazard)
+            )
+            if self.algorithm == 'heuristic' and len(self.route) >= 2 and now - self.last_plan >= 0.25:
+                decision_due = True
+            if (route_threatened or decision_due) and self.plan_request is not None and self.plan_request.anchor != self.command:
+                self.plan_request = self.plan_completion = None
+                self.planning_worker.cancel_pending()
+            needs_route = (len(self.route) < 2 or decision_due or route_threatened
+                           or (reactive and self.plan_request is not None))
             # Prefetch grid routes from the exact join point, never from an
             # estimated physical pose. Reactive decisions use the measured pose
             # at their existing boundary and freeze the approved tip meanwhile.
             remaining_route = sum(math.dist(a, b) for a, b in
                                   zip((self.command, *self.route[1:]), self.route[1:]))
-            prefetch = (not reactive and not self._escape_mode and len(self.route) >= 2 and self.route[-1] != goal
-                        and remaining_route <= self.speed * .24)
+            prefetch = (not reactive and len(self.route) >= 2 and self.route[-1] != goal
+                        and remaining_route <= (self.command_speed or self.speed) * .24)
             if (needs_route or prefetch) and self.plan_request is None:
                 anchor = self.route[-1] if prefetch and not needs_route else self.command
                 self.plan_number += 1
@@ -488,7 +490,9 @@ class MotionController:
                     anchor=anchor, goal=goal, target=target, physical=physical,
                     plan_time=plan_time, requested_time=now, observed_time=time.monotonic(),
                     local_map=copy(self.map), envelope=self.envelope,
-                    reactive_generation=self.reactive_generation, paused=self.plan_paused)
+                    reactive_generation=self.reactive_generation, paused=self.plan_paused,
+                    travel_speed=self.command_speed or self.speed,
+                    queue_seconds=sum(t for _, _, t in self.execution.queued_legs(physical)))
                 self.plan_paused = False
                 self.planning_worker.submit(self.plan_request)
                 self.collect_plans()
@@ -507,9 +511,12 @@ class MotionController:
                 if result.state == 'FAILED':
                     self.terminal = result.reason
                 if result.state != 'READY':
+                    self.requested_action = 'hold'
                     return self.hold(now, result.reason)
                 if len(result.path) < 2 or result.path[0] != self.command:
                     return self.hold(now, 'invalid_planner_anchor')
+                self.requested_action = 'move'
+                self.desired_speed = result.desired_speed
                 self.route = result.path
                 self._escape_mode = False
                 self.last_plan = request.plan_time
@@ -519,35 +526,41 @@ class MotionController:
                 if not self.sweep_clear(physical, self.command):
                     return self.hold(now, 'fresh_stopping_sweep_blocked')
                 return 'waiting_for_plan'
+        return self._advance(now, physical, goal, feedback, received)
+
+    def _advance(self, now, physical, goal, feedback, received):
+        if self.command is None or self.traffic is None:
+            return self.hold(now, 'approval_unavailable')
         route = self.route
-        while len(route) > 1 and self.command == route[1]:
+        while len(route) > 1 and unity_distance(self.command, route[1]) == 0:
             route = route[1:]
         self.route = route
         if len(route) < 2:
             return self.hold(now, 'local_goal_reached')
         endpoint = route[1]
-        steering = endpoint[2] == self.command[2]
-        if not steering and axial_direction(self.command, endpoint) not in (-3, 3):
+        steering = not self._escape_mode and endpoint[2] == self.command[2]
+        if not self._escape_mode and not steering and axial_direction(self.command, endpoint) not in (-3, 3):
             return self.hold(now, 'mixed_vertical_route')
         remaining = math.dist(self.command, endpoint)
         if not math.isfinite(remaining) or remaining <= 0:
             return self.hold(now, 'invalid_segment')
         # Three 40 ms pieces fit the execution budget, including at 2 m/s.
-        distance = min(self.speed * .04, remaining)
-        available = self.execution.available_lead(physical, self.command)
-        if available < distance:
-            # Float32 feedback can put a nominally full piece just over the cap.
-            # Fit the piece instead of withholding it until another feedback frame.
-            if available <= 1e-6:
-                if not self.sweep_clear(physical, self.command):
-                    return self.hold(now, 'fresh_stopping_sweep_blocked')
-                return 'waiting_for_queue'
-            distance = available
-        next_point = tuple(
-            a + (b - a) * distance / remaining for a, b in zip(self.command, endpoint)
-        )
-        if distance >= remaining - 1e-9:
-            next_point = endpoint
+        if self._escape_mode:
+            speed = self.escape_speed
+        elif self.desired_speed == 0:
+            return self.hold(now, 'requested_wait')
+        elif self.dynamic:
+            # Sensing age already includes elapsed planning. Account separately
+            # for upcoming committed travel and transport to the executor.
+            queued = sum(t for _, _, t in self.execution.queued_legs(physical))
+            latency = max(now - self.map.stamp, self.planning_seconds or 0.) + queued + self.execution.response_time(now)
+            speed, self.speed_reason = normal_speed(
+                self._current_clearance(), self.command, route, self.speed,
+                self.desired_speed, latency, self.command_speed)
+            if not speed:
+                return self.hold(now, 'requested_wait')
+        else:
+            speed, self.speed_reason = self.speed, 'constant'
         # Planning may take time: sample authorization clocks again before issuing.
         if self.live_update:
             now = rospy.get_time()
@@ -565,15 +578,46 @@ class MotionController:
                 return 'awaiting_confirmed_stop'
         if self.map.stamp is None or self.map.reset_sequence is None:
             return self.hold(now, 'approval_unavailable')
+        budget = self.execution.refill_duration(now, physical, self.dynamic or self._escape_mode)
+        available = self.execution.available_lead(physical, self.command)
+        capacity = min(speed * budget, available)
+        # Avoid filling all eight slots with fragments from successive callbacks.
+        # A short waypoint itself can still use the last slot.
+        if capacity + 1e-9 < min(speed * .012, remaining):
+            if not self.sweep_clear(physical, self.command):
+                return self.hold(now, 'fresh_stopping_sweep_blocked')
+            return 'waiting_for_queue'
+        distance = min(speed * .04, remaining, capacity)
+        if distance >= remaining - 1e-9:
+            next_point = endpoint
+        else:
+            # Leave a representable final leg on this same line, even at a turn.
+            if remaining - distance < .00005:
+                distance = remaining / 2
+            next_point = tuple(
+                a + (b - a) * distance / remaining for a, b in zip(self.command, endpoint)
+            )
         if not self.sweep_clear(physical, next_point):
             self.route = ()
             return self.hold(now, 'fresh_stopping_sweep_blocked')
-        finish = next_point == goal
+        if self.traffic.active:
+            legs = list(self.execution.queued_legs(physical))
+            legs.append((self.command, next_point, distance / speed))
+            # Check the proposed queue before publishing it, including the
+            # first escape piece after STOP. Escape can require continued
+            # motion, while a normal tip must also be safe to hover at.
+            hold = 0. if self._escape_mode else self.traffic.HORIZON
+            if self.traffic.threatened(physical, now - self.map.stamp, legs,
+                                       hold, self.execution.response_time(now)):
+                reason = 'unsafe_escape_proposal' if self._escape_mode else 'predicted_crossing'
+                return self.hold(now, reason)
+        finish = not self._escape_mode and next_point == goal
         try:
             payload = self.execution.prepare_movement(
-                self.command, physical, next_point, self.speed, now,
+                self.command, physical, next_point, speed, now,
                 PathApproval(now, self.map.stamp, self.map.reset_sequence),
-                axial=not steering, steering=steering, finish=finish,
+                axial=not steering and not self._escape_mode, steering=steering, finish=finish,
+                dynamic=self.dynamic, emergency=self._escape_mode,
             )
         except InsufficientTrajectoryTime as error:
             self.queue_wait_reasons[str(error)] = self.queue_wait_reasons.get(str(error), 0) + 1
@@ -587,11 +631,11 @@ class MotionController:
             self.execution_metrics['refill_total_s'] += delay
             self.execution_metrics['refill_max_s'] = max(self.execution_metrics['refill_max_s'], delay)
             self.feedback_ready_wall = None
+        self.command_speed = speed
         self.command = next_point
         if next_point == endpoint:
             self.route = route[1:]
-            if len(self.route) < 2:
-                self._escape_mode = False
+
         return 'MOVING'
 
     def collect_plans(self):
@@ -619,6 +663,20 @@ class MotionController:
                 call.update(simulation_time=completion.request.plan_time,
                             physical=completion.request.physical,
                             decision=completion.planner.decisions, heading_rad=completion.planner.heading)
+                turn_review = getattr(completion.planner, 'turn_review', None)
+                if turn_review is not None:
+                    call['turn_review'] = turn_review
+                policy_review = getattr(completion.planner, 'policy_review', None)
+                if (policy_review is not None
+                        and policy_review['simulation_time'] == completion.request.plan_time):
+                    call['policy_review'] = policy_review
+                approach_target = getattr(completion.planner, 'approach_target', None)
+                approach_review = getattr(completion.planner, 'approach_review', None)
+                if approach_review is not None:
+                    call['approach_review'] = approach_review
+                if approach_target is not None:
+                    call['approach_target'] = approach_target
+                    call['traffic_wait_started'] = completion.planner.wait_started
             rospy.loginfo('Planning call: %s', json.dumps(call))
             if self.plan_request == completion.request:
                 self.plan_completion = completion
@@ -750,16 +808,7 @@ class MotionController:
             return False
         path = self.execution.steering_path(physical, self.command)
         path.append(next_point)
-        if all(full.sweep_free(a, b) for a, b in zip(path, path[1:])):
-            return True
-        if self._escape_mode and self.tight_envelope is not None:
-            tight = self._current_clearance(self.tight_envelope)
-            if tight is not None:
-                if all(tight.sweep_free(a, b) for a, b in zip(path, path[1:])):
-                    return True
-                if tight.volume_free(next_point):
-                    return True
-        return False
+        return all(full.sweep_free(a, b) for a, b in zip(path, path[1:]))
 
     def _route_clear_ahead(self, start, route, lookahead_m=3.5, hazard=None):
         if len(route) < 2:
@@ -787,73 +836,46 @@ class MotionController:
             cursor = waypoint
         return True
 
-    def _hazard_escape(self, start, goal, hazard):
-        current = self.map.current
-        if current is None or self.tight_envelope is None or self.envelope is None:
+    def _supervise(self, now, physical):
+        """Check committed motion and waiting before any planner or Wait branch."""
+        traffic = self.traffic
+        if traffic is None or self.execution.status is None:
+            return 'approval_unavailable'
+        if not traffic.active and not self._escape_mode:
             return None
-        full = self._current_clearance(self.envelope)
-        tight = self._current_clearance(self.tight_envelope)
-        if full is None or tight is None:
-            return None
-        active = full if full.volume_free(start) else tight
-        if hazard is not None:
-            _, dx, dy, _ = hazard
-            raw_haz_clr = self._hazard_clearance(hazard, keep_clear=None)
-            if raw_haz_clr is None:
+        age = now - traffic.stamp
+        delay = self.execution.response_time(now)
+        legs = list(self.execution.queued_legs(physical))
+        queued = sum(duration for _, _, duration in legs)
+        # Include the STOP round trip even when the confirmed pose has not
+        # caught up to already issued motion. Re-evaluate after the actual ACK.
+        unsafe = traffic.threatened(physical, age, legs, 0., delay)
+        danger = traffic.threatened(physical, age, (), delay + traffic.HORIZON)
+        if not self._escape_mode:
+            if (unsafe or danger) and self.execution.stream.in_motion:
+                return 'hazard_escape_stop'
+            if not danger:
                 return None
-            cos_a = min(0.8, max(0.25, self.speed / 1.5))
-            sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
-            dirs = (
-                (dx * cos_a - dy * sin_a, dy * cos_a + dx * sin_a),
-                (dx * cos_a + dy * sin_a, dy * cos_a - dx * sin_a),
-                (-dy, dx),
-                (dy, -dx),
-                ((dx - dy) / math.sqrt(2.0), (dy + dx) / math.sqrt(2.0)),
-                ((dx + dy) / math.sqrt(2.0), (dy - dx) / math.sqrt(2.0)),
-            )
-            best = None
-            for mx, my in dirs:
-                along = mx * dx + my * dy
-                perp = abs(mx * (-dy) + my * dx)
-                closing = max(0.15, 1.5 - self.speed * along)
-                last_clear = None
-                for k in range(1, 17):
-                    dist_step = 0.25 * k
-                    cand = (start[0] + dist_step * mx, start[1] + dist_step * my, start[2])
-                    if not active.sweep_free(start, cand):
-                        if k == 1 and tight.volume_free(cand):
-                            last_clear = (dist_step, cand)
-                            if raw_haz_clr.volume_free(cand) and full.volume_free(cand):
-                                fk_close = (dist_step / max(0.2, self.speed)) * closing
-                                score = (0, fk_close, math.dist(cand[:2], goal[:2]))
-                                if best is None or score < best[0]:
-                                    best = (score, cand)
-                        break
-                    last_clear = (dist_step, cand)
-                    if raw_haz_clr.volume_free(cand) and full.volume_free(cand):
-                        fk_close = (dist_step / max(0.2, self.speed)) * closing
-                        score = (0, fk_close, math.dist(cand[:2], goal[:2]))
-                        if best is None or score < best[0]:
-                            best = (score, cand)
-                        break
-                if last_clear is not None and (best is None or best[0][0] == 1):
-                    rate = (self.speed * perp) / closing
-                    score = (1, -(rate * min(2.0, last_clear[0])), math.dist(last_clear[1][:2], goal[:2]))
-                    if best is None or score < best[0]:
-                        best = (score, last_clear[1])
-            return (start, best[1]) if best is not None else None
-        best_m = None
-        for step_d in (0.5, 0.25):
-            for k in range(8):
-                ang = k * math.pi / 4.0
-                cand = (start[0] + step_d * math.cos(ang), start[1] + step_d * math.sin(ang), start[2])
-                if full.volume_free(cand) and (tight.sweep_free(start, cand) or tight.volume_free(cand)):
-                    sc = math.dist(cand[:2], goal[:2])
-                    if best_m is None or sc < best_m[0]:
-                        best_m = (sc, cand)
-            if best_m is not None:
-                break
-        return (start, best_m[1]) if best_m is not None else None
+            if self.execution.status.get('shared_motion_v1') is not True:
+                return 'shared_motion_unavailable'
+            self.cancel_planning()
+            self.route = ()
+            self._escape_mode = True
+        elif unsafe and legs:
+            return 'unsafe_escape_queue'
+        elif not danger and not traffic.threatened(physical, age, legs, traffic.HORIZON, delay):
+            return 'escape_clear'
+        if self.escape_grid is traffic and len(self.route) >= 2:
+            return None
+        choice = traffic.escape(self._current_clearance(), self.command, age + queued,
+                                self.speed, self.dynamic, delay)
+        if choice is None:
+            return 'no_legal_escape'
+        end, self.escape_speed, residual_risk = choice
+        self.speed_reason = 'least_risk_escape' if residual_risk else 'escape'
+        self.route = (self.command, end)
+        self.escape_grid = traffic
+        return None
 
     def run(self):
         try:
@@ -870,6 +892,18 @@ class MotionController:
             # checks when no callback or planner completion arrives.
             self.wake.clear()
             reason = self.update()
+            executed = 'hold'
+            if self.execution.stream.in_motion:
+                executed = 'escape' if self._escape_mode else 'move'
+            intervention = (self.requested_action, self.speed_reason, executed)
+            if intervention != self.last_intervention:
+                self.last_intervention = intervention
+                rospy.loginfo('Movement: %s', json.dumps(dict(
+                    requested=self.requested_action, desired_speed=self.desired_speed,
+                    executed=executed,
+                    reason=self.speed_reason, speed=self.command_speed,
+                    actual_speed=(self.execution.status or {}).get('actual_speed'),
+                    tip=self.command, stamp=rospy.get_time())))
             if reason != previous:
                 routine = ('MOVING', 'waiting_for_queue')
                 if reason not in routine or previous not in routine:
@@ -885,7 +919,11 @@ class MotionController:
             status = dict(
                 state=stage, reason=reason, stamp=stamp, algorithm=self.algorithm, tuning=self.tuning,
                 speed_ceiling=self.speed, motion_profile=self.motion_profile,
-                target_speed=self.speed if self.execution.stream.in_motion else 0.,
+                target_speed=self.command_speed if self.execution.stream.in_motion else 0.,
+                requested_action=self.requested_action, executed_action=executed,
+                requested_speed=self.desired_speed, speed_reason=self.speed_reason,
+                actual_speed=(self.execution.status or {}).get('actual_speed'),
+                emergency=self._escape_mode, response_s=self.execution.response_s,
                 planning_seconds=self.planning_seconds, occupancy_stamp=self.map.stamp,
                 execution_metrics=dict(self.execution_metrics, queue_wait_reasons=dict(self.queue_wait_reasons)),
                 planning_metrics=dict(

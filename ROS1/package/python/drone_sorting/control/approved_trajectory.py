@@ -6,7 +6,15 @@ uses the mission request deadline. Both retain the same Unity segment protocol.
 """
 import json
 import math
+import struct
 import time
+
+
+def unity_distance(start, end):
+    """Unity stores both ROS endpoints as Vector3 floats before validation."""
+    def point(values):
+        return struct.unpack("fff", struct.pack("fff", *values))
+    return math.dist(point(start), point(end))
 
 
 class InsufficientTrajectoryTime(ValueError):
@@ -46,7 +54,8 @@ class ApprovedTrajectoryStream:
         return json.dumps({"reset_sequence": reset_sequence, "sequence": self.sequence,
                            "stop": True}, separators=(",", ":"))
 
-    def move(self, start, end, reset_sequence, speed, now, status, minimum_ttl=0.0, steering=False, finish=False):
+    def move(self, start, end, reset_sequence, speed, now, status, minimum_ttl=0.0,
+             steering=False, finish=False, dynamic=False, emergency=False):
         """Serialize exactly one previously approved segment; never skip corners."""
         self._check_epoch(reset_sequence)
         if not isinstance(status, dict):
@@ -61,7 +70,7 @@ class ApprovedTrajectoryStream:
             raise ValueError("invalid motion approval") from error
         deadline = min(plan_stamp + self.PLAN_AGE, observation_stamp + self.OBSERVATION_AGE)
         return self._encode_movement(start, end, reset_sequence, speed, now, deadline, minimum_ttl,
-                                     steering, finish)
+                                     steering, finish, dynamic, emergency)
 
     def position(self, start, end, reset_sequence, speed, now, request_issued_time, minimum_ttl=0.0):
         """Precise positioning authorized by a fresh mission request, not a depth path."""
@@ -71,20 +80,23 @@ class ApprovedTrajectoryStream:
             start, end, reset_sequence, speed, now, request_issued_time + 0.5, minimum_ttl)
 
     def _encode_movement(self, start, end, reset_sequence, speed, now, deadline, minimum_ttl,
-                         steering=False, finish=False):
+                         steering=False, finish=False, dynamic=False, emergency=False):
         self._check_epoch(reset_sequence)
         try:
             numbers = (*start, *end, speed, now, deadline, minimum_ttl)
             if (len(start) != 3 or len(end) != 3
                     or not all(math.isfinite(float(value)) for value in numbers)
                     or not 0 < speed <= 10 or minimum_ttl < 0
-                    or not 1e-9 < math.dist(start, end) <= .250001):
+                    or math.dist(start, end) > .250001
+                    or not 1e-6 <= unity_distance(start, end) <= .25001):
                 raise ValueError("invalid motion segment")
         except (TypeError, OverflowError) as error:
             raise ValueError("invalid motion segment") from error
         ttl = min(self.MAX_TTL, deadline - now)
         if ttl < .001:
             raise ValueError("movement authorization already expired")
+        if (dynamic or emergency) and (speed > 2 or (emergency and steering)):
+            raise ValueError("invalid shared movement")
         if steering and start[2] != end[2]:
             raise ValueError("steering segments must stay level")
         if int(ttl * 1000) / 1000 + 1e-9 < minimum_ttl:
@@ -101,6 +113,10 @@ class ApprovedTrajectoryStream:
             # Unity accepts a level segment in any horizontal direction only when
             # flagged; the chain still needs a confirmed stop to switch to axial.
             packet["steering"] = True
+        if dynamic:
+            packet["dynamic"] = True
+        if emergency:
+            packet["emergency"] = True
         if finish:
             packet["finish"] = True
         self.in_motion = True

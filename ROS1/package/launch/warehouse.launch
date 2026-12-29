@@ -2,20 +2,23 @@
     <arg name="diagnostics" default="false" />
     <arg name="dashboard" default="false" />
     <arg name="ppo_visual" default="false" />
+    <arg name="ppo_approach_wait" default="false" />
     <arg name="algorithm" default="astar" />
     <arg name="ppo_contract" default="traffic_v1" />
     <arg name="ppo_model" default="$(find drone_sorting)/models/ppo_traffic.onnx" />
     <arg name="transformer_model" default="$(find drone_sorting)/models/ppo_history" />
-    <arg name="speed" default="$(eval {'transformer': 1.4, 'ppo': 1.6 if arg('ppo_contract') == 'traffic_v1' else 0.4}.get(arg('algorithm'), 0.4))" />
+    <arg name="motion_profile" default="dynamic" />
+    <arg name="speed" default="$(eval 2.0 if arg('motion_profile') == 'dynamic' else {'transformer': 1.4, 'ppo': 1.6 if arg('ppo_contract') == 'traffic_v1' else 0.4}.get(arg('algorithm'), 0.4))" />
     <include file="$(find drone_sorting)/launch/unity_endpoint.launch" />
     <include if="$(arg dashboard)" file="$(find drone_sorting)/launch/dashboard.launch" />
     <node pkg="drone_sorting" type="motion_controller.py" name="motion_controller" output="screen" required="true">
         <rosparam command="load" file="$(find drone_sorting)/config/navigation.yaml" />
         <param name="diagnostics" value="$(arg diagnostics)" />
         <param name="ppo_visual" value="$(arg ppo_visual)" />
+        <param name="ppo_approach_wait" value="$(arg ppo_approach_wait)" />
         <param name="algorithm" value="$(arg algorithm)" />
         <param name="loaded_navigation" value="true" />
-        <param name="motion_profile" value="constant" />
+        <param name="motion_profile" value="$(arg motion_profile)" />
         <param name="ppo_contract" value="$(arg ppo_contract)" />
         <param name="ppo/model" value="$(arg ppo_model)" />
         <param name="transformer/model" value="$(arg transformer_model)" />
