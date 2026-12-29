@@ -104,6 +104,19 @@ public static class CourseMapExporter
                     footprint = Hull(corners);
                     approximation = "box projection";
                 }
+                else if (collider is MeshCollider mesh && mesh.sharedMesh && mesh.sharedMesh.isReadable &&
+                         mesh.transform.parent?.name == "Industrial equipment")
+                {
+                    // The dashboard draws one outer footprint per prop, including the reel flanges.
+                    var projectedVertices = new List<Vector2>();
+                    foreach (var vertex in mesh.sharedMesh.vertices)
+                    {
+                        var p = mesh.transform.TransformPoint(vertex);
+                        projectedVertices.Add(new Vector2(p.x, p.z));
+                    }
+                    footprint = Hull(projectedVertices);
+                    approximation = "mesh projection";
+                }
                 else
                 {
                     footprint = new[] { new Vector2(b.min.x,b.min.z), new Vector2(b.max.x,b.min.z),

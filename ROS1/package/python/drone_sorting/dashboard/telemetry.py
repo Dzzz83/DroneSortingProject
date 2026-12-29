@@ -99,7 +99,8 @@ def load_course(path):
         text(shape["label"])
         if shape["kind"] not in ("wall", "obstacle", "overhead"):
             raise ValueError("Invalid shape classification")
-        if not 3 <= len(shape["points"]) <= 16:
+        # Round yard equipment exports 40 vertices along its outer rim.
+        if not 3 <= len(shape["points"]) <= 64:
             raise ValueError("Invalid footprint")
         for point in shape["points"]:
             vector(point, "xy")
