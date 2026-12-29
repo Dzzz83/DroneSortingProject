@@ -1,33 +1,31 @@
-# Command starvation during loaded flight
+# Warehouse navigation
 
-## Task
+## Current state
 
-Verify the PPO command refill change before restarting any scored work.
-See the [investigation](DEBUG.md#loaded-command-starvation) for the scope
-of the repair, evidence and remaining uncertainty.
+The user will provide the next task. Stay on `feat/dynamic_speed`. The
+[dynamic speed benchmark](PLAN.md) is complete. No rerun, PPO refactor
+or training is assigned. The working tree has uncommitted documentation edits.
 
-## Next action
+Use the tracked `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The user
+wants the original obstacle set with the worker and two forklifts first,
+then static cargo. Keep the Warehouse B entrance clear. The extra staggered
+container rows were removed. The [original PPO entrance detour](DEBUG.md#ppo-entrance-miss)
+remains unexplained.
 
-Check the host user service `refill-verify-01` and
-`ROS1/build/refill-verify-01/job.log` before considering any new flights.
-The validation schedule includes three PPO flights per profile and one
-dynamic A* control. Check each trial against [the gates](PLAN.md#3-fix-and-verify).
-Compare peak feedback lock waits and refill delays in navigation observations
-with `refill-probe-01/dynamic-*`. Investigate any rejection before retrying.
-
-Keep the interrupted scored batch paused. Preserve its six accepted attempts
-and both [rejected traces](PLAN.md#current-progress). A future scored comparison
-requires a fresh matrix because the source changed.
-
-Use the isolated `ROS1/build/yard-split-20261228/Unity` project for fresh
-diagnostic runs. The reorganized course exists only in ignored build output.
-The original scene remains unchanged. The earlier doorway experiment is
-closed. Do not rerun either batch launcher. Host execution is needed for Unity
-licensing and Noetic Distrobox IPC.
+Use the [README](../README.md) for setup and flight commands. The ROS
+image includes the dashboard map. After a layout change, export both maps
+with `Drone Delivery → Export Course Dashboard Map` in Unity and rebuild
+the image. Keep manual Unity Play mode off during coupled benchmarks.
+Two Unity sessions on the same ROS endpoint invalidate a trial.
 
 ## Preserve
 
-Stay on `feat/dynamic_speed` at `ae57832`. Preserve uncommitted work, especially
-existing edits to `motion_controller.py`, untracked `docs/GEMINI_PROMPT.md`,
-the detached `two-warehouse-ros-fixes` worktree at `f52945c`, frozen models and
-trial evidence. Keep training stages 3–6 paused and holdouts sealed.
+The local benchmark and presentation files under
+`ROS1/build/customer-dynamic-01/` are ignored by Git. The customer deck is
+`report/output/09_WeeklyReport_29122026_Final.pptx`. The same folder holds
+the five-slide and benchmark-only versions. Use the final deck for results.
+
+Keep the local flight records, frozen models, experimental
+`ROS1/build/yard-split-20261228/Unity` copy and detached
+`two-warehouse-ros-fixes` worktree. Keep [Move/Wait v2](PLAN_A.md)
+training stages 3–6 paused and holdouts sealed.

@@ -1,7 +1,7 @@
 # PPO navigation efficiency
 
-This paused investigation concerns Move/Wait v2, separate from the current
-[Round 7 doorway-obstacle comparison](PLAN.md).
+This paused investigation concerns Move/Wait v2, separate from the
+[warehouse benchmark](PLAN.md).
 
 **Analysis complete. Stop for review.** The [efficiency review](DEBUG.md#navigation-efficiency-review)
 identifies sustained recovery after blockage as the priority. Successful

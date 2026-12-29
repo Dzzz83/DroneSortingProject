@@ -55,9 +55,11 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
   Hidden cells carry zero velocity index. Unity rebuilds the sample table
   from visible cells. Both projections restrict unknown loaded footprints
   and invalidate unknown vertical columns.
-  ROS merges observed cells only, preserving per-cell observation times.
-  On each capture it expires unseen mover cells across the whole remembered
-  map. A cell stays transient through a visible pause until free or expired.
+  All planners receive the same current grid. PPO and Transformer skip dense
+  search memory. A* and D* Lite search remembered cells. The heuristic uses
+  the current grid even though the controller retains its map. Search memory
+  merges observed cells only and expires unseen movers by observation time.
+  A moving cell stays transient through a visible pause until free or expired.
   [Shared visibility](../README.md#shared-visibility) describes configuration.
   Load, geometry or reset changes invalidate retained knowledge and queued motion.
 - Loaded movement: `control/motion_controller.py`, `trajectory_execution.py`
@@ -106,8 +108,8 @@ The native dashboard binds to loopback. Compose explicitly sets
 10000 and dashboard 10002 only on host loopback. `ROS1/docker/check_runtime.sh`
 validates dependencies, the PPO model and configuration without starting a mission.
 
-- [README](../README.md): supported setup, launch, operating limits and checks.
-- [PLAN](PLAN.md): shared dynamic speed and emergency avoidance; [PLAN_A](PLAN_A.md): recovery work and gates.
+- [README](../README.md): setup and interactive flight commands.
+- [PLAN](PLAN.md): completed dynamic speed benchmark; [PLAN_A](PLAN_A.md): recovery work and gates.
 - `ROS1/tests/`, `Unity/Assets/Editor/` and `Training/ppo_avoidance/`: protocol,
   mapping, planner, physical verification and training checks.
 - [Published i9 evidence](../artifacts/ppo/i9-control-0-20261223/README.md):
