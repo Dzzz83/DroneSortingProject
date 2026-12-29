@@ -1,44 +1,46 @@
-# Handoff — exp/PPO
+# PPO experiment on the second laptop
 
-## Current state
+Continue on `exp/PPO`. Start with [PLAN_A](PLAN_A.md) sections 1–2.
+The first deliverable is a reproducible baseline comparison and a recommendation
+on which policy or failure to investigate next. The warehouse recovery work
+in PLAN.md is separate.
 
-Stay on `exp/PPO` at `5b8f729`. The working tree contains the shared movement
-repairs and the [Transformer stationary turn fix](DEBUG.md#transformer-stationary-turn--2026-12-27).
-The planner now retains only the sign of moving steering for stationary
-turns. The mirrored regression in `ROS1/tests/test_transformer.py` reproduced
-both invalid lookups before the fix. The 193 focused tests and Pyright passed.
+## Next action
 
-The seven-flight batch in `ROS1/build/recovery-20261227/` recorded six
-arrivals and one planner error in `transformer-constant-pair2`. The separate
-post-fix rerun in `ROS1/build/steering-20261227/` finished on 2026-12-27
-at 22:03 UTC+7. No flight is pending. Keep the two results separate.
+At preparation, `exp/PPO` was at `ff9cdff`, 12 commits behind `milestone3`
+at `bf20779`, with no unique commits. These two documents were edited locally.
+A fresh clone alone may contain the previous handoff.
 
-The rerun reached the goal with the load attached, stopped and queue empty.
-No contact, load gap, starvation or planner error was recorded. Travel
-took 117.02 simulation seconds over 169.78 m, including 32.05 s stationary.
-ROS logged a disconnect error after arrival. Planning calls 316 and 318
-continued turning and 320 selected a move. The trace does not establish
-whether the original half-steering input recurred.
+1. Open a checkout of `exp/PPO` on the second laptop. If these documents
+   are missing or stale, compare the transferred copies with the checkout
+   and preserve any newer changes. Run `python3 scripts/check_handoff.py`.
+2. Run `git status -sb`, `git fetch origin` and
+   `git log --left-right --oneline HEAD...origin/milestone3`. Review the
+   movement, scene and policy differences. Use `bf20779` as the comparison
+   reference. Stay on `exp/PPO` and leave both histories intact. Record
+   which revision supplied each result. The current checkout predates
+   the dynamic speed benchmark.
+3. Follow [README setup](../README.md#setup-and-commands) for dependencies,
+   using `exp/PPO` for branch examples. Rebuild ROS for this laptop and
+   confirm Unity 6000.6.0f1, Git LFS assets and the tracked
+   `ROS1/package/models/ppo_traffic.onnx` are available.
+4. Review [PR #24](https://github.com/Dzzz83/DroneSortingProject/pull/24)
+   against `bf20779` to isolate its PPO changes. Verify access to candidate
+   models and matching evaluator code before scheduling comparisons.
+   Round 10 has no confirmed live result.
 
-## Continuation
+## Evidence and limits
 
-The requested bug fix and isolated rerun are complete. Await the user's
-next task. No duplicate launch is needed. For further recovery work, use
-[PLAN](PLAN.md) and [ARCHITECTURE](ARCHITECTURE.md). The Wait crossing
-arrived without the previous repeated unsafe-queue stops in the seven-flight
-batch. Detailed clearance and restart timing remain separate review items.
-Preserve intentional Wait and the [movement contract](../README.md#shared-movement).
+The source laptop has these ignored directories under `ROS1/build/`.
 
-For Noetic checks use the local `drone-sensing-types` Docker image. Mount
-current ROS1/package, ROS1/tests, ROS1/tools and ROS1/scripts read-only under
-/repo/ROS1/ and pyrightconfig.json at /repo/pyrightconfig.json. Keep the
-image's checker and virtual environment.
+- `dynamic-speed-20261227-2244/batch/` contains original approaches.
+- `refill-verify-01/` contains revised approaches.
+- `ppo-clear-doorway-20261228-v2/diagnosis/` contains replay comparisons.
 
-## Preserve
+Transfer relevant traces separately for exact replay. Without them, use
+the [entrance analysis](https://github.com/Dzzz83/DroneSortingProject/blob/bf207798f3975ed7d649bdbb2d2d898a7d7c067b/docs/DEBUG.md#ppo-entrance-miss) at milestone3 and
+label new trials separately. Keep local runs, frozen models, experimental
+Unity copies and detached worktrees intact.
 
-Keep uncommitted changes, including untracked
-`ROS1/package/python/drone_sorting/control/movement_safety.py` and
-`ROS1/tests/test_movement_safety.py`. Preserve ignored flight evidence,
-isolated Unity fixtures, frozen sources and models, and documentation
-stash `a945a7f`. Keep [PLAN_A](PLAN_A.md) stages 3–6 paused. Training,
-deployment and holdout evaluation remain outside scope.
+Keep training, deployment, holdout evaluation and PR integration paused.
+Do not run two Unity sessions against one ROS endpoint.
