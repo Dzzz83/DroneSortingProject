@@ -65,6 +65,17 @@ class BenchmarkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run(args)
 
+    def test_concurrent_editor_is_incomplete_even_if_the_drone_arrives(self):
+        slot = schedule(self.experiment, ['astar'], [2.], 1)[0]
+        trial = self.folder / slot['name']
+        trial.mkdir(parents=True)
+        plan = dict(version=1, experiment_id=str(self.experiment), source='synthetic',
+                    conditions=dict(host='test'), slots=[slot])
+        (self.folder / 'manifest.json').write_text(json.dumps(plan))
+        (trial / 'results.json').write_text(json.dumps(dict(other_editors=[123], accepted=True)))
+        row = report(self.folder)['attempts'][0]
+        self.assertEqual((row['status'], row['reason']), ('incomplete', 'concurrent_unity_editor'))
+
     def test_timeout_crash_missing_evidence_and_unstarted_slot(self):
         slots = schedule(self.experiment, ['astar'], [.6], 4)
         self.folder.mkdir()

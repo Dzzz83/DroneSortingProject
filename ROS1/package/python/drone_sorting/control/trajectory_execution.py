@@ -40,6 +40,8 @@ class TrajectoryExecution:
     STOP_RETRY_INTERVAL = 0.25
     TRANSPORT_ALLOWANCE = 0.05
     CHAIN_ALLOWANCE = 0.08
+    CONTROL_CYCLE = .020  # 50 Hz
+    GAP_MEMORY = .5
     MAX_LEAD = 0.24
     MAX_PIECES = 8
     # Short ramps can wait for receipt and another rendered frame before they
@@ -55,6 +57,8 @@ class TrajectoryExecution:
         self.direction = None
         self.dynamic = False
         self.response_s = 0.0
+        self.recent_gap = 0.
+        self.gap_until = 0.
         self.confirmed_time = 0.0
         self.status = None
         self.status_received_time = None
@@ -104,6 +108,15 @@ class TrajectoryExecution:
         except (ValueError, KeyError, TypeError, OverflowError):
             return
         if status["reset_sequence"] == self.stream.reset_sequence:
+            # A fast STOP acknowledgement can hide a preceding frame stall.
+            # Remember it across restarts, but only for a bounded interval.
+            if self.status and self.dynamic:
+                gap = (status['stamp_ms'] - self.status['stamp_ms']) / 1000.
+                if gap + self.CONTROL_CYCLE > self.CHAIN_ALLOWANCE:
+                    if now >= self.gap_until:
+                        self.recent_gap = 0.
+                    self.recent_gap = max(self.recent_gap, gap)
+                    self.gap_until = now + self.GAP_MEMORY
             previous = self.status["sequence"] if self.status else 0
             for piece in self.steering_queue:
                 if previous < piece.sequence <= status["sequence"]:
@@ -194,7 +207,17 @@ class TrajectoryExecution:
         # Reserve one 50 Hz controller cycle for STOP. Allow the current
         # refill burst to connect a short corner before applying this guard.
         elapsed = now - reference
-        return elapsed >= remaining or (elapsed >= .020 and elapsed + .020 >= remaining)
+        reserve = self.CONTROL_CYCLE
+        if self.dynamic:
+            # Never extrapolate motion from stale feedback. Leave enough time to
+            # send STOP before the last known piece drains or the head expires.
+            if now - self.status['stamp_ms'] / 1000. >= self.CHAIN_ALLOWANCE - reserve:
+                return True
+            if now + reserve >= self.steering_queue[0].deadline:
+                return True
+            if now < self.gap_until:
+                reserve += self.CONTROL_CYCLE
+        return elapsed >= remaining or (elapsed >= self.CONTROL_CYCLE and elapsed + reserve >= remaining)
 
     def refill_duration(self, now, physical, shared):
         """Fit partial refills into the TTL, retaining the final wire-time check."""
@@ -238,6 +261,12 @@ class TrajectoryExecution:
             # A delayed STOP acknowledgement must not permanently exhaust the
             # 200 ms TTL. Fresh stationary reports allow the estimate to recover.
             response = max(0., response - (self.status_received_time - self.confirmed_time))
+        if now < self.gap_until:
+            # Keep 80 ms available for motion when reserving for previous gaps.
+            # Current feedback age and measured response can still veto a refill.
+            gap_allowance = min(self.recent_gap + self.CONTROL_CYCLE,
+                                self.stream.MAX_TTL - self.CHAIN_ALLOWANCE)
+            response = max(response, gap_allowance)
         return max(self.CHAIN_ALLOWANCE, response, feedback_age)
 
     def available_lead(self, physical, command):

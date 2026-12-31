@@ -16,6 +16,22 @@ import uuid
 
 from history_queue import enqueue
 
+
+def sample_host(editor_pid):
+    """Linux counters are cumulative. Sample off the simulation thread."""
+    cpu = Path('/proc/stat').read_text().splitlines()[0].split()[1:9]
+    others = []
+    for exe in Path('/proc').glob('[0-9]*/exe'):
+        try:
+            if int(exe.parent.name) != editor_pid and Path(os.readlink(exe)).name == 'Unity':
+                args = (exe.parent / 'cmdline').read_bytes().split(b'\0')
+                if not any(arg.startswith(b'AssetImportWorker') for arg in args):
+                    others.append(int(exe.parent.name))
+        except OSError:
+            continue  # Processes may exit while /proc is being sampled.
+    return dict(stamp=time.time(), cpu_ticks=list(map(int, cpu)), other_editors=others)
+
+
 root = Path.cwd()
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('algorithm', choices=('astar', 'heuristic', 'dstar_lite', 'ppo', 'transformer'))
@@ -92,7 +108,7 @@ hashes = {os.path.relpath(path, root): hashlib.sha256(path.read_bytes()).hexdige
     # The history schema stores a single digest. Hash the two networks in inference order.
     model_sha256=hashlib.sha256(b''.join(path.read_bytes() for path in models)).hexdigest(),
     dirty=bool(subprocess.check_output(['git', 'status', '--porcelain'])),
-    observer_report=True, ppo_approach_wait=args.ppo_approach_wait,
+    observer_report=True, rejection_report=True, ppo_approach_wait=args.ppo_approach_wait,
     head=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
     tuning=(root / 'ROS1/package/config/navigation.yaml').read_text(), unity='6000.6.0f1'), indent=2))
 ros_pid = output / 'roslaunch.pid'
@@ -156,7 +172,15 @@ with (output / 'ros.log').open('w') as roslog:
         (output / 'unity.pid').write_text(str(editor.pid))
         print('STARTED ' + str(output), flush=True)
         deadline = time.monotonic() + args.timeout
+        next_sample = time.monotonic()
+        competing_editors = set()
         while editor.poll() is None:
+            if time.monotonic() >= next_sample:
+                sample = sample_host(editor.pid)
+                competing_editors.update(sample['other_editors'])
+                with (output / 'host.jsonl').open('a') as host:
+                    host.write(json.dumps(sample) + '\n')
+                next_sample = time.monotonic() + 1.
             if time.monotonic() >= deadline:
                 result['timeout'] = True
                 raise TimeoutError('Editor deadline exceeded')
@@ -164,6 +188,7 @@ with (output / 'ros.log').open('w') as roslog:
                 raise RuntimeError('ROS or observer exited during trial')
             time.sleep(.25)
         result['unity_exit'] = editor.returncode
+        result['other_editors'] = sorted(competing_editors)
         stop_container_process(observer, observer_pid)
         stop_container_process(ros, ros_pid)
         analysis = subprocess.run([sys.executable, str(root / 'ROS1/tools/verify_warehouse.py'),

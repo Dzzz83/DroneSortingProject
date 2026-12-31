@@ -75,6 +75,48 @@ class SpeedTrialAnalysisTests(unittest.TestCase):
                 (folder / 'physical.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in trace))
                 self.assertEqual(analyze_speed_trial(folder)['accepted'], accepted)
 
+    def test_same_frame_stop_cannot_hide_rejection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            config = dict(speed=2., motion_profile='dynamic', rejection_report=True)
+            (folder / 'configuration.json').write_text(json.dumps(config))
+            (folder / 'result.txt').write_text('ARRIVED')
+            start, end = dict(x=34., y=119.48, z=2.8), dict(x=34., y=119.5, z=2.8)
+            rows = [
+                dict(kind='navigation', data=dict(position=list(start.values()), state='NAVIGATING',
+                     speed_ceiling=2., motion_profile='dynamic', reason='MOVING', planning_metrics={})),
+                dict(kind='command', data=dict(sequence=3302, stop=True)),
+                dict(kind='command', data=dict(sequence=3303, dynamic=True, speed=2., start=start, end=end)),
+                dict(kind='command', data=dict(sequence=3304, stop=True)),
+            ]
+            (folder / 'observations.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in rows))
+            event = dict(session='run', reset_sequence=0, sequence=3303, reason='invalid_shared_motion',
+                         issued_ms=0, expires_ms=200, received_ms=185, rejected_ms=185, queued_seconds=.106, queued_segments=6)
+            report = folder / 'rejections.jsonl'
+            for failed in (False, True):
+                samples = []
+                for stamp in (0., .01, 2.1):
+                    status = dict(session='run', reset_sequence=0, stopped=bool(stamp),
+                                  queued_segments=int(not stamp), stop_reason='requested_stop' if stamp else '',
+                                  simulation_time=stamp, actual_speed=0 if stamp else 2.,
+                                  applied_distance=.02 if stamp else 0., starvation_count=0,
+                                  rejection_count=int(failed and bool(stamp)),
+                                  first_rejected_sequence=3303 if failed and stamp else 0,
+                                  first_rejection_reason=event['reason'] if failed and stamp else '')
+                    samples.append(dict(stamp=stamp, attached=True, contact=False, position=end if stamp else start,
+                                        trajectory=json.dumps(status)))
+                (folder / 'physical.jsonl').write_text(''.join(json.dumps(row) + '\n' for row in samples))
+                if not failed:
+                    self.assertIn('incomplete_rejection_history', analyze_speed_trial(folder)['profile_violations'])
+                report.write_text(json.dumps(event) if failed else '')
+                result = analyze_speed_trial(folder)
+                self.assertEqual(result['accepted'], not failed)
+                self.assertEqual(result['rejection_count'], int(failed))
+                self.assertEqual(result['executor_rejections'], [event['reason']] if failed else [])
+            for bad in ('', '{', json.dumps(dict(event, session='wrong')), json.dumps(event) * 2):
+                report.write_text(bad)
+                self.assertIn('incomplete_rejection_history', analyze_speed_trial(folder)['profile_violations'])
+
     def test_arrival_with_continuous_bounded_profile_is_accepted(self):
         self.assertTrue(self.analyze()['accepted'])
 

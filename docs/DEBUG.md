@@ -5,20 +5,25 @@ unless otherwise specified. A fresh clone will lack these records.
 
 ## Benchmark motion failures
 
-Three [scored flights](PLAN.md) reached the goal but failed motion checks.
-Under `customer-dynamic-01/batch/`, compare each trial's `speed-summary.json`
-with its recorded commands and physical feedback before attributing a failure
-to a planner. The causes remain unconfirmed.
+The [baseline](PLAN.md#original-four-planner-benchmark) had three physical
+arrivals with strict motion failures. In the original workspace, compare
+`customer-dynamic-01/report/work/audit.json` with each session's
+`observations.jsonl` and `physical.jsonl`. Heuristic 1 had ten late moves,
+three expirations and two drains. D* Lite 2 exposed the final invalid chain
+after the preceding time rejection in replay. A* 3 expired queue head 4557.
+Only these flights had trajectory simulation gaps over 80 ms. This does
+not identify what stalled the original host.
 
-- `2.0mps-001-heuristic-dynamic` recorded `invalid_shared_motion`,
-  `segment_expired` and queue starvation.
-- `2.0mps-002-dstar_lite-dynamic` recorded `invalid_chain`.
-- `2.0mps-003-astar-dynamic` recorded `segment_expired`.
+Under `timing-probe-WlF2Af/after/timing.txt`, a deliberate main-thread
+pause held command 3303 for 184 ms after socket read. Frame 2565 rejected it
+then processed STOP 3304. The old sampled recorder saw only STOP. The
+earlier 37 passes cannot exclude hidden rejections. Do not rescore them.
 
-A separate recording issue affected the excluded D* Lite trial 1.
-Two Unity sessions shared the ROS endpoint. The verifier rejected the
-mismatched session, leaving an empty `speed-summary.json`. Reading that
-file stopped `run_benchmark.py` with a JSON decode error.
+On new runs compare rejection timestamps, queue duration and feedback gaps
+against host counters and frame samples. Investigate the first rejection
+before attributing a downstream chain error to a planner. A simultaneous
+report capture overlapped Heuristic 1 only. Keep CPU contention, collection
+pauses and recorder overhead as hypotheses pending matched measurements.
 
 ## PPO entrance miss
 

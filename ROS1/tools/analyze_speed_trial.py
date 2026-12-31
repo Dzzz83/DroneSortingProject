@@ -8,7 +8,42 @@ from pathlib import Path
 from verify_warehouse import analyze
 
 
-def analyze_shared(folder, result, observations, requested, profile):
+def rejection_history(folder, trace):
+    """Cross-check per-event evidence against Unity's cumulative counters."""
+    with (folder / 'rejections.jsonl').open() as stream:
+        events = [json.loads(line) for line in stream]
+    count = 0
+    identity = trace[0]['session'], trace[0]['reset_sequence']
+    for event in events:
+        if (event['session'], event['reset_sequence']) != identity:
+            raise ValueError('rejection from a different session')
+        if not isinstance(event['reason'], str) or not event['reason']:
+            raise ValueError('missing rejection reason')
+        if type(event['sequence']) is not int or event['sequence'] < 0:
+            raise ValueError('invalid command identity')
+        if any(type(event[field]) is not int for field in ('issued_ms', 'received_ms', 'rejected_ms',
+                                                               'expires_ms', 'queued_segments')):
+            raise ValueError('missing rejection timing')
+        if (event['rejected_ms'] < event['received_ms'] or not math.isfinite(event['queued_seconds'])
+                or event['queued_seconds'] < 0 or event['queued_segments'] < 0):
+            raise ValueError('invalid rejection timing')
+    for sample in trace:
+        current = sample['rejection_count']
+        if type(current) is not int or not count <= current <= len(events):
+            raise ValueError('missing or decreasing rejection count')
+        if (sample['session'], sample['reset_sequence']) != identity:
+            raise ValueError('trial reset or session change')
+        first = sample['first_rejected_sequence'], sample['first_rejection_reason']
+        expected = (events[0]['sequence'], events[0]['reason']) if current else (0, '')
+        if first != expected:
+            raise ValueError('inconsistent first rejection')
+        count = current
+    if count != len(events):
+        raise ValueError('unexpected rejection records')
+    return events
+
+
+def analyze_shared(folder, result, observations, requested, profile, require_report=False):
     """Compare commands with independently recorded movement in Unity seconds."""
     commands = [row['data'] for row in observations if row['kind'] == 'command']
     navigation = [row['data'] for row in observations if row['kind'] == 'navigation']
@@ -67,6 +102,18 @@ def analyze_shared(folder, result, observations, requested, profile):
         violations.add('measured_speed_mismatch')
     expected = {'', 'initial', 'requested_stop', 'chain_complete', 'command_starvation'}
     rejected = {sample['stop_reason'] for sample in trace} - expected
+    if require_report or any('rejection_count' in sample for sample in trace):
+        gaps_ms = [b['stamp_ms'] - a['stamp_ms'] for a, b in zip(trace, trace[1:])
+                   if 'stamp_ms' in a and 'stamp_ms' in b]
+        if gaps_ms:
+            result.update(max_feedback_gap_ms=max(gaps_ms), gaps_over_80ms=sum(g > 80 for g in gaps_ms))
+        try:
+            events = rejection_history(folder, trace)
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            violations.add('incomplete_rejection_history')
+        else:
+            rejected.update(event['reason'] for event in events)
+            result.update(rejection_count=len(events), first_rejection=events[0] if events else None)
     starvation = max(sample['starvation_count'] for sample in trace)
     # Queue backpressure can occur during full-speed flight. Count status
     # samples separately from actual executor stops and synchronous plan time.
@@ -104,7 +151,8 @@ def analyze_speed_trial(folder):
                         if row['kind'] == 'navigation'), None)
         profile = settings.get('motion_profile', profile)
         if profile in ('constant', 'dynamic'):
-            return analyze_shared(folder, result, observations, settings['speed'], profile)
+            return analyze_shared(folder, result, observations, settings['speed'], profile,
+                                  require_report=settings.get('rejection_report', False))
     statuses = [row['data'] for row in observations if row['kind'] == 'trajectory']
     commands = [row['data'] for row in observations if row['kind'] == 'command']
     profiles = [packet for packet in commands if packet.get('profile') == 'linear_speed_v1']
