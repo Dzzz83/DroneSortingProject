@@ -74,6 +74,8 @@ def attempt(folder, plan, slot):
         if not (trial / 'results.json').exists():
             return dict(row, reason='interrupted_or_missing_results')
         result = read(trial / 'results.json')
+        if result.get('other_editors'):
+            return dict(row, reason='concurrent_unity_editor')
         if result.get('timeout'):
             return dict(row, status='timeout', reason='editor_timeout')
         if result.get('error'):
@@ -91,6 +93,9 @@ def attempt(folder, plan, slot):
             return dict(row, status=record['outcome'], reason=record['failure_reason'])
         row['metrics'] = measurements(record)
         speed = read(trial / 'speed-summary.json')
+        incomplete = 'incomplete_rejection_history' in speed['profile_violations']
+        if config.get('rejection_report') and (incomplete or 'rejection_count' not in speed):
+            return dict(row, reason='incomplete_rejection_history')
         if not result['physical_accepted'] or not speed['accepted'] or not result['accepted']:
             reasons = speed['profile_violations'] + speed['executor_rejections']
             if speed['starvation_count']:

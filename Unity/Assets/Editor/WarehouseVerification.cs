@@ -13,6 +13,17 @@ public static class WarehouseVerification
     const string Pending="WarehouseVerification.Pending";
     const double QuietSeconds=10;
     static double next, arrivedSince, quietSince;
+    static DroneCommandSubscriber observedCommands;
+    static readonly System.Collections.Generic.List<DroneCommandSubscriber.Rejection> rejections = new();
+
+    static void ObserveRejections(DroneCommandSubscriber commands)
+    {
+        if (observedCommands == commands) return;
+        if (observedCommands != null) observedCommands.Rejected -= rejections.Add;
+        observedCommands = commands;
+        commands.Rejected += rejections.Add;
+    }
+
     static WarehouseVerification()
     {
         EditorApplication.update += Tick;
@@ -134,6 +145,7 @@ public static class WarehouseVerification
 
     static void BeginRun(bool smoke)
     {
+        rejections.Clear();
         SessionState.SetBool("WarehouseVerification.Smoke",smoke);
         ValidateScene();
         if(smoke) EditorApplication.ExecuteMenuItem("Window/General/Game");
@@ -153,13 +165,20 @@ public static class WarehouseVerification
     class Sample
     {
         public double stamp;
+        public int frame, gc_collections;
+        public float frame_seconds;
         public Vector3 position;
         public bool attached,contact;
         public string trajectory;
     }
 
     [Serializable]
-    class Status { public bool stopped; public int queued_segments; }
+    class Status
+    {
+        public bool stopped;
+        public int queued_segments, rejection_count, first_rejected_sequence;
+        public string first_rejection_reason;
+    }
 
     static void Tick()
     {
@@ -176,12 +195,15 @@ public static class WarehouseVerification
         QualitySettings.vSyncCount=0;
         Application.targetFrameRate=60;
         var commands=course.GetComponent<DroneCommandSubscriber>();
+        ObserveRejections(commands);
+        var trajectory = commands.TrajectoryStatusJson(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         var position=DroneRosFrames.ToRosWorld(course.drone.transform.position);
         File.AppendAllText(Path.Combine(Output,"physical.jsonl"),JsonUtility.ToJson(new Sample {
             stamp=DroneTelemetryPublisher.UtcSeconds(),position=position,
+            frame=Time.frameCount, frame_seconds=Time.unscaledDeltaTime, gc_collections=GC.CollectionCount(0),
             attached=course.drone.HasPackage,contact=course.CollisionObserved,
-            trajectory=commands.TrajectoryStatusJson(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) })+"\n");
-        var status=JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            trajectory=trajectory })+"\n");
+        var status=JsonUtility.FromJson<Status>(trajectory);
         if (SessionState.GetBool("WarehouseVerification.Motion", false))
         {
             if (!course.drone.HasPackage &&
@@ -191,6 +213,7 @@ public static class WarehouseVerification
             try
             {
                 if (!course.drone.HasPackage) throw new InvalidOperationException("Missing loaded fixture");
+                CheckRejectionHistory(course, commands);
                 CheckProtocol(course, commands);
                 CheckConstantMotion(course, commands);
                 Debug.Log("WAREHOUSE_CONSTANT_MOTION_VALIDATED");
@@ -241,6 +264,8 @@ public static class WarehouseVerification
         if(course.CollisionObserved || arrived || timeout)
         {
             string result=course.CollisionObserved ? "CONTACT: "+course.ContactName : arrived ? "ARRIVED" : "TIMEOUT";
+            File.WriteAllLines(Path.Combine(Output, "rejections.jsonl"),
+                rejections.ConvertAll(failure => JsonUtility.ToJson(failure)));
             File.WriteAllText(Path.Combine(Output,"result.txt"),result);
             SessionState.SetBool(Running,false);
             EditorApplication.isPlaying=false;
@@ -425,6 +450,48 @@ public static class WarehouseVerification
         Debug.Log("WAREHOUSE_SPEED_PROFILE_VALIDATED: ramp, endpoint, sweep, STOP, expiry");
     }
 
+    // Model the burst delivered in a single Update after a slow frame.
+    static void CheckRejectionHistory(WarehouseCourse course, DroneCommandSubscriber commands)
+    {
+        const long issued = 10000;
+        var origin = DroneRosFrames.ToRosWorld(course.drone.transform.position);
+        foreach (int delay in new[] { 35, 80, 95, 155, 200 })
+        {
+            commands.ResetForTrial();
+            int priorEvents = rejections.Count;
+            long now = issued + delay;
+            var packet = new ProbeCommand {
+                session = course.UnitySessionId, reset_sequence = course.ResetSequence,
+                sequence = 186, stop = true, dynamic = true, steering = true,
+                speed = 2, issued_ms = issued, expires_ms = issued + 200, end = origin
+            };
+            void Send() => commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet), now);
+            Send();
+            packet.stop = false;
+            for (int piece = 0; piece < 3; piece++)
+            {
+                packet.sequence++;
+                packet.restart = piece == 0;
+                packet.start = packet.end;
+                packet.end += Vector3.right * .08f;
+                Send();
+            }
+            Send(); // Duplicate delivery must not count twice.
+            packet.stop = true;
+            packet.sequence++;
+            Send();
+            var status = JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now));
+            int expected = delay <= 80 ? 0 : delay == 95 ? 1 : delay == 155 ? 2 : 3;
+            if (rejections.Count - priorEvents != expected ||
+                !status.stopped || status.queued_segments != 0 || status.rejection_count != expected ||
+                (expected > 0 && status.first_rejected_sequence != 190 - expected) ||
+                (expected > 0 && status.first_rejection_reason !=
+                    (delay == 200 ? "invalid_segment" : "invalid_shared_motion")))
+                throw new InvalidOperationException($"Incorrect rejection history at {delay} ms.");
+        }
+        commands.ResetForTrial();
+    }
+
     static void CheckProtocol(WarehouseCourse course,DroneCommandSubscriber commands)
     {
         long now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -447,6 +514,10 @@ public static class WarehouseVerification
             throw new InvalidOperationException("Diagonal motion was admitted.");
         packet.sequence=4;packet.stop=true;
         commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
+        var afterStop = JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now));
+        if (afterStop.rejection_count != 1 || afterStop.first_rejected_sequence != 3 ||
+            afterStop.first_rejection_reason != "invalid_chain")
+            throw new InvalidOperationException("STOP hid the preceding rejected command.");
         packet.sequence=5;packet.stop=false;packet.end=start+new Vector3(0,.01f,0);
         commands.ApplyApprovedTrajectory(JsonUtility.ToJson(packet),now);
         if(JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now)).queued_segments!=1)
@@ -455,6 +526,9 @@ public static class WarehouseVerification
         if(course.drone.transform.position!=DroneRosFrames.FromRos(start) ||
             !JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now+201)).stopped)
             throw new InvalidOperationException("Expired segment moved the drone.");
+        var expired = JsonUtility.FromJson<Status>(commands.TrajectoryStatusJson(now+201));
+        if (expired.rejection_count != 2 || expired.first_rejected_sequence != 3)
+            throw new InvalidOperationException("Expiry lost the first rejection.");
         CheckSteering(course,commands,now+201);
         commands.ResetForTrial();
     }

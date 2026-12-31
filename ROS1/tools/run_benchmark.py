@@ -45,7 +45,7 @@ def conditions(project):
                             (Path('ROS1/package/config'), '*.yaml')]:
         paths.extend(folder.rglob(pattern))
     for name in ('run_speed_trial', 'observe_speed_trial', 'analyze_speed_trial',
-                 'verify_warehouse', 'analyze_run', 'analyze_planning_trial', 'run_benchmark'):
+                 'verify_warehouse', 'analyze_run', 'analyze_planning_trial', 'analyze_benchmark', 'run_benchmark'):
         paths.append(Path(f'ROS1/tools/{name}.py'))
     transformer = [Path('ROS1/package/models/ppo_history_' + part + '.onnx')
                    for part in ('step', 'head')]
@@ -118,12 +118,16 @@ def run(args):
             if not (trial / 'results.json').exists():
                 raise RuntimeError('Unconfirmed cleanup. Inspect trial before resuming.')
             result = json.loads((trial / 'results.json').read_text())
+            if result.get('other_editors'):
+                raise RuntimeError(f'Concurrent Unity Editor detected. Review {trial} before resuming.')
             if result.get('timeout'):
                 continue
             if result.get('error') or not (trial / 'run-record.json').exists():
                 raise RuntimeError(f'Inspect runner and recorder logs in {trial}')
             issues = json.loads((trial / 'observer-issues.json').read_text())
             summary = json.loads((trial / 'speed-summary.json').read_text())
+            if 'incomplete_rejection_history' in summary.get('profile_violations', []):
+                raise RuntimeError(f'Incomplete rejection history in {trial}')
             if issues or summary.get('observed_profile') != slot['motion_profile']:
                 raise RuntimeError(f'Observer or profile mismatch in {trial}')
     print('Matrix finished', experiment)

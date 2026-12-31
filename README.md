@@ -10,7 +10,7 @@ Fly a drone carrying a package between two warehouses in Unity using ROS.
 **First checkout**
 
 ```sh
-git clone --branch feat/dynamic_speed https://github.com/Dzzz83/DroneSortingProject.git
+git clone --branch milestone3 https://github.com/Dzzz83/DroneSortingProject.git
 cd DroneSortingProject
 ```
 
@@ -18,8 +18,8 @@ cd DroneSortingProject
 
 ```sh
 git fetch origin
-git switch feat/dynamic_speed
-git pull --ff-only origin feat/dynamic_speed
+git switch milestone3
+git pull --ff-only origin milestone3
 ```
 
 After cloning or pulling, rebuild the ROS image for your platform.
@@ -83,3 +83,26 @@ Set these in the Editor's environment before launch. Use `ideal` for unobstructe
 <a id="paired-speed-benchmark"></a>
 
 [Architecture](docs/ARCHITECTURE.md) · [Benchmark runner](ROS1/tools/run_benchmark.py)
+
+## Benchmark checks
+
+Use a dedicated Linux checkout with the Noetic workspace and Editor prepared
+for [the trial runner](ROS1/tools/run_speed_trial.py). Close other Editors.
+The benchmark runs one coupled session at a time. From the repository root
+preview the schedule before starting a fresh output directory.
+
+```sh
+python3 ROS1/tools/run_benchmark.py ROS1/build/timing-run --project Unity --algorithms astar dstar_lite heuristic ppo --profiles dynamic --speeds 2 --repetitions 10 --dry-run
+```
+
+Remove `--dry-run` to launch. After interruption inspect reserved attempts
+before using `--resume` with identical settings. Existing attempts are skipped.
+After the runner exits, use `python3 ROS1/tools/analyze_benchmark.py ROS1/build/timing-run`.
+
+Check `physical.jsonl` for applied motion, frame intervals and collection
+counts. `host.jsonl` samples Linux CPU ticks and competing Editor PIDs.
+`rejections.jsonl` contains one row per executor rejection, even if STOP
+arrives in the same frame. Times are UTC milliseconds. `received_ms` is
+Unity callback dispatch. Socket arrival can occur earlier. A clean run has an empty file.
+Missing or inconsistent new evidence and competing Editors require review.
+Older trials lack the event history and cannot exclude hidden rejections.

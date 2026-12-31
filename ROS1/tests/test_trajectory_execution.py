@@ -216,6 +216,39 @@ class TrajectoryExecutionTests(unittest.TestCase):
         self.report(1, 100.55)
         self.assertAlmostEqual(execution.response_time(100.55), .08)
 
+    def test_dynamic_stall_reduces_refill_after_confirmed_stop_then_recovers(self):
+        execution = self.execution
+        execution.dynamic = True
+        self.report(0)
+        self.report(0, 100.095)
+        self.assertAlmostEqual(execution.response_time(100.095), .115)
+        self.report(0, 100.25)
+        self.assertAlmostEqual(execution.response_time(100.25), .12)
+        execution.request_stop(1, 100.25, force=True)
+        self.report(1, 100.26)
+        self.assertIsNotNone(execution.check_readiness(1, 100.26).confirmed_stop_position)
+        self.assertAlmostEqual(execution.refill_duration(100.26, (.03, 0., 3.), True), .08)
+        for i in range(1, 31):
+            self.report(1, 100.26 + i * .02)
+        self.assertAlmostEqual(execution.response_time(100.86), .08)
+
+    def test_dynamic_queue_stops_before_stale_feedback_or_head_expiry(self):
+        for age, deadline in ((.065, .2), (.01, .025)):
+            with self.subTest(age=age):
+                execution = self.execution
+                execution.reset(1)
+                execution.stream.sequence = 2
+                execution.stream.in_motion = True
+                execution.needs_confirmed_stop = False
+                execution.dynamic = True
+                execution.steering_queue = [QueuedPiece(2, (.27, 0., 3.), 100 + deadline, 2., 100.)]
+                self.report(2, stopped=False, queued_segments=1)
+                stop = execution.check_readiness(1, 100 + age)
+                self.assertTrue(json.loads(stop.stop_message)['stop'])
+                self.assertFalse(execution.check_readiness(1, 100.1).is_ready)
+                self.report(3, 100.12)
+                self.assertIsNotNone(execution.check_readiness(1, 100.12).confirmed_stop_position)
+
     def test_invalid_speed_is_rejected_before_execution_time_division(self):
         for speed in (0, -1, float('nan'), float('inf')):
             with self.subTest(speed=speed), self.assertRaises(ValueError):

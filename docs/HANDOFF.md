@@ -1,31 +1,35 @@
-# Warehouse navigation
+# Movement timing verification
 
-## Current state
+Work on `fix/movement-timing` from `milestone3` in the isolated
+`ROS1/build/movement-fix` worktree. The main checkout is on `exp/PPO`.
+Leave the PPO experiment, other worktrees and earlier evidence intact.
 
-The user will provide the next task. Stay on `feat/dynamic_speed`. The
-[dynamic speed benchmark](PLAN.md) is complete. No rerun, PPO refactor
-or training is assigned. The working tree has uncommitted documentation edits.
+## Next action
 
-Use the tracked `Unity/Assets/Scenes/TwoWarehouseDelivery.unity`. The user
-wants the original obstacle set with the worker and two forklifts first,
-then static cargo. Keep the Warehouse B entrance clear. The extra staggered
-container rows were removed. The [original PPO entrance detour](DEBUG.md#ppo-entrance-miss)
-remains unexplained.
+Inspect the existing user service `drone-timing-40` and its log
+`ROS1/build/timing-40.log` before launching anything. Paths here are
+relative to this worktree. The frozen [benchmark](PLAN.md) under
+`ROS1/build/timing-40/` schedules ten dynamic flights per planner.
+The launcher writes the report after the matrix finishes. Startup does
+not establish a passing result. Review all attempts, session identities,
+contact and attachment evidence, command rejections and queue starvation.
 
-Use the [README](../README.md) for setup and flight commands. The ROS
-image includes the dashboard map. After a layout change, export both maps
-with `Drone Delivery → Export Course Dashboard Map` in Unity and rebuild
-the image. Keep manual Unity Play mode off during coupled benchmarks.
-Two Unity sessions on the same ROS endpoint invalidate a trial.
+For a stopped run inspect the first incomplete attempt, runner exit,
+observer issues and source hashes. The runner skips reserved directories
+even after interruption. Never overwrite them. Preserve the frozen commit
+and project path for resume. Use the existing local launch script
+`ROS1/build/run-timing.sh --resume` only after resolving the interruption.
+Compare against the original laptop's `customer-dynamic-01` audit including
+both replacements. Keep results from diagnostic stress tests separate.
 
-## Preserve
+## Constraints
 
-The local benchmark and presentation files under
-`ROS1/build/customer-dynamic-01/` are ignored by Git. The customer deck is
-`report/output/09_WeeklyReport_29122026_Final.pptx`. The same folder holds
-the five-slide and benchmark-only versions. Use the final deck for results.
+This laptop uses the existing ros-noetic container through a local Podman
+adapter, an isolated catkin workspace and the verified Editor copy in
+`ROS1/build/Unity`. These ignored files do not transfer through Git.
+Keep other Unity Editors closed. Do not switch branches, change tracked
+inputs or train while the matrix is active.
 
-Keep the local flight records, frozen models, experimental
-`ROS1/build/yard-split-20261228/Unity` copy and detached
-`two-warehouse-ros-fixes` worktree. Keep [Move/Wait v2](PLAN_A.md)
-training stages 3–6 paused and holdouts sealed.
+See [DEBUG](DEBUG.md#benchmark-motion-failures) for the remaining limits
+on attributing host stalls. Record any unresolved failures and update
+the draft PR after validation. Keep deployment and merging pending review.

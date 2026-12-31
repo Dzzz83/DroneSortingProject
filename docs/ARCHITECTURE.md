@@ -70,7 +70,14 @@ sole motion controller → expiring trajectory → Unity execution and feedback.
   `shared_motion_v1` for variable speed and a separate emergency 3D chain.
   Normal steering stays horizontal. Preserve expiry, per-piece timing,
   bounded lead and matching empty-queue STOP before restarting from measured
-  pose or switching chain type. See [shared movement](../README.md#shared-movement).
+  pose or switching chain type. Dynamic refills reserve time for recent
+  feedback gaps within the existing 200 ms lifetime. A matching STOP may
+  replace the current status but cannot clear the first rejection or count.
+- Benchmark evidence follows the Unity session and reset. The Editor
+  [recorder](../Unity/Assets/Editor/WarehouseVerification.cs) saves individual
+  rejection events. The [analyzer](../ROS1/tools/analyze_speed_trial.py)
+  checks them against cumulative physical feedback. Only a trial reset clears
+  executor history. See [benchmark checks](../README.md#benchmark-checks).
 - Package/camera: `Packages/PackageHandling.cs`, `DeliveryPackage.cs`,
   `ROS/PackageActionBridge.cs` and ROS `perception/`. RGB, optical-axis metric
   depth, calibration and capture pose must match; invalid depth remains NaN.
@@ -109,7 +116,7 @@ The native dashboard binds to loopback. Compose explicitly sets
 validates dependencies, the PPO model and configuration without starting a mission.
 
 - [README](../README.md): setup and interactive flight commands.
-- [PLAN](PLAN.md): completed dynamic speed benchmark; [PLAN_A](PLAN_A.md): recovery work and gates.
+- [PLAN](PLAN.md): movement reliability verification; [PLAN_A](PLAN_A.md): recovery work and gates.
 - `ROS1/tests/`, `Unity/Assets/Editor/` and `Training/ppo_avoidance/`: protocol,
   mapping, planner, physical verification and training checks.
 - [Published i9 evidence](../artifacts/ppo/i9-control-0-20261223/README.md):

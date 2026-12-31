@@ -30,6 +30,20 @@ public class DroneCommandSubscriber : MonoBehaviour
     float lastEndSpeed;
     string chainProfile;
     int starvationCount;
+    int rejectionCount;
+    Rejection firstRejection;
+    // The Editor drains events independently of the latest STOP acknowledgement.
+    public event Action<Rejection> Rejected;
+
+    [Serializable]
+    public class Rejection
+    {
+        public string session, reason;
+        public int reset_sequence, sequence, queued_segments;
+        public long issued_ms, received_ms, rejected_ms, expires_ms;
+        public float queued_seconds;
+    }
+
     bool finalPieceQueued;
     float chainSpeed;
     bool dynamicChain;
@@ -48,7 +62,8 @@ public class DroneCommandSubscriber : MonoBehaviour
         public string supported_profile = "linear_speed_v1";
         public int queued_segments;
         public float remaining_distance, applied_distance, simulation_time, actual_speed;
-        public int starvation_count;
+        public int starvation_count, rejection_count, first_rejected_sequence;
+        public string first_rejection_reason;
     }
 
     [Serializable]
@@ -69,7 +84,8 @@ public class DroneCommandSubscriber : MonoBehaviour
         public Vector3 Start, End;
         public float Duration, Elapsed, StartSpeed, EndSpeed;
         public float Speed;
-        public long ExpiryMs, ReceivedMs;
+        public int Sequence;
+        public long IssuedMs, ExpiryMs, ReceivedMs;
         public bool Finish;
     }
 
@@ -108,13 +124,29 @@ public class DroneCommandSubscriber : MonoBehaviour
 
     void ReceiveApprovedTrajectory(StringMsg message) => ApplyApprovedTrajectory(message.data, NowMs());
 
+    void Reject(string reason, long now, ApprovedCommand packet = null, Segment segment = null)
+    {
+        var failure = new Rejection {
+            session = course.UnitySessionId, reset_sequence = course.ResetSequence,
+            sequence = segment?.Sequence ?? packet?.sequence ?? 0, reason = reason,
+            issued_ms = segment?.IssuedMs ?? packet?.issued_ms ?? 0,
+            expires_ms = segment?.ExpiryMs ?? packet?.expires_ms ?? 0,
+            received_ms = segment?.ReceivedMs ?? now, rejected_ms = now,
+            queued_segments = pending.Count, queued_seconds = RemainingSeconds()
+        };
+        rejectionCount++;
+        firstRejection ??= failure;
+        StopTrajectory(reason);
+        Rejected?.Invoke(failure);
+    }
+
     public void ApplyApprovedTrajectory(string json, long now)
     {
         if (course == null) course = GetComponent<WarehouseCourse>();
         if (!enabled || course == null) return; // Opt-in: only the two-warehouse course.
         ApprovedCommand packet;
         try { packet = JsonUtility.FromJson<ApprovedCommand>(json); }
-        catch (Exception) { StopTrajectory("malformed_packet"); return; }
+        catch (Exception) { Reject("malformed_packet", now); return; }
         if (packet == null || packet.reset_sequence != course.ResetSequence || packet.sequence <= lastSequence ||
             packet.session != course.UnitySessionId)
             return; // Never replay a pre-reset or out-of-order command.
@@ -136,7 +168,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             Vector3.Distance(start, end) < .000001f || Vector3.Distance(start, end) > .25001f ||
             course.CollisionObserved)
         {
-            StopTrajectory("invalid_segment");
+            Reject("invalid_segment", now, packet);
             return;
         }
         if ((packet.dynamic || packet.emergency) &&
@@ -144,7 +176,7 @@ public class DroneCommandSubscriber : MonoBehaviour
              packet.speed > 2f || RemainingSeconds() + Vector3.Distance(start, end) / packet.speed >
              (packet.expires_ms - now) / 1000f + .0001f))
         {
-            StopTrajectory("invalid_shared_motion");
+            Reject("invalid_shared_motion", now, packet);
             return;
         }
         int direction = packet.emergency ? EmergencyChain :
@@ -153,7 +185,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         if (finalPieceQueued || direction == 0 || !anchor.Equals(start) ||
             (packet.restart ? !explicitStop : direction != chainDirection))
         {
-            StopTrajectory("invalid_chain");
+            Reject("invalid_chain", now, packet);
             return;
         }
         chainDirection = direction;
@@ -165,7 +197,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             if (!requireRestart || pending.Count != 0 ||
                 Vector3.Distance(transform.position, start) > MatchTolerance)
             {
-                StopTrajectory("restart_anchor_mismatch");
+                Reject("restart_anchor_mismatch", now, packet);
                 return;
             }
             lastSequence = packet.sequence;
@@ -175,7 +207,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         else if (requireRestart || packet.sequence != previousSequence + 1 ||
                  Vector3.Distance(queuedEnd, start) > .0002f)
         {
-            StopTrajectory("sequence_or_connector_mismatch");
+            Reject("sequence_or_connector_mismatch", now, packet);
             return;
         }
 
@@ -183,12 +215,12 @@ public class DroneCommandSubscriber : MonoBehaviour
         if (pending.Count >= MaximumQueuedSegments || RemainingDistance() +
             Vector3.Distance(start, end) > MaximumQueuedDistance)
         {
-            StopTrajectory("queue_limit");
+            Reject("queue_limit", now, packet);
             return;
         }
         if (!packet.restart && (packet.profile != chainProfile || packet.dynamic != dynamicChain))
         {
-            StopTrajectory("profile_changed_without_stop");
+            Reject("profile_changed_without_stop", now, packet);
             return;
         }
         if (!string.IsNullOrEmpty(packet.profile))
@@ -205,13 +237,13 @@ public class DroneCommandSubscriber : MonoBehaviour
                 Mathf.Abs(packet.start_speed - (packet.restart ? 0f : lastEndSpeed)) > .0001f ||
                 slope < -1.501f || slope > 1.001f || Mathf.Abs(expected - distance) > .00002f)
             {
-                StopTrajectory("invalid_speed_profile");
+                Reject("invalid_speed_profile", now, packet);
                 return;
             }
         }
         else if (packet.speed > 2f || (!packet.restart && !packet.dynamic && packet.speed != chainSpeed))
         {
-            StopTrajectory("invalid_constant_speed");
+            Reject("invalid_constant_speed", now, packet);
             return;
         }
         dynamicChain = packet.dynamic;
@@ -221,6 +253,7 @@ public class DroneCommandSubscriber : MonoBehaviour
         lastEndSpeed = packet.end_speed;
         pending.Enqueue(new Segment { Start = start, End = end, Speed = packet.speed,
             Duration = string.IsNullOrEmpty(packet.profile) ? 0f : packet.duration, StartSpeed = packet.start_speed, EndSpeed = packet.end_speed,
+            Sequence = packet.sequence, IssuedMs = packet.issued_ms,
             ExpiryMs = packet.expires_ms, ReceivedMs = now, Finish = packet.finish });
         queuedEnd = end;
         lastSequence = packet.sequence;
@@ -260,6 +293,9 @@ public class DroneCommandSubscriber : MonoBehaviour
             stop_reason = requireRestart ? stopReason : "", queued_segments = pending.Count,
             remaining_distance = RemainingDistance(), applied_distance = appliedDistance,
             simulation_time = Time.time, actual_speed = actualSpeed, starvation_count = starvationCount,
+            rejection_count = rejectionCount,
+            first_rejected_sequence = firstRejection?.sequence ?? 0,
+            first_rejection_reason = firstRejection?.reason ?? "",
             position = new Vector3(p.x, p.z, p.y) });
     }
 
@@ -290,7 +326,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             // spend that historical time executing newly received movement.
             frameTime = Mathf.Min(frameTime, Mathf.Max(0f, (now - segment.ReceivedMs) / 1000f));
             if (frameTime <= 0f) return;
-            if (now >= segment.ExpiryMs) { StopTrajectory("segment_expired"); return; }
+            if (now >= segment.ExpiryMs) { Reject("segment_expired", now, segment: segment); return; }
             Vector3 current = transform.position;
             float distance = Vector3.Distance(current, segment.End);
             if (distance == 0f && segment.Duration <= 0f) { pending.Dequeue(); continue; }
@@ -316,7 +352,7 @@ public class DroneCommandSubscriber : MonoBehaviour
             }
             // Sweep each actual movement before moving; stop on reported contact.
             course.ObserveCommand(next);
-            if (course.CollisionObserved) { StopTrajectory("contact_detected"); return; }
+            if (course.CollisionObserved) { Reject("contact_detected", now, segment: segment); return; }
             transform.position = next;
             appliedDistance += Vector3.Distance(current, next);
             // A partial segment consumes this frame's whole budget. Returning
@@ -357,6 +393,8 @@ public class DroneCommandSubscriber : MonoBehaviour
     {
         StopTrajectory("course_reset");
         starvationCount = 0;
+        rejectionCount = 0;
+        firstRejection = null;
         appliedDistance = 0;
         lastSequence = 0;
     }
